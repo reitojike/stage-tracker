@@ -41,7 +41,7 @@
     "zod": "^4.5.4"
   },
   "devDependencies": {
-    "@eslint-react/eslint-plugin": "5.30.6",
+    "@eslint-react/eslint-plugin": "5.30.7",
     "@next/eslint-plugin-next": "16.5.0",
     "@playwright/test": "^1.63.0",
     "@storybook/addon-a11y": "11.0.0",
