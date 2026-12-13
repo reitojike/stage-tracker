@@ -11,11 +11,12 @@ import {
   ensureAcceptedScheduleContact,
   shareScheduleEntry,
 } from './support/personalScheduleFixtures.ts';
+import { postgrestFetchAs } from './support/postgrest.ts';
 
 // Real PostgREST + auth boundary with the contact cutover enabled. Contact
 // creation uses both authenticated actors; service_role is limited to setup
 // and cleanup by the shared test actor helpers.
-void test('contact API requires acceptance and the legacy email share RPC is revoked', async () => {
+void test('contact API requires acceptance and the legacy email share RPC is gone', async () => {
   const owner = await createTestActor('contact-access-owner', 'Str0ng-Test-Passw0rd!');
   const recipient = await createTestActor('contact-access-recipient', 'Str0ng-Test-Passw0rd!');
   try {
@@ -40,18 +41,30 @@ void test('contact API requires acceptance and the legacy email share RPC is rev
     assert.equal(sharesBeforeAcceptanceError, null);
     assert.deepEqual(sharesBeforeAcceptance, []);
 
-    const knownLegacy = await owner.client.rpc('share_schedule_entry_by_email', {
+    // The legacy RPC is dropped and absent from the generated types, so the
+    // raw request proves the server no longer exposes it and that a known
+    // address cannot be distinguished from an unknown one through it.
+    const knownLegacy = await postgrestFetchAs(owner, 'rest/v1/rpc/share_schedule_entry_by_email', {
       p_schedule_entry_id: entry.id,
       p_recipient_email: recipientEmail,
     });
-    const unknownLegacy = await owner.client.rpc('share_schedule_entry_by_email', {
-      p_schedule_entry_id: entry.id,
-      p_recipient_email: `${randomUUID()}@example.test`,
-    });
-    assert.equal(knownLegacy.error?.code, '42501');
+    const unknownLegacy = await postgrestFetchAs(
+      owner,
+      'rest/v1/rpc/share_schedule_entry_by_email',
+      { p_schedule_entry_id: entry.id, p_recipient_email: `${randomUUID()}@example.test` },
+    );
+    const knownLegacyBody: unknown = await knownLegacy.json();
+    const unknownLegacyBody: unknown = await unknownLegacy.json();
+    assert.equal(knownLegacy.status, 404);
+    assert.equal(
+      typeof knownLegacyBody === 'object' && knownLegacyBody !== null && 'code' in knownLegacyBody
+        ? knownLegacyBody.code
+        : undefined,
+      'PGRST202',
+    );
     assert.deepEqual(
-      { status: knownLegacy.status, data: knownLegacy.data, error: knownLegacy.error },
-      { status: unknownLegacy.status, data: unknownLegacy.data, error: unknownLegacy.error },
+      { status: knownLegacy.status, body: knownLegacyBody },
+      { status: unknownLegacy.status, body: unknownLegacyBody },
     );
 
     const { error: requestError } = await owner.client.rpc('request_schedule_contact_by_email', {

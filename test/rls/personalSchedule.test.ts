@@ -14,6 +14,7 @@ import {
   scheduleEntryMemo,
   shareScheduleEntry,
 } from './support/personalScheduleFixtures.ts';
+import { postgrestFetchAs } from './support/postgrest.ts';
 
 // Real local Supabase/Postgres RLS tests for public.personal_schedule_entries
 // / public.personal_schedule_shares (Issue #31). See test/rls/events.test.ts's
@@ -307,16 +308,23 @@ void test('authenticated owner cannot directly insert a self-share UUID', async 
   assert.equal(error?.code, '42501', 'self-share insertion is denied before constraint evaluation');
 });
 
-void test('the legacy email share RPC is revoked after the contact cutover', async () => {
+void test('the legacy email share RPC no longer exists after the cleanup', async () => {
   const entry = await createTimedScheduleEntry(owner);
   const ownerEmail = owner.user.email;
   assert.ok(ownerEmail);
 
-  const { error } = await owner.client.rpc('share_schedule_entry_by_email', {
+  // The generated types no longer contain this RPC, so the request goes
+  // around the typed client to prove the server has no such function.
+  const response = await postgrestFetchAs(owner, 'rest/v1/rpc/share_schedule_entry_by_email', {
     p_schedule_entry_id: entry.id,
     p_recipient_email: ownerEmail,
   });
-  assert.equal(error?.code, '42501');
+  assert.equal(response.status, 404);
+  const body: unknown = await response.json();
+  assert.equal(
+    typeof body === 'object' && body !== null && 'code' in body ? body.code : undefined,
+    'PGRST202',
+  );
 });
 
 void test('sharing the same entry with the same recipient is idempotent through the contact RPC', async () => {

@@ -137,11 +137,12 @@ P2c は test / runbook 変更だけで対応 app runtime はこの版に含ま�
 当時のCurrent Living Specの登録lifecycleとP3の切替段階は、runtimeと分けた文書artifactで同期した。
 P3単独はread強制の完了証拠ではない。P4の採用結果は下記に分けて記録する。
 
-repository の共有 INSERT は旧 email RPC の履歴定義と新 contact RPC に限られる。
-旧 runtime caller は `schedule-share-actions.ts` → `schedule-share-write.ts` に残るが、
-現行 UI の import はなく、P3 後は DB の拒否 stub / ACL により実行できない。
+P3 採用時点の repository の共有 INSERT は旧 email RPC の履歴定義と新 contact RPC に限られた。
+旧 runtime caller は `schedule-share-actions.ts` → `schedule-share-write.ts` に残ったが、
+現行 UI の import はなく、P3 後は DB の拒否 stub / ACL により実行できなかった。
 mock を使う旧 helper unit test を、切替後の正の認可証明として扱わない。
-旧 export / helper / signature の削除は、利用不在を確認して後続 cleanup に分離する。
+旧 export / helper / signature の削除は後続 cleanup に分離し、
+下記「旧 email 共有 stub の削除（cleanup）」に記録する。
 
 採用直前は read-only catalog で同名全 schema / overload、関数 body と caller、
 ACL と role membership、table / 全 column の実効 INSERT・UPDATE、validation trigger を再確認する。
@@ -278,6 +279,33 @@ local 検証では実 migration の専用 schema replay と実 PostgREST を併�
 未承認・catalog drift・途中失敗・lock 競合の rollback、child FK の逆順、entry/share 読取りの
 逆順、share / unlink / accept / account DELETE、owner revoke / self-leave / entry DELETE を
 確認する。成功時も旧 share の ID / 時刻と予定、第三者共有を保存し、再登録で復活しないことを確認する。
+
+## 旧 email 共有 stub の削除（cleanup）
+
+追跡は [#1016](https://github.com/reitojike/stage-tracker/issues/1016)。P3 が残した
+`public.share_schedule_entry_by_email(uuid,text)` の拒否 stub は、DB と runtime を別 PR に分け、
+runtime-first の順で削除する。
+
+1. runtime: [#1017](https://github.com/reitojike/stage-tracker/pull/1017)（main `1bdbe7a`）で
+   旧の追加系 Action / helper、その unit test、専用のエラー分類（90010 など）を除去した。
+   使用中の削除系 Action（owner による解除、受信者の自己離脱）は変更していない。
+   この merge の Production deployment が READY になったことを確認してから DB 側へ進む。
+2. DB: `20261213030448_drop_legacy_schedule_share_email_stub.sql` が、同名関数が全 schema で
+   この 1 件だけであること、P3 の stub body・SECURITY INVOKER・owner・空 search_path、
+   anon / authenticated / PUBLIC に EXECUTE がないことを transaction 内で照合し、
+   違えば 55000 で全体を rollback する。照合後に CASCADE なしで DROP し、署名も同名関数も
+   残らないことを事後条件で確認する。生成型の該当エントリ、pgTAP、DB/RLS test も同じ PR で
+   「関数が存在しない」状態へそろえる。
+
+DROP 後、PostgREST 経由の旧 RPC 呼び出しは 42501 ではなく PGRST202（HTTP 404）になり、
+既知と未知のメールで応答は区別できない。新規共有は引き続き登録済み相手への contact RPC だけである。
+この migration の存在だけを本番適用済みの証拠として扱わない。採用時は通常どおり CI、
+exact-head review、`Runtime dependency deployed` の実配備証拠、本番 apply の結果を確認する。
+
+DROP 後に #1017 より前の deployment へ runtime を戻した場合でも、旧 email 経路は再開しない。
+旧の追加系 Action はどの UI からも import されておらず到達できない。仮に呼ばれても DB に関数が
+ないため PGRST202 となり、旧 helper の汎用 failure として扱われ、共有行は作られない（fail-closed）。
+この stub の再作成や旧 email 経路の再開を復旧手段にしない。
 
 ## 復旧と報告
 

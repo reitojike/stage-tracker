@@ -17,9 +17,8 @@ select ok(has_function_privilege('authenticated','private.can_read_current_sched
   and not has_function_privilege('anon','private.can_read_current_schedule_share(uuid)','EXECUTE'),
   'read helper execute is limited to authenticated clients');
 select is(public.schedule_contact_registration_enabled(),true,'P4 keeps the P3 registration gate enabled');
-select ok(not has_function_privilege('authenticated','public.share_schedule_entry_by_email(uuid,text)','EXECUTE')
-  and not has_function_privilege('anon','public.share_schedule_entry_by_email(uuid,text)','EXECUTE'),
-  'P4 never reopens old email creation');
+select ok(pg_catalog.to_regprocedure('public.share_schedule_entry_by_email(uuid,text)') is null,
+  'old email creation stays closed: the legacy RPC no longer exists');
 select ok(not has_any_column_privilege('authenticated','public.personal_schedule_shares','INSERT,UPDATE')
   and not has_table_privilege('authenticated','public.personal_schedule_shares','INSERT,UPDATE'),
   'P4 never reopens direct share writes');
