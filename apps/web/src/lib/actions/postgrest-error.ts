@@ -25,7 +25,7 @@
  * doc comment、`safe-action.ts` の `toActionErrorShape` 参照）へ絶対に
  * 転記しない。** kind ごとに固定の日本語文言を返し、生メッセージは
  * `console.error` で server 側ログにのみ残す（`./schedule/postgrest-error.ts`
- * の `classifyWritePostgrestError`/`classifyRpcError` と同じ方針。M6d の
+ * の `classifyWritePostgrestError` と同じ方針。M6d の
  * review finding 1: NewEventForm/AddOccurrenceForm/OccurrenceItem/
  * EditEventForm が `result.serverError.message` をそのまま表示するため、
  * ここで生メッセージを渡すと client へ露出してしまう）。

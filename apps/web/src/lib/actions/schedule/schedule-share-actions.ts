@@ -12,53 +12,10 @@ import {
   affectedReadSurfaces,
   revalidateReadSurfaces,
 } from "@/lib/revalidation";
-import {
-  addScheduleShareByEmail,
-  removeScheduleShare,
-} from "./schedule-share-write";
+import { removeScheduleShare } from "./schedule-share-write";
 import { getOwnScheduleShareId } from "@/lib/data";
 
 const CALENDAR_PATH = "/calendar";
-
-/**
- * owner が entry に recipient を email 指定で追加する
- * （Spec 012 の sharing semantics; exact action implementation is runtime-owned）。
- *
- * ownership の真の enforcement は
- * `share_schedule_entry_by_email` RPC 自身（SECURITY DEFINER が
- * `is_personal_schedule_entry_owner` を再チェックする）にあり、この
- * action はそれを呼ぶだけ - runtime/schema contract の「各 action は
- * 権限判定を一切行わない」という設計をそのまま踏襲する。
- *
- * `email` の未登録は「知らせてよい」（Spec 012 PSH-006 and its
- * authenticated-user targeting / personal-schedule semantics: sharing に
- * Invitation のような第三者 private state が
- * ないため opacity が要らない）。この action・その先の RPC はどちらも
- * email の存在有無で分岐や隠蔽をせず、RPC が返す結果（成功 or
- * `validation` エラー）をそのまま client へ伝える - これが「知らせてよい」
- * 判断の実装そのものである。
- */
-const addScheduleShareByEmailInputSchema = z.object({
-  entryId: personalScheduleEntryIdSchema,
-  recipientEmail: z
-    .string()
-    .trim()
-    .min(1, "メールアドレスを入力してください。")
-    .email("メールアドレスの形式が正しくありません。"),
-});
-
-export const addScheduleShareByEmailAction = authActionClient
-  .inputSchema(addScheduleShareByEmailInputSchema)
-  .action(async ({ parsedInput, ctx }) => {
-    await addScheduleShareByEmail(
-      ctx.supabase,
-      parsedInput.entryId,
-      parsedInput.recipientEmail,
-    );
-    revalidateReadSurfaces(
-      affectedReadSurfaces.scheduleShareWrite(parsedInput.entryId),
-    );
-  });
 
 /**
  * owner が既存 recipient を除去する
