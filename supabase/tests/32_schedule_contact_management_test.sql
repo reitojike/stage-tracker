@@ -38,14 +38,14 @@ select throws_ok('select public.unlink_schedule_contact(gen_random_uuid())','0A0
 select throws_ok(format('select public.share_schedule_entry_with_contact(%L,gen_random_uuid())',:'a1'),
   '0A000',null,'new share path is gated');
 select throws_ok('select * from public.schedule_contact_aliases','42501',null,'aliases are not a direct directory');
-select throws_ok(format('select public.share_schedule_entry_by_email(%L,%L)',:'a1','p1b-b@example.test'),
-  '42501',null,'closed email path stays closed while registration is disabled');
+select ok(pg_catalog.to_regprocedure('public.share_schedule_entry_by_email(uuid,text)') is null,
+  'no legacy email path exists while registration is disabled');
 call pg_temp.auth_as_user(:'b');
 select is((select count(*)::int from public.personal_schedule_entries where id=:'a1'),0,
-  'closed email sharing grants no recipient visibility');
+  'disabled registration grants no recipient visibility');
 call pg_temp.auth_as_admin();
 select is((select count(*)::int from public.personal_schedule_shares where schedule_entry_id=:'a1'),0,
-  'closed email path creates no share row');
+  'disabled registration creates no share row');
 call pg_temp.auth_as_anon();
 select throws_ok('select public.list_schedule_contacts()','42501',null,'anon cannot list contacts');
 select throws_ok('select public.unlink_schedule_contact(gen_random_uuid())','42501',null,'anon cannot unlink');

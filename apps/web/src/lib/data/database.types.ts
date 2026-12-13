@@ -826,20 +826,6 @@ isOneToOne: false
 "set_schedule_contact_alias":
 { Args: { "p_alias": string,"p_contact_id": string }; Returns: undefined
                            },
-"share_schedule_entry_by_email":
-{ Args: { "p_recipient_email": string,"p_schedule_entry_id": string }; Returns: {
-              "contact_id": string,
-"created_at": string,
-"id": string,
-"schedule_entry_id": string,
-"shared_with_user_id": string
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "personal_schedule_shares"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
 "share_schedule_entry_with_contact":
 { Args: { "p_contact_id": string,"p_schedule_entry_id": string }; Returns: {
               "contact_id": string,

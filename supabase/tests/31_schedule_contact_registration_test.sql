@@ -67,18 +67,18 @@ call pg_temp.auth_as_admin();
 select is((select count(*)::int from public.schedule_contact_requests), 0, 'disabled operations wrote no requests');
 select is((select count(*)::int from private.schedule_contact_request_budgets), 0, 'disabled operations wrote no budgets');
 
--- The legacy email creation boundary is closed independently of the gate.
+-- The legacy email creation boundary no longer exists, independently of the
+-- gate (Issue #1016 dropped the closed stub). Without an accepted contact
+-- share, a registered recipient still sees nothing.
 insert into public.personal_schedule_entries
   (owner_id, title, is_all_day, starts_on, ends_on, blocking)
 values (:'a', 'contact write cutover regression', true, '2026-10-16', '2026-10-16', true)
 returning id as entry_id \gset
-select email as contact_b_email from auth.users where id = :'b' \gset
-call pg_temp.auth_as_user(:'a');
-select throws_ok(format('select public.share_schedule_entry_by_email(%L,%L)',
-  :'entry_id', :'contact_b_email'), '42501', null, 'closed email sharing rejects even a registered recipient');
+select ok(pg_catalog.to_regprocedure('public.share_schedule_entry_by_email(uuid,text)') is null,
+  'legacy email sharing RPC does not exist');
 call pg_temp.auth_as_user(:'b');
 select is((select count(*)::int from public.personal_schedule_entries where id = :'entry_id'),
-  0, 'closed email sharing grants no recipient visibility');
+  0, 'without a contact share a registered recipient has no visibility');
 call pg_temp.auth_as_admin();
 select count(*)::int as share_count from public.personal_schedule_shares \gset
 
