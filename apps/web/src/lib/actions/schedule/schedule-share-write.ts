@@ -5,15 +5,11 @@ import type {
 } from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import { ActionError } from "@/lib/action-error";
-import {
-  classifyRpcError,
-  classifyWritePostgrestError,
-  SHARE_UNREGISTERED_RECIPIENT_CODE,
-} from "./postgrest-error";
+import { classifyWritePostgrestError } from "./postgrest-error";
 
 /**
- * `personal_schedule_shares` の write 層。owner の共有追加/解除、非owner の
- * 自己離脱をここに集約する。
+ * `personal_schedule_shares` の write 層。owner による recipient の解除と、
+ * 非owner の自己離脱をここに集約する（共有相手の追加はこの層の責務ではない）。
  *
  * `removeScheduleShare` は owner-as-remover と self-as-leaver の両方で
  * **同一の DB 操作**（`personal_schedule_shares` の DELETE、対象は
@@ -26,52 +22,6 @@ import {
  * である区別は、呼び出し元の action 名・呼び出し元の caller 制約
  * （このタスクの報告「自己離脱と削除の区別」参照）で表現する。
  */
-
-const UNREGISTERED_RECIPIENT_EMAIL_MESSAGE_JA =
-  "このメールアドレスは、Stage Trackerに登録されていません。";
-
-function resolveShareByEmailBusinessRuleMessage(
-  code: string,
-): string | undefined {
-  if (code === SHARE_UNREGISTERED_RECIPIENT_CODE) {
-    return UNREGISTERED_RECIPIENT_EMAIL_MESSAGE_JA;
-  }
-  return undefined;
-}
-
-export async function addScheduleShareByEmail(
-  client: SupabaseClient<Database>,
-  entryId: PersonalScheduleEntryId,
-  recipientEmail: string,
-): Promise<void> {
-  const { error, status } = await client.rpc("share_schedule_entry_by_email", {
-    p_schedule_entry_id: entryId,
-    p_recipient_email: recipientEmail,
-  });
-
-  if (error !== null) {
-    // この RPC の業務ルール違反（未登録 email・自己共有・owner 以外からの
-    // 呼び出し等）のうち、code で区別できるのは未登録 email（`90010`）と
-    // 自己共有（`90011`）だけが構造化された業務ルールコードである。
-    // この呼び出し元は owner 本人が「共有追加」フォームから呼ぶため、
-    // `validation` を選ぶ。
-    //
-    // `resolveShareByEmailBusinessRuleMessage`（このファイル冒頭）だけが
-    // 表示文言を個別に選ぶ狭い exception:
-    // 「対象 email が未登録」は product rule
-    // （Spec 012 PSH-006）が owner への
-    // 開示を明示的に許可した classified な状態であり、それ以外の業務ルール
-    // 違反（自己共有・owner 以外からの呼び出し等）は `classifyRpcError` の
-    // generic な安全文言（`GENERIC_VALIDATION_MESSAGE_JA`）へ fail-closed
-    // する - 生メッセージそのものは決して `ActionError.message` に載らない。
-    throw classifyRpcError(
-      error,
-      status,
-      "validation",
-      resolveShareByEmailBusinessRuleMessage,
-    );
-  }
-}
 
 /**
  * owner が entry の recipient を除去する場合と、recipient が自分自身を
