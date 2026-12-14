@@ -108,6 +108,26 @@ describe("official source registry", () => {
     ).toBe(false);
   });
 
+  it("allows manual Bitfan shadow with the exact schedule API path", () => {
+    const source = requireEnabledShadowSource("event.sayostay.schedule");
+    expect(source).toMatchObject({
+      adapter: "http_json",
+      extractor: "bitfan_schedules",
+      enabled: true,
+      scheduledEnabled: false,
+      shadow: true,
+      policyState: "approved",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(source)).toBe(false);
+    const api = "https://user-api.bitfan.id/fanclubs/sayostay/schedules";
+    expect(assertAllowedSourceUrl(source, api)).toBe(api);
+    expect(() => assertAllowedSourceUrl(source, api + "/other")).toThrow();
+    expect(() =>
+      assertAllowedSourceUrl(source, api.replace("user-api", "dashboard-api")),
+    ).toThrow();
+  });
+
   it("keeps WordPress API sources disabled until source-specific rollout gates clear", () => {
     for (const id of ["event.kyurushite.schedule", "event.chumtoto.schedule"]) {
       expect(getOfficialSource(id)).toMatchObject({

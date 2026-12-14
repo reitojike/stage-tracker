@@ -8,6 +8,7 @@ export type SourceExtractorFamily =
   | "skiyaki_calendar"
   | "shochiku_ticket"
   | "takarazuka_friends_pdf"
+  | "bitfan_schedules"
   | "wordpress_tribe_events"
   | "ticket_foundation"
   | "future_event";
@@ -134,14 +135,20 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     canonicalUrl: "https://sayostay.dspm.jp/schedules/menu/18610",
     allowedOrigin: "https://sayostay.dspm.jp",
     allowedPathPrefixes: ["/schedules/menu/18610"],
-    adapter: "http_html",
-    extractor: "future_event",
+    additionalAllowedLocations: [
+      {
+        origin: "https://user-api.bitfan.id",
+        pathPrefixes: ["/fanclubs/sayostay/schedules"],
+      },
+    ],
+    adapter: "http_json",
+    extractor: "bitfan_schedules",
     domainKind: "event",
-    enabled: false,
+    enabled: true,
     scheduledEnabled: false,
     shadow: true,
-    policyState: "planned",
-    fetchCadenceHint: "daily",
+    policyState: "approved",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.arcana-project.calendar",
