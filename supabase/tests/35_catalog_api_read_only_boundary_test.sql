@@ -378,6 +378,13 @@ values (
 returning id as window_milestone_id \gset
 
 -- 4. Verify catalog_api_reader CAN read shared catalog views accurately.
+-- PostgreSQL 16+ grants a non-superuser CREATEROLE (`postgres`) ADMIN OPTION
+-- on roles it creates without SET OPTION by default (`createrole_self_grant`
+-- is empty). Grant transaction-local SET-only membership here—reverted by
+-- the final `rollback`—so sections 4 and 5 exercise live `catalog_api_reader`
+-- queries without altering production role memberships.
+grant catalog_api_reader to current_user with inherit false, set true;
+
 select pg_catalog.current_setting('search_path') as saved_search_path \gset
 set local role catalog_api_reader;
 set local search_path = '';
@@ -437,26 +444,26 @@ where opportunity_id = :'partial_selected_opp_id' \gset
 reset role;
 select pg_catalog.set_config('search_path', :'saved_search_path', true);
 
-select is(:'read_event_title', 'Catalog API Active Event', 'catalog_api_reader reads event title through catalog_api.events');
-select is(:'read_genre_key', 'kabuki', 'catalog_api_reader reads event genre key through catalog_api.events');
-select is(:'read_group_key', 'catalog-api-test-group', 'catalog_api_reader reads event groups through catalog_api.event_groups');
+select is(:'read_event_title'::text, 'Catalog API Active Event'::text, 'catalog_api_reader reads event title through catalog_api.events');
+select is(:'read_genre_key'::text, 'kabuki'::text, 'catalog_api_reader reads event genre key through catalog_api.events');
+select is(:'read_group_key'::text, 'catalog-api-test-group'::text, 'catalog_api_reader reads event groups through catalog_api.event_groups');
 select is(:'active_occ_eff_canceled'::boolean, false, 'active occurrence is not effectively canceled');
 select is(:'canceled_occ_eff_canceled'::boolean, true, 'directly canceled occurrence is effectively canceled');
 select is(:'inherited_occ_eff_canceled'::boolean, true, 'occurrence under canceled event is effectively canceled');
-select is(:'event_wide_official_url', 'https://example.test/events/active', 'official_url falls back to event.source_url when opportunity.source_url is null');
+select is(:'event_wide_official_url'::text, 'https://example.test/events/active'::text, 'official_url falls back to event.source_url when opportunity.source_url is null');
 select is(:'event_wide_eff_canceled'::boolean, false, 'event_wide opportunity under active event is not canceled by one canceled occurrence');
-select is(:'selected_official_url', 'https://example.test/tickets/all-canceled', 'official_url prefers opportunity.source_url when present');
+select is(:'selected_official_url'::text, 'https://example.test/tickets/all-canceled'::text, 'official_url prefers opportunity.source_url when present');
 select is(:'all_canceled_selected_eff_canceled'::boolean, true, 'selected_occurrences opportunity with all targets canceled is effectively canceled');
 select is(:'partial_selected_eff_canceled'::boolean, false, 'selected_occurrences opportunity with an active target is not effectively canceled');
-select is(:'event_canceled_official_url', 'https://example.test/events/canceled', 'event-canceled opportunity carries parent official_url');
+select is(:'event_canceled_official_url'::text, 'https://example.test/events/canceled'::text, 'event-canceled opportunity carries parent official_url');
 select is(:'event_canceled_eff_canceled'::boolean, true, 'opportunity under canceled event is effectively canceled');
-select is(:'m_date_prec', 'date', 'date milestone preserves temporal_precision=date');
-select is(:'m_date_val', '2026-12-16', 'date milestone preserves exact calendar date');
-select is(:'m_date_eff', '2026-12-16', 'date milestone effective_tokyo_date equals date_value');
-select is(:'m_dt_prec', 'datetime', 'datetime milestone preserves temporal_precision=datetime');
-select is(:'m_dt_eff', '2026-12-17', 'datetime milestone effective_tokyo_date resolves in Asia/Tokyo');
-select is(:'m_win_prec', 'window', 'window milestone preserves temporal_precision=window');
-select is(:'m_win_eff', '2026-12-20', 'window milestone effective_tokyo_date uses ends_at in Asia/Tokyo');
+select is(:'m_date_prec'::text, 'date'::text, 'date milestone preserves temporal_precision=date');
+select is(:'m_date_val'::text, '2026-12-16'::text, 'date milestone preserves exact calendar date');
+select is(:'m_date_eff'::text, '2026-12-16'::text, 'date milestone effective_tokyo_date equals date_value');
+select is(:'m_dt_prec'::text, 'datetime'::text, 'datetime milestone preserves temporal_precision=datetime');
+select is(:'m_dt_eff'::text, '2026-12-17'::text, 'datetime milestone effective_tokyo_date resolves in Asia/Tokyo');
+select is(:'m_win_prec'::text, 'window'::text, 'window milestone preserves temporal_precision=window');
+select is(:'m_win_eff'::text, '2026-12-20'::text, 'window milestone effective_tokyo_date uses ends_at in Asia/Tokyo');
 select is(:'target_count'::integer, 2, 'catalog_api_reader reads ticket_opportunity_target_occurrences');
 
 -- 5. Verify catalog_api_reader CANNOT read any base public or personal table,

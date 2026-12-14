@@ -135,6 +135,12 @@ void test('catalog_api_reader reads only catalog_api views and receives 42501 on
         [occId, ownerId],
       );
 
+      // PostgreSQL 16+ grants a non-superuser CREATEROLE (`postgres`) ADMIN OPTION
+      // on roles it creates without SET OPTION by default (`createrole_self_grant`
+      // is empty). Grant transaction-local SET-only membership here—reverted by
+      // the outer `rollback`—so this test exercises live `catalog_api_reader`
+      // queries without altering production role memberships.
+      await client.query('grant catalog_api_reader to current_user with inherit false, set true');
       await client.query('set local role catalog_api_reader');
       await client.query("set local search_path = ''");
 
