@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SourceFetchFailure, SourceParseFailure } from "../acquisition";
 import { getOfficialSource } from "../source-registry";
 import type { OfficialHtmlDocument } from "./http";
 import { createWordpressTribeEventsAdapter } from "./wordpress-tribe-events";
@@ -125,6 +126,105 @@ describe("WordPress Tribe Events family adapter", () => {
     expect(first[1]?.contentHash).not.toBe(second[1]?.contentHash);
   });
 
+  it.each([kyurushite, chumtoto])(
+    "derives the same identity and hash for unchanged content on a later $id scan",
+    async (source) => {
+      const acquireAt = async (observedAt: string) => {
+        const adapter = createWordpressTribeEventsAdapter(
+          async (_source, url) => ({
+            ...document(url, {
+              events: [
+                event(source.allowedOrigin, 101),
+                {
+                  ...event(source.allowedOrigin, 102),
+                  all_day: false,
+                  start_date: "2026-10-11 18:30:00",
+                  end_date: "2026-10-11 20:00:00",
+                  venue: [],
+                },
+              ],
+              total: 2,
+              total_pages: 1,
+            }),
+            observedAt,
+          }),
+        );
+        return adapter.acquire(source);
+      };
+      const identity = (drafts: Awaited<ReturnType<typeof acquireAt>>) =>
+        drafts.map((draft) => ({
+          canonicalUrl: draft.canonicalUrl,
+          officialExternalId: draft.officialExternalId,
+          sourceKey: draft.proposal.sourceKey,
+          contentHash: draft.contentHash,
+          evidenceLocator: draft.evidenceLocator,
+        }));
+
+      const first = await acquireAt("2026-09-23T00:00:00.000Z");
+      const second = await acquireAt("2026-09-30T00:00:00.000Z");
+      expect(first.map((draft) => draft.observedAt)).not.toEqual(
+        second.map((draft) => draft.observedAt),
+      );
+      expect(identity(second)).toEqual(identity(first));
+      expect(new Set(first.map((draft) => draft.contentHash)).size).toBe(2);
+    },
+  );
+
+  it("changes only the edited event hash when its schedule changes", async () => {
+    const acquire = async (startDate: string) => {
+      const adapter = createWordpressTribeEventsAdapter(async (_source, url) =>
+        document(url, {
+          events: [
+            {
+              ...event(chumtoto.allowedOrigin, 101),
+              all_day: false,
+              start_date: startDate,
+              end_date: "2026-10-10 21:00:00",
+            },
+          ],
+          total: 1,
+          total_pages: 1,
+        }),
+      );
+      return adapter.acquire(chumtoto);
+    };
+    const [before] = await acquire("2026-10-10 18:00:00");
+    const [after] = await acquire("2026-10-10 18:30:00");
+    expect(after?.officialExternalId).toBe(before?.officialExternalId);
+    expect(after?.proposal.sourceKey).toBe(before?.proposal.sourceKey);
+    expect(after?.contentHash).not.toBe(before?.contentHash);
+  });
+
+  it("tolerates additional public Tribe fields without changing the candidate", async () => {
+    const plain = createWordpressTribeEventsAdapter(async (_source, url) =>
+      document(url, {
+        events: [event(kyurushite.allowedOrigin, 101)],
+        total: 1,
+        total_pages: 1,
+      }),
+    );
+    const decorated = createWordpressTribeEventsAdapter(async (_source, url) =>
+      document(url, {
+        events: [
+          {
+            ...event(kyurushite.allowedOrigin, 101),
+            utc_start_date: "2026-10-09 15:00:00",
+            description: "<p>Not retained</p>",
+            categories: [],
+            venue: { id: 7, venue: "Test Hall", city: "Tokyo" },
+          },
+        ],
+        rest_url: `${kyurushite.allowedOrigin}/wp-json/tribe/events/v1/events/?per_page=50`,
+        total: 1,
+        total_pages: 1,
+      }),
+    );
+    const [expected] = await plain.acquire(kyurushite);
+    const [actual] = await decorated.acquire(kyurushite);
+    expect(actual?.contentHash).toBe(expected?.contentHash);
+    expect(actual?.proposal).toEqual(expected?.proposal);
+  });
+
   it("uses the API ID even when the public event permalink is a slug", async () => {
     const adapter = createWordpressTribeEventsAdapter(async (_source, url) =>
       document(url, {
@@ -185,6 +285,53 @@ describe("WordPress Tribe Events family adapter", () => {
       }),
     );
     await expect(adapter.acquire(kyurushite)).rejects.toThrow();
+  });
+
+  it("propagates a provider fetch failure without returning drafts", async () => {
+    const adapter = createWordpressTribeEventsAdapter(async () => {
+      throw new SourceFetchFailure();
+    });
+    await expect(adapter.acquire(kyurushite)).rejects.toBeInstanceOf(
+      SourceFetchFailure,
+    );
+  });
+
+  it("fails the whole scan when a later page fails after an earlier page parsed", async () => {
+    let page = 0;
+    const adapter = createWordpressTribeEventsAdapter(async (_source, url) => {
+      page += 1;
+      if (page === 2) throw new SourceFetchFailure();
+      return document(url, {
+        events: [event(chumtoto.allowedOrigin, 101)],
+        total: 2,
+        total_pages: 2,
+        next_rest_url: `${chumtoto.allowedOrigin}/wp-json/tribe/events/v1/events/?page=2`,
+      });
+    });
+    await expect(adapter.acquire(chumtoto)).rejects.toBeInstanceOf(
+      SourceFetchFailure,
+    );
+    expect(page).toBe(2);
+  });
+
+  it.each([
+    { name: "a non-JSON body", body: "<html>maintenance</html>" },
+    {
+      name: "an error object instead of a collection",
+      body: JSON.stringify({ code: "rest_no_route", message: "No route" }),
+    },
+    {
+      name: "a collection without totals",
+      body: JSON.stringify({ events: [] }),
+    },
+  ])("fails closed with a parse failure on $name", async ({ body }) => {
+    const adapter = createWordpressTribeEventsAdapter(async (_source, url) => ({
+      ...document(url, {}),
+      body,
+    }));
+    await expect(adapter.acquire(kyurushite)).rejects.toBeInstanceOf(
+      SourceParseFailure,
+    );
   });
 
   it("fails closed if pagination claims more events but has no next page", async () => {
