@@ -1,8 +1,26 @@
 import { describe, expect, it } from "vitest";
+import type { TicketOpportunityAcquisitionDraft } from "../acquisition";
+import { getOfficialSource } from "../source-registry";
+import type { OfficialHtmlDocument } from "./http";
 import {
+  createShochikuTicketAdapter,
   parseShochikuSaleMilestone,
   parseShochikuSchedule,
 } from "./shochiku-ticket";
+
+const ticketSource = getOfficialSource("ticket.shochiku.schedule");
+if (ticketSource === null) throw new Error("ticket source missing");
+
+function officialDocument(url: string, body: string): OfficialHtmlDocument {
+  return {
+    url,
+    body,
+    observedAt: "2026-12-14T00:00:00.000Z",
+    contentHash: "b".repeat(64),
+    etag: null,
+    lastModified: null,
+  };
+}
 
 const html = `
   <h4 class="page-block__title title3" id="box1">歌舞伎座<br><span>東京都中央区</span></h4>
@@ -167,6 +185,146 @@ describe("Shochiku ticket schedule", () => {
     );
   });
 
+  it("imports the observed single-day stage-greeting screening without reusing screening time as sale time", () => {
+    const screening = `
+      <h4 class="page-block__title title3 s-mt1" id="box74">東劇<br><span>東京都中央区築地4-1-1 東劇ビル3階</span></h4>
+      <div class="performance__body color_pink">
+        <div class="performance__body">
+          <h4 class="performance-title title_margin">
+            <span style="font-size: 12px;"></span>
+            『三谷かぶき 歌舞伎絶対続魂 幕を閉めるな』<br>舞台挨拶付き上映会
+          </h4>
+          <p class="mt1 md agenda_size"><strong>2027年1月8日（金）18:00の回　上映前舞台挨拶（予定）</strong></p>
+          <table class="page-block__table page-block__table_sp">
+            <tr>
+              <th class="width-auto">松竹歌舞伎会会員<br>一般</th>
+              <td>12月7日（月）<span style="color: red;">12:00～</span></td>
+            </tr>
+          </table>
+        </div>
+      </div>`;
+    const facts = parseShochikuSchedule(`${html}${screening}`);
+    expect(facts).toEqual([
+      ...parseShochikuSchedule(html),
+      {
+        title: "『三谷かぶき 歌舞伎絶対続魂 幕を閉めるな』舞台挨拶付き上映会",
+        venue: "東劇",
+        startsOn: "2027-01-08",
+        endsOn: "2027-01-08",
+        displayName: "松竹歌舞伎会会員一般",
+        rowText: "12月7日（月）12:00～",
+        milestone: {
+          type: "sale_start",
+          precision: "datetime",
+          at: "2026-12-07T12:00:00+09:00",
+        },
+      },
+    ]);
+
+    const dateOnlyScreening = screening.replace(
+      '<span style="color: red;">12:00～</span>',
+      "～",
+    );
+    expect(parseShochikuSchedule(dateOnlyScreening)).toEqual([
+      {
+        title: "『三谷かぶき 歌舞伎絶対続魂 幕を閉めるな』舞台挨拶付き上映会",
+        venue: "東劇",
+        startsOn: "2027-01-08",
+        endsOn: "2027-01-08",
+        displayName: "松竹歌舞伎会会員一般",
+        rowText: "12月7日（月）～",
+        milestone: {
+          type: "sale_start",
+          precision: "date",
+          date: "2026-12-07",
+        },
+      },
+    ]);
+  });
+
+  it("emits a ticket_opportunity draft for the observed stage-greeting screening alongside normal performances", async () => {
+    const east = `${html}
+      <h4 class="page-block__title title3 s-mt1" id="box74">東劇<br><span>東京都中央区築地4-1-1 東劇ビル3階</span></h4>
+      <div class="performance__body color_pink">
+        <div class="performance__body">
+          <h4 class="performance-title title_margin">
+            『三谷かぶき 歌舞伎絶対続魂 幕を閉めるな』<br>舞台挨拶付き上映会
+          </h4>
+          <p class="mt1 md agenda_size"><strong>2027年1月8日（金）18:00の回　上映前舞台挨拶（予定）</strong></p>
+          <table class="page-block__table page-block__table_sp">
+            <tr>
+              <th class="width-auto">松竹歌舞伎会会員<br>一般</th>
+              <td>12月7日（月）<span style="color: red;">12:00～</span></td>
+            </tr>
+          </table>
+        </div>
+      </div>`;
+    const west = `<h4 class="page-block__title title3">南座</h4>
+      <div class="performance__body">
+        <h4 class="performance-title">南座公演</h4>
+        <p class="agenda_size">2027年1月9日（土）～1月24日（日）</p>
+        <table><tr><th>一般販売</th><td>12月10日（木）～</td></tr></table>
+      </div>`;
+    const kabukiIndex = `<li class="item"><a href="/theaters/other/play/1014"><h3 class="ttl">平成中村座 姫路城公演</h3></a><p class="term">2027年5月～6月</p></li>`;
+    const pages = new Map([
+      [
+        "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_east.html",
+        east,
+      ],
+      [
+        "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_west.html",
+        west,
+      ],
+      ["https://www.kabuki-bito.jp/schedule/", kabukiIndex],
+    ]);
+    const adapter = createShochikuTicketAdapter(async (_source, url) => {
+      const body = pages.get(url);
+      if (body === undefined) throw new Error(`unexpected URL ${url}`);
+      return officialDocument(url, body);
+    });
+    const drafts = (await adapter.acquire(ticketSource)).filter(
+      (draft): draft is TicketOpportunityAcquisitionDraft =>
+        draft.candidateKind === "ticket_opportunity",
+    );
+    const screeningDraft = drafts.find(
+      (draft) => draft.eventReference?.venue === "東劇",
+    );
+    expect(screeningDraft).toMatchObject({
+      candidateKind: "ticket_opportunity",
+      canonicalUrl:
+        "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_east.html",
+      eventReference: {
+        title: "『三谷かぶき 歌舞伎絶対続魂 幕を閉めるな』舞台挨拶付き上映会",
+        venue: "東劇",
+        startsOn: "2027-01-08",
+        endsOn: "2027-01-08",
+      },
+      proposal: {
+        displayName: "松竹歌舞伎会会員一般",
+        targetScope: "event_wide",
+        milestones: [
+          {
+            type: "sale_start",
+            precision: "datetime",
+            at: "2026-12-07T12:00:00+09:00",
+          },
+        ],
+      },
+    });
+    const regularDraft = drafts.find(
+      (draft) => draft.eventReference?.title === "秀山祭九月大歌舞伎",
+    );
+    expect(regularDraft).toMatchObject({
+      candidateKind: "ticket_opportunity",
+      eventReference: {
+        title: "秀山祭九月大歌舞伎",
+        venue: "歌舞伎座",
+        startsOn: "2026-09-02",
+        endsOn: "2026-09-26",
+      },
+    });
+  });
+
   it.each([
     "2027年2月30日（月）～6月（未定）",
     "2027年2月1日（月）～13月（未定）",
@@ -175,6 +333,14 @@ describe("Shochiku ticket schedule", () => {
     "2027年2月1日（月）～6月",
     "2027年2月1日（月）～6月（調整中）",
     "2027年2月1日（月）～6月（未定） ※日程変更あり",
+    "2027年1月8日（金）18:00の回",
+    "2027年1月8日（金）18:00の回　上映後舞台挨拶（予定）",
+    "2027年1月8日（金）18:00の回　上映前舞台挨拶",
+    "2027年1月8日（金）18:00の回　上映前舞台挨拶（予定） ※時間変更あり",
+    "2027年1月8日（金）～1月9日（土）18:00の回　上映前舞台挨拶（予定）",
+    "2027年1月8日（金）25:00の回　上映前舞台挨拶（予定）",
+    "2027年1月8日（金）18:60の回　上映前舞台挨拶（予定）",
+    "2027年2月30日（金）18:00の回　上映前舞台挨拶（予定）",
   ])(
     "still fails closed for an unsupported or invalid period: %s",
     (period) => {

@@ -47,9 +47,24 @@ function parseKabukiPeriod(text: string): {
   endsOn: string;
 } | null {
   const normalized = text.replace(/\s+/gu, "");
-  // A month-only teaser has no exact performance date to stage. It is still
-  // counted against the index cap and may be revisited on a later weekly scan.
-  if (/^\d{4}年\d{1,2}月$/u.test(normalized)) return null;
+  // A month-only or month-range teaser has no exact performance date to stage.
+  // It is still counted against the index cap and may be revisited on a later
+  // weekly scan.
+  const monthTeaser = normalized.match(
+    /^(\d{4})年(\d{1,2})月(?:[～〜](?:(\d{4})年)?(\d{1,2})月)?$/u,
+  );
+  if (monthTeaser !== null) {
+    const startYear = Number(monthTeaser[1]);
+    const startMonth = Number(monthTeaser[2]);
+    const startsOn = calendarDate(startYear, startMonth, 1);
+    if (monthTeaser[4] !== undefined) {
+      const endYear = Number(monthTeaser[3] ?? monthTeaser[1]);
+      const endMonth = Number(monthTeaser[4]);
+      const endsOn = calendarDate(endYear, endMonth, 1);
+      if (startsOn >= endsOn) throw new SourceParseFailure();
+    }
+    return null;
+  }
   const single = normalized.match(
     /^(\d{4})年(\d{1,2})月(\d{1,2})日(?:[（(]([^）)]+)[）)])?$/u,
   );
