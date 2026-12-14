@@ -392,6 +392,185 @@ describe("latest run result", () => {
     ).toBeEnabled();
   });
 
+  it("shows a newer server result after a refresh re-renders the page", () => {
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        {...defaultProps}
+        initialResult={{ kind: "loaded", run: completedRun() }}
+      />,
+    );
+    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
+      "0件",
+    );
+
+    rerender(
+      <KabukiManualShadowRun
+        {...defaultProps}
+        initialResult={{
+          kind: "loaded",
+          run: completedRun({ runId: NEW_RUN_ID, candidateCount: 5 }),
+        }}
+      />,
+    );
+    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
+      "5件",
+    );
+  });
+
+  it("follows a running run that a refresh reveals", async () => {
+    vi.useFakeTimers();
+    const action = resultAction(
+      completedRun({ runId: NEW_RUN_ID, candidateCount: 2 }),
+    );
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: completedRun() }}
+        runResultAction={action}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    await advancePoll();
+    expect(action).not.toHaveBeenCalled();
+
+    rerender(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: runningRun(NEW_RUN_ID) }}
+        runResultAction={action}
+      />,
+    );
+    expect(screen.getByText("状態").nextSibling).toHaveTextContent("実行中");
+    expect(button).toBeDisabled();
+
+    await advancePoll();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
+      "2件",
+    );
+    expect(button).toBeEnabled();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps waiting for a started run when a refresh still shows the old run", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 202 }));
+    const action = resultAction(
+      runningRun(NEW_RUN_ID),
+      completedRun({ runId: NEW_RUN_ID, candidateCount: 1 }),
+    );
+    const initial: OfficialImportRunResultState = {
+      kind: "loaded",
+      run: completedRun(),
+    };
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        initialResult={initial}
+        runResultAction={action}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    // A refresh from elsewhere returns the pre-start run (new object).
+    rerender(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: completedRun() }}
+        runResultAction={action}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "取得を開始しました。結果が記録されると自動で表示します。",
+      ),
+    ).toBeInTheDocument();
+    expect(button).toBeDisabled();
+
+    await advancePoll();
+    expect(screen.getByText("状態").nextSibling).toHaveTextContent("実行中");
+    await advancePoll();
+    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
+      "1件",
+    );
+    expect(button).toBeEnabled();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the wait when a refresh already shows the started run", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 202 }));
+    const action = vi.fn<OfficialImportRunResultAction>();
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: completedRun() }}
+        runResultAction={action}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    rerender(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: failedRun(NEW_RUN_ID) }}
+        runResultAction={action}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "この実行は失敗しました",
+    );
+    expect(button).toBeEnabled();
+
+    await advancePoll();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not restart polling when its own refresh returns the same result", async () => {
+    vi.useFakeTimers();
+    const done = completedRun({ runId: NEW_RUN_ID, candidateCount: 3 });
+    const action = resultAction(done);
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: runningRun(NEW_RUN_ID) }}
+        runResultAction={action}
+      />,
+    );
+    await advancePoll();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+
+    // The refresh re-renders with an equal (but new) server result.
+    rerender(
+      <KabukiManualShadowRun
+        initialResult={{ kind: "loaded", run: { ...done } }}
+        runResultAction={action}
+      />,
+    );
+    await advancePoll();
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
+      "3件",
+    );
+  });
+
+  it("does not replace a loaded result with an unreadable refresh", () => {
+    const { rerender } = render(
+      <KabukiManualShadowRun
+        {...defaultProps}
+        initialResult={{ kind: "loaded", run: completedRun() }}
+      />,
+    );
+    rerender(
+      <KabukiManualShadowRun
+        {...defaultProps}
+        initialResult={{ kind: "unavailable" }}
+      />,
+    );
+    expect(screen.getByText("状態").nextSibling).toHaveTextContent("完了");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("does not poll when no run is pending", async () => {
     vi.useFakeTimers();
     const action = vi.fn<OfficialImportRunResultAction>();

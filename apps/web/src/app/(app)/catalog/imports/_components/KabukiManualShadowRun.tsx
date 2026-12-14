@@ -155,6 +155,13 @@ function latestRunId(state: OfficialImportRunResultState): string | null {
   return state.kind === "loaded" && state.run !== null ? state.run.runId : null;
 }
 
+function sameResult(
+  a: OfficialImportRunResultState,
+  b: OfficialImportRunResultState,
+): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 function ManualShadowRun({
   sourceId,
   headingId,
@@ -182,6 +189,40 @@ function ManualShadowRun({
   const [baselineRunId, setBaselineRunId] = useState<string | null>(null);
   const [pollExhausted, setPollExhausted] = useState(false);
   const [pollFailed, setPollFailed] = useState(false);
+  // Last server result applied to `result`; a server re-render (for example
+  // router.refresh() after a review action or our own poll) passes a new one.
+  const [appliedInitialResult, setAppliedInitialResult] =
+    useState<OfficialImportRunResultState>(initialResult);
+
+  if (initialResult !== appliedInitialResult) {
+    setAppliedInitialResult(initialResult);
+    // While a run started here is not yet recorded, a server result that
+    // still shows the pre-start run (or could not be read) is not newer
+    // than what the polling is waiting for; keep waiting.
+    const stillAwaitingStartedRun =
+      startStatus === "started" &&
+      (initialResult.kind !== "loaded" ||
+        latestRunId(initialResult) === baselineRunId);
+    // An unreadable server result does not replace a loaded one, matching
+    // how a failed poll keeps the last result.
+    const readable =
+      initialResult.kind === "loaded" || result.kind !== "loaded";
+    if (!stillAwaitingStartedRun && readable) {
+      if (startStatus === "started") setStartStatus("idle");
+      if (!sameResult(initialResult, result)) {
+        setResult(initialResult);
+        setPollExhausted(false);
+        setPollFailed(false);
+      }
+    }
+  }
+
+  // Allow a new start once this page is no longer starting or awaiting one.
+  useEffect(() => {
+    if (startStatus === "idle" || startStatus === "failed") {
+      inFlight.current = false;
+    }
+  }, [startStatus]);
 
   const awaitingStartedRun = startStatus === "started";
   const latestIsRunning =
