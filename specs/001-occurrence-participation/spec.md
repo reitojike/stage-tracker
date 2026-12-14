@@ -20,6 +20,14 @@ opacity）は [`specs/006-invitation-coordination-opacity/spec.md`](../006-invit
 が正本です。このSpecに残る Invitation 要件は、Participation 側から見た receive /
 accept / decline / attending convergence の直接的な contract に限ります。
 
+## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+
+この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していません。
+参加機能（Occurrence Participation）は今後も stage-tracker の中核機能として維持され、廃止対象ではありません。
+今後、`attending`（参加する）状態は [参加予定の Google カレンダー同期仕様（Spec 014）](../014-attendance-google-calendar-sync/spec.md)
+における一方向同期の起点となります（`considering` は同期対象外です）。
+同期機能の実装・稼働に伴う現行動作の改訂は後続 Issue で行います。
+
 ## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Occurrenceへの参加を選ぶ (Priority: P1)

@@ -18,6 +18,14 @@ My CalendarのParticipation境界とeffective-cancellation lifecycleは、引き
 [`specs/001-occurrence-participation/spec.md`](../001-occurrence-participation/spec.md)が管轄します。このtopicではmonth-gridへの
 projectionとdetail visibilityの境界だけを記録します。
 
+## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+
+この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していません。
+アプリ内での予定の閲覧は Google カレンダー側へ移る方向で縮小予定であり、
+My Calendar 等における個人予定・共有予定の表示は後続の画面縮小（Issue #1038 等）で外れる予定です。
+参加予定（`attending`）の同期方針は [参加予定の Google カレンダー同期仕様（Spec 014）](../014-attendance-google-calendar-sync/spec.md) に定めています。
+画面縮小後の残存範囲を含む現行動作の改訂は、後続の移行段階で別 Issue により行います。
+
 ## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - 公開されたCatalog情報を閲覧する (Priority: P1)

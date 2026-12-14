@@ -20,6 +20,15 @@ account provisioning、public signup を提供しない境界、認証は
 画面の exact copy と presentation は runtime と tests、構造と手順は supporting artifacts が所有する。
 申請先の解決方法、表、RPC、RLS、lock、移行の mechanics をこの仕様で再定義しない。
 
+## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+
+この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していない。
+共有相手登録は段階的廃止の予定である。予定の共有は Google カレンダー側で完結させる方針であり、
+参加予定の同期は [参加予定の Google カレンダー同期仕様（Spec 014）](../014-attendance-google-calendar-sync/spec.md) に定めている。
+廃止は Google カレンダー同期の先行稼働後、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
+画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue（#1036〜#1039 等）で段階的に行い、
+各段階で本仕様を改訂する。
+
 ## User Scenarios & Testing
 
 ### Scenario 1: 初回に相手を指定して登録を申請する

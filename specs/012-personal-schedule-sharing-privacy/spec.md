@@ -23,6 +23,15 @@ Share Sheet、recipient list、loading / error / empty state、成功・失敗�
 boundary、migration、RPC、action、component、route、tests は current behavior を裏付ける
 supporting evidence であり、この文書へ mechanics として再定義しません。
 
+## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+
+この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していません。
+個人予定の共有（Personal Schedule sharing）は段階的廃止の予定です。予定の共有は Google カレンダー側で
+完結させる方針であり、参加予定の同期は [参加予定の Google カレンダー同期仕様（Spec 014）](../014-attendance-google-calendar-sync/spec.md) に定めています。
+廃止は Google カレンダー同期の先行稼働後、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
+画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue（#1036〜#1039 等）で段階的に行い、
+各段階で本仕様を改訂します。
+
 ## User Scenarios & Testing
 
 ### 現在の共有操作と閲覧条件
