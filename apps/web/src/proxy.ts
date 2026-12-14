@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/env";
 import { isPublicPath } from "@/lib/auth/public-paths";
+import { isCatalogApiV1Path } from "@/lib/catalog-api/paths";
 
 const MACHINE_AUTH_CRON_PATH = "/api/official-import/cron";
 
@@ -32,7 +33,7 @@ function copyCookies(from: NextResponse, to: NextResponse): void {
  */
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
-  if (pathname === MACHINE_AUTH_CRON_PATH) {
+  if (pathname === MACHINE_AUTH_CRON_PATH || isCatalogApiV1Path(pathname)) {
     return NextResponse.next({ request });
   }
 
