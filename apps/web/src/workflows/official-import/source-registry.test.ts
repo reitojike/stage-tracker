@@ -35,6 +35,11 @@ describe("official source registry", () => {
         .every((source) => !source.scheduledEnabled),
     ).toBe(true);
     expect(
+      listOfficialSources().every(
+        (source) => source.fetchCadenceHint === "weekly",
+      ),
+    ).toBe(true);
+    expect(
       getOfficialSource("event.kabuki-bito.schedule")?.fetchCadenceHint,
     ).toBe("weekly");
     expect(
