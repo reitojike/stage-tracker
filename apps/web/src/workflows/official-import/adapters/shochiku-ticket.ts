@@ -70,6 +70,29 @@ function hasUnpublishedEndDate(periodText: string): boolean {
   return true;
 }
 
+// Observed single-day screening with a pre-screening stage greeting.
+// Only the screening date is used for the Event window; the screening clock is
+// validated and discarded so sale times always come from the sale rows.
+function parseSingleDayScreeningPeriod(
+  periodText: string,
+): { readonly startsOn: string; readonly endsOn: string } | null {
+  const match = periodText
+    .normalize("NFKC")
+    .match(
+      /^(\d{4})年(\d{1,2})月(\d{1,2})日(?:\([^)]+\))?\s*(\d{1,2}):(\d{2})の回\s+上映前舞台挨拶\(予定\)$/u,
+    );
+  if (match === null) return null;
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (hour > 23 || minute > 59) throw new SourceParseFailure();
+  const date = calendarDate(
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  );
+  return { startsOn: date, endsOn: date };
+}
+
 export function parseShochikuSchedule(
   html: string,
 ): readonly ShochikuTicketFact[] {
@@ -116,28 +139,36 @@ export function parseShochikuSchedule(
     // A published start with an explicitly undecided end is also a teaser.
     // Its sale rows cannot establish a complete Event match window.
     if (hasUnpublishedEndDate(periodText)) continue;
-    const periodMatch = periodText
-      .normalize("NFKC")
-      .match(
-        /^(\d{4})年(\d{1,2})月(\d{1,2})日?(?:\([^)]+\))?(?:(?:～|〜|~|・)(?:(\d{4})年)?(?:(\d{1,2})月)?(\d{1,2})日?(?:\([^)]+\))?)?(?:\s*\d{1,2}:\d{2}開演)?$/u,
+    let startsOn: string;
+    let endsOn: string;
+    const screeningPeriod = parseSingleDayScreeningPeriod(periodText);
+    if (screeningPeriod !== null) {
+      startsOn = screeningPeriod.startsOn;
+      endsOn = screeningPeriod.endsOn;
+    } else {
+      const periodMatch = periodText
+        .normalize("NFKC")
+        .match(
+          /^(\d{4})年(\d{1,2})月(\d{1,2})日?(?:\([^)]+\))?(?:(?:～|〜|~|・)(?:(\d{4})年)?(?:(\d{1,2})月)?(\d{1,2})日?(?:\([^)]+\))?)?(?:\s*\d{1,2}:\d{2}開演)?$/u,
+        );
+      if (periodMatch === null) throw new SourceParseFailure();
+      startsOn = calendarDate(
+        Number(periodMatch[1]),
+        Number(periodMatch[2]),
+        Number(periodMatch[3]),
       );
-    if (periodMatch === null) throw new SourceParseFailure();
-    const startsOn = calendarDate(
-      Number(periodMatch[1]),
-      Number(periodMatch[2]),
-      Number(periodMatch[3]),
-    );
-    let endYear = Number(periodMatch[4] ?? periodMatch[1]);
-    const endMonth = Number(periodMatch[5] ?? periodMatch[2]);
-    if (periodMatch[4] === undefined && endMonth < Number(periodMatch[2])) {
-      endYear += 1;
+      let endYear = Number(periodMatch[4] ?? periodMatch[1]);
+      const endMonth = Number(periodMatch[5] ?? periodMatch[2]);
+      if (periodMatch[4] === undefined && endMonth < Number(periodMatch[2])) {
+        endYear += 1;
+      }
+      endsOn = calendarDate(
+        endYear,
+        endMonth,
+        Number(periodMatch[6] ?? periodMatch[3]),
+      );
+      if (endsOn < startsOn) throw new SourceParseFailure();
     }
-    const endsOn = calendarDate(
-      endYear,
-      endMonth,
-      Number(periodMatch[6] ?? periodMatch[3]),
-    );
-    if (endsOn < startsOn) throw new SourceParseFailure();
     const title = normalizedText(titleNode);
     const venue = headingLabel(venueNode);
     for (const row of section.filter((node) => elementName(node) === "tr")) {

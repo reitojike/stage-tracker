@@ -376,13 +376,19 @@ describe("Kabuki-bito adapter facts", () => {
     });
   });
 
-  it.each(["dated row", "month-only row", "news teaser"])(
+  it.each(["dated row", "month-only row", "month-range row", "news teaser"])(
     "rejects a conflicting work ID in a %s before fetching details",
     async (shape) => {
+      const term =
+        shape === "month-only row"
+          ? "2027年4月"
+          : shape === "month-range row"
+            ? "2027年5月～6月"
+            : "2026年10月1日～2日";
       const conflicting =
         shape === "news teaser"
           ? '<section class="l-update"><li class="item"><a href="/theaters/kyoto/play/978"><dl class="type-date"><dt><time>2026/09/25</time></dt><dd>news</dd></dl></a></li></section>'
-          : `<li class="item"><a href="/theaters/kyoto/play/978"><h3 class="ttl">Other work</h3></a><p class="term">${shape === "month-only row" ? "2027年4月" : "2026年10月1日～2日"}</p></li>`;
+          : `<li class="item"><a href="/theaters/kyoto/play/978"><h3 class="ttl">Other work</h3></a><p class="term">${term}</p></li>`;
       const index = `<li class="item"><a href="/theaters/kabukiza/play/978"><h3 class="ttl">First work</h3></a><p class="term">2026年10月1日～2日</p></li>${conflicting}`;
       const fetcher = vi.fn<OfficialHtmlFetcher>(async (_source, url) =>
         document(url, index),
@@ -475,6 +481,68 @@ describe("Kabuki-bito adapter facts", () => {
     ]);
   });
 
+  it("skips month-range teaser rows while parsing exact-dated rows", () => {
+    const facts = parseKabukiIndex(
+      source,
+      `
+      <li class="item"><a href="/theaters/kabukiza/play/978"><h3 class="ttl">十月大歌舞伎</h3></a><p class="term">2026年10月1日（木）～25日（日）</p></li>
+      <li class="item"><a href="/theaters/other/play/1014"><h3 class="ttl">平成中村座 姫路城公演</h3></a><p class="term">2027年5月～6月</p></li>
+      <li class="item"><a href="/theaters/other/play/1015"><h3 class="ttl">年末年始予告公演</h3></a><p class="term">2027年12月～2028年1月</p></li>
+      <li class="item"><a href="/theaters/other/play/1016"><h3 class="ttl">波ダッシュ予告公演</h3></a><p class="term">2027年7月〜8月</p></li>
+      <li class="item"><a href="/theaters/kyoto/play/980"><h3 class="ttl">南座公演</h3></a><p class="term">2026年11月3日（火・祝）</p></li>`,
+    );
+    expect(facts).toEqual([
+      {
+        officialId: "978",
+        theater: "kabukiza",
+        canonicalUrl: "https://www.kabuki-bito.jp/theaters/kabukiza/play/978",
+        title: "十月大歌舞伎",
+        startsOn: "2026-10-01",
+        endsOn: "2026-10-25",
+      },
+      {
+        officialId: "980",
+        theater: "kyoto",
+        canonicalUrl: "https://www.kabuki-bito.jp/theaters/kyoto/play/980",
+        title: "南座公演",
+        startsOn: "2026-11-03",
+        endsOn: "2026-11-03",
+      },
+    ]);
+  });
+
+  it("acquires dated rows and skips fetching month-range teaser details", async () => {
+    const datedUrl = "https://www.kabuki-bito.jp/theaters/kabukiza/play/978";
+    const index = [
+      '<li class="item"><a href="/theaters/kabukiza/play/978"><h3 class="ttl">十月大歌舞伎</h3></a><p class="term">2026年10月1日～2日</p></li>',
+      '<li class="item"><a href="/theaters/other/play/1014"><h3 class="ttl">平成中村座 姫路城公演</h3></a><p class="term">2027年5月～6月</p></li>',
+    ].join("");
+    const fetcher = vi.fn<OfficialHtmlFetcher>(async (_source, url) => {
+      if (url === source.canonicalUrl) return document(url, index);
+      if (url === datedUrl) {
+        return document(
+          url,
+          '<p class="text type-timetable">1日（木） 午前11時～ 2日（金） 午前11時～</p><p class="text type-theater">歌舞伎座</p>',
+        );
+      }
+      throw new Error(`unexpected URL ${url}`);
+    });
+    const held = vi.fn();
+    const drafts = await createKabukiBitoAdapter(fetcher).acquire(source, held);
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.officialExternalId).toBe("978");
+    expect(draft.proposal.sourceKey).toBe("kabuki-bito:kabukiza:play:978");
+    expect(draft.proposal.occurrences).toHaveLength(2);
+    expect(fetcher.mock.calls.map((call) => call[1])).toEqual([
+      source.canonicalUrl,
+      datedUrl,
+    ]);
+    expect(held).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["2026年11月3日（火・祝）", "2026-11-03"],
     ["2027年3月22日（月・休）", "2027-03-22"],
@@ -516,6 +584,18 @@ describe("Kabuki-bito adapter facts", () => {
     "2026年10月1日（金）～2日（金）",
     "2026年10月1日（木）～2日（金） ※3日は中止",
     "2026年10月1日（木）～2日（土）",
+    "2027年0月",
+    "2027年13月",
+    "2027年5月～5月",
+    "2027年6月～5月",
+    "2027年6月～2027年5月",
+    "2027年5月～2026年6月",
+    "2027年5月～13月",
+    "2027年0月～6月",
+    "2027年5月～6月頃",
+    "2027年5月～6月 ※予定",
+    "2027年5月1日～6月",
+    "2027年5月～6月1日",
   ])("rejects inconsistent or trailing index date text: %s", (term) => {
     expect(() =>
       parseKabukiIndex(
@@ -525,11 +605,14 @@ describe("Kabuki-bito adapter facts", () => {
     ).toThrow(SourceParseFailure);
   });
 
-  it("counts month-only full rows against the index scan cap", () => {
+  it.each([
+    ["month-only", "2027年4月"],
+    ["month-range", "2027年5月～6月"],
+  ])("counts %s full rows against the index scan cap", (_label, term) => {
     const index = Array.from(
       { length: 31 },
       (_, id) =>
-        `<li class="item"><a href="/theaters/kabukiza/play/${id + 1}"><h3 class="ttl">公演${id + 1}</h3></a><p class="term">2027年4月</p></li>`,
+        `<li class="item"><a href="/theaters/kabukiza/play/${id + 1}"><h3 class="ttl">公演${id + 1}</h3></a><p class="term">${term}</p></li>`,
     ).join("");
     expect(() => parseKabukiIndex(source, index)).toThrow(SourceParseFailure);
   });
@@ -768,6 +851,7 @@ describe("Kabuki detail timetable isolation", () => {
     ],
     ["reversed period", '<p class="type-term">2026年10月2日～1日</p>'],
     ["month-only period", '<p class="type-term">2026年10月</p>'],
+    ["month-range period", '<p class="type-term">2026年10月～11月</p>'],
     [
       "index/detail contradiction",
       '<p class="type-term">2026年10月10日～11日</p>',
