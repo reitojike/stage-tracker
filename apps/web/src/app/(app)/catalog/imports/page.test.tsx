@@ -9,6 +9,7 @@ const mockLoadQueue = vi.fn();
 const mockLoadHeldPages = vi.fn();
 const mockLoadTicketHeldPages = vi.fn();
 const mockLoadLatestTicketRun = vi.fn();
+const mockLoadRunResult = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
@@ -26,6 +27,18 @@ vi.mock("@/lib/data/creator-capability", () => ({
 vi.mock("@/lib/actions/officialImportApply.actions", () => ({
   startOfficialImportApplyAction: vi.fn(),
   checkOfficialImportApplyResultAction: vi.fn(),
+}));
+vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
+  checkOfficialImportRunResultAction: vi.fn(),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+vi.mock("./_lib/run-result-loader", () => ({
+  loadLatestOfficialImportRunResult: (...args: unknown[]) => {
+    const result: unknown = mockLoadRunResult(...args);
+    return result;
+  },
 }));
 vi.mock("@/workflows/official-import/apply-workflow", () => ({
   officialImportApplyWorkflow: vi.fn(),
@@ -60,6 +73,7 @@ describe("OfficialImportReviewPage", () => {
     mockLoadHeldPages.mockReset();
     mockLoadTicketHeldPages.mockReset();
     mockLoadLatestTicketRun.mockReset();
+    mockLoadRunResult.mockReset();
   });
 
   it("does not read or render the queue for a non-creator", async () => {
@@ -75,6 +89,7 @@ describe("OfficialImportReviewPage", () => {
     expect(mockLoadHeldPages).not.toHaveBeenCalled();
     expect(mockLoadTicketHeldPages).not.toHaveBeenCalled();
     expect(mockLoadLatestTicketRun).not.toHaveBeenCalled();
+    expect(mockLoadRunResult).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "歌舞伎を手動取得" }),
     ).not.toBeInTheDocument();
@@ -98,6 +113,7 @@ describe("OfficialImportReviewPage", () => {
     mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
     mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
     mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
+    mockLoadRunResult.mockResolvedValue({ ok: true, value: null });
 
     render(await OfficialImportReviewPage());
 
@@ -121,6 +137,50 @@ describe("OfficialImportReviewPage", () => {
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadLatestTicketRun).toHaveBeenCalledTimes(1);
+    expect(
+      mockLoadRunResult.mock.calls.map((call: unknown[]) => call[1]),
+    ).toEqual([
+      "event.kabuki-bito.schedule",
+      "ticket.shochiku.schedule",
+      "event.takarazuka.revue",
+      "ticket.takarazuka.revue-general-sale",
+    ]);
+    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(4);
+  });
+
+  it("shows each source's latest run result, keeping read failures per source", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
+    mockIsCreator.mockResolvedValue(true);
+    mockLoadQueue.mockResolvedValue({ ok: true, value: [] });
+    mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
+    mockLoadRunResult.mockImplementation(
+      async (_client: unknown, sourceId: string) =>
+        sourceId === "ticket.shochiku.schedule"
+          ? { ok: false, error: { kind: "failure" } }
+          : {
+              ok: true,
+              value: {
+                sourceId,
+                runId: "22222222-2222-4222-8222-222222222222",
+                startedAt: "2026-12-14T01:00:00Z",
+                finishedAt: "2026-12-14T01:05:00Z",
+                status: "completed",
+                candidateCount: 0,
+                heldPageCount: 0,
+              },
+            },
+    );
+
+    render(await OfficialImportReviewPage());
+
+    expect(
+      screen.getAllByText("完了しました。新しい候補はありません（変更なし）。"),
+    ).toHaveLength(3);
+    expect(
+      screen.getByText("直近の実行結果を読み込めませんでした。"),
+    ).toBeInTheDocument();
   });
 
   it("requires authentication", async () => {

@@ -124,8 +124,13 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 ままにします。終日calendar recordだけでは、正確な開演時刻も物理eventとの関連性も確定しません。
 
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`を開き、**歌舞伎を手動取得**を1回選択できます。
-これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、pageをrefreshし、次のrunの前に
+これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
+手動取得のある4 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
+`ticket.takarazuka.revue-general-sale`）は、各手動取得欄に**直近の実行結果**（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
+「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
+自動更新します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
 
 Event identityがblockedされたTicketOpportunityについて、sourceがその情報を提供する場合、`/catalog/imports`は同じvenue・yearの候補Eventを最大5件
 表示します。これはsuggestionであり、自動matchではありません。選択前にofficial pageのtitleと期間をEventと比較します。適切な候補がなければ、既存の
