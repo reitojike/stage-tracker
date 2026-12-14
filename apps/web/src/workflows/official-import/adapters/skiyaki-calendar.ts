@@ -15,6 +15,7 @@ import {
   hasClass,
   normalizedText,
   parseHtml,
+  type HtmlNode,
 } from "./html";
 import {
   type OfficialHtmlFetcher,
@@ -33,17 +34,30 @@ export type SkiyakiCalendarRelevance =
 export interface SkiyakiCalendarFact {
   readonly officialId: string;
   readonly canonicalUrl: string;
-  readonly date: string;
+  readonly startsOn: string;
+  readonly endsOn: string;
   readonly title: string;
   readonly relevance: SkiyakiCalendarRelevance;
 }
 
+/** Detail pages fetched per run; larger listings fail closed, not truncated. */
+const MAX_DETAILS_PER_SCAN = 30;
+/** Avoid a simultaneous burst against the official site. */
+const DETAIL_FETCH_CONCURRENCY = 2;
+
+/**
+ * Only the SKIYAKI `tag-*` category classes carry relevance. Layout classes
+ * such as `fc-event-inner` must not turn an untagged entry into an event.
+ */
 function classify(classes: readonly string[]): SkiyakiCalendarRelevance {
-  const joined = classes.join(" ").toLowerCase();
+  const joined = classes
+    .filter((name) => name.startsWith("tag-"))
+    .join(" ")
+    .toLowerCase();
   if (/live_stream|stream|配信/u.test(joined)) return "online_only";
   if (/media|tv|radio|web/u.test(joined)) return "media";
   if (/release|リリース/u.test(joined)) return "release";
-  if (/tag-live(?:\s|$)|tag-event(?:\s|$)|\bevent\b/u.test(joined)) {
+  if (/tag-live(?:\s|$)|tag-event(?:\s|$)/u.test(joined)) {
     return "physical_event";
   }
   return "other";
@@ -58,6 +72,21 @@ function calendarRowDate(value: string): string | null {
     : calendarDate(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
+function classesOf(node: HtmlNode): string[] {
+  return (attribute(node, "class") ?? "").split(/\s+/u).filter(Boolean);
+}
+
+function nextDate(date: string): string {
+  const cursor = new Date(`${date}T00:00:00Z`);
+  cursor.setUTCDate(cursor.getUTCDate() + 1);
+  return cursor.toISOString().slice(0, 10);
+}
+
+/**
+ * A calendar row is one day and may list several entries; a multi-day entry
+ * repeats its content id on each day. Each content id becomes one fact whose
+ * observed days must be contiguous, otherwise the listing fails closed.
+ */
 export function parseSkiyakiCalendar(
   source: OfficialSourceDefinition,
   html: string,
@@ -66,46 +95,79 @@ export function parseSkiyakiCalendar(
   const rows = descendants(document, (node) =>
     hasClass(node, "list-group-item"),
   );
-  const candidateRows = rows.filter(
-    (row) =>
-      descendants(row, (node) =>
-        /^\/contents\//u.test(attribute(node, "href") ?? ""),
-      ).length > 0,
-  );
-  const facts = candidateRows.flatMap((row): SkiyakiCalendarFact[] => {
-    const time = descendants(row, (node) => elementName(node) === "time")[0];
-    const anchor = descendants(row, (node) => {
-      if (elementName(node) !== "a") return false;
-      return /^\/contents\/\d+(?:[/?#]|$)/u.test(attribute(node, "href") ?? "");
-    })[0];
-    if (time === undefined || anchor === undefined) return [];
-    const rawDate = attribute(time, "datetime") ?? "";
-    const date = calendarRowDate(rawDate);
-    const href = attribute(anchor, "href") ?? "";
-    const officialId = href.match(/^\/contents\/(\d+)/u)?.[1];
-    const titleNode = descendants(row, (node) =>
-      hasClass(node, "fc-event-inner"),
-    )[0];
-    const title = normalizedText(titleNode ?? anchor);
-    if (date === null || officialId === undefined || title === "") return [];
-    const classes = descendants(row, () => true).flatMap((node) =>
-      (attribute(node, "class") ?? "").split(/\s+/u),
+  const observed = new Map<
+    string,
+    {
+      readonly canonicalUrl: string;
+      readonly title: string;
+      readonly relevance: SkiyakiCalendarRelevance;
+      readonly dates: string[];
+    }
+  >();
+  for (const row of rows) {
+    const links = descendants(row, (node) =>
+      /^\/contents\//u.test(attribute(node, "href") ?? ""),
     );
-    return [
-      {
-        officialId,
-        canonicalUrl: assertAllowedSourceUrl(
-          source,
-          new URL(href, source.canonicalUrl).toString(),
-        ),
-        date,
-        title,
-        relevance: classify(classes),
-      },
-    ];
+    if (links.length === 0) continue;
+    const times = descendants(row, (node) => elementName(node) === "time");
+    const date =
+      times.length === 1 && times[0] !== undefined
+        ? calendarRowDate(attribute(times[0], "datetime") ?? "")
+        : null;
+    if (date === null) throw new SourceParseFailure();
+    const rowClasses = classesOf(row);
+    for (const anchor of links) {
+      const href = attribute(anchor, "href") ?? "";
+      const officialId = href.match(/^\/contents\/(\d+)(?:[/?#]|$)/u)?.[1];
+      if (elementName(anchor) !== "a" || officialId === undefined)
+        throw new SourceParseFailure();
+      const titleNode = descendants(anchor, (node) =>
+        hasClass(node, "fc-event-inner"),
+      )[0];
+      const title = normalizedText(titleNode ?? anchor);
+      if (title === "") throw new SourceParseFailure();
+      const relevance = classify([
+        ...rowClasses,
+        ...descendants(anchor, () => true).flatMap(classesOf),
+      ]);
+      const previous = observed.get(officialId);
+      if (previous === undefined) {
+        observed.set(officialId, {
+          canonicalUrl: assertAllowedSourceUrl(
+            source,
+            new URL(href, source.canonicalUrl).toString(),
+          ),
+          title,
+          relevance,
+          dates: [date],
+        });
+        continue;
+      }
+      if (previous.title !== title || previous.relevance !== relevance)
+        throw new SourceParseFailure();
+      if (!previous.dates.includes(date)) previous.dates.push(date);
+    }
+  }
+  return [...observed].map(([officialId, entry]): SkiyakiCalendarFact => {
+    const dates = [...entry.dates].sort();
+    const startsOn = dates[0];
+    const endsOn = dates.at(-1);
+    if (startsOn === undefined || endsOn === undefined)
+      throw new SourceParseFailure();
+    for (let index = 1; index < dates.length; index += 1) {
+      const previousDate = dates[index - 1];
+      if (previousDate === undefined || dates[index] !== nextDate(previousDate))
+        throw new SourceParseFailure();
+    }
+    return {
+      officialId,
+      canonicalUrl: entry.canonicalUrl,
+      startsOn,
+      endsOn,
+      title: entry.title,
+      relevance: entry.relevance,
+    };
   });
-  if (candidateRows.length !== facts.length) throw new SourceParseFailure();
-  return facts;
 }
 
 function metaContent(html: string, property: string): string | null {
@@ -181,38 +243,55 @@ export function createSkiyakiCalendarAdapter(
           (fact) => fact.relevance === "physical_event",
         ),
       );
-      return Promise.all(
-        facts.map(async (fact) => {
-          const detail = await fetcher(source, fact.canonicalUrl);
-          const parsed = withSourceParsePage(detail.url, () =>
-            parseDetail(detail.body, fact.date),
-          );
-          const groups = groupFor(source);
-          return {
-            candidateKind: "event" as const,
-            canonicalUrl: detail.url,
-            officialExternalId: fact.officialId,
-            observedAt: detail.observedAt,
-            contentHash: hashOfficialDocuments([index, detail]),
-            etag: detail.etag,
-            lastModified: detail.lastModified,
-            evidenceLocator: {
-              rowLabel: fact.date,
-              fragmentId: fact.officialId,
-            },
-            proposal: {
-              sourceKey: `skiyaki:${new URL(source.canonicalUrl).hostname}:${fact.officialId}`,
-              title: fact.title,
-              venue: parsed.venue,
-              sourceUrl: detail.url,
-              startsOn: fact.date,
-              endsOn: fact.date,
-              occurrences: [...parsed.occurrences],
-              ...(groups === undefined ? {} : { groups }),
-            },
-          };
-        }),
-      );
+      if (facts.length > MAX_DETAILS_PER_SCAN)
+        throw new SourceParseFailure(index.url, "request_limit");
+      const groups = groupFor(source);
+      const drafts: EventAcquisitionDraft[] = [];
+      for (
+        let offset = 0;
+        offset < facts.length;
+        offset += DETAIL_FETCH_CONCURRENCY
+      ) {
+        const batch = await Promise.all(
+          facts
+            .slice(offset, offset + DETAIL_FETCH_CONCURRENCY)
+            .map(async (fact): Promise<EventAcquisitionDraft> => {
+              const detail = await fetcher(source, fact.canonicalUrl);
+              const parsed = withSourceParsePage(detail.url, () =>
+                parseDetail(detail.body, fact.startsOn),
+              );
+              const singleDay = fact.startsOn === fact.endsOn;
+              return {
+                candidateKind: "event",
+                canonicalUrl: detail.url,
+                officialExternalId: fact.officialId,
+                observedAt: detail.observedAt,
+                contentHash: hashOfficialDocuments([index, detail]),
+                etag: detail.etag,
+                lastModified: detail.lastModified,
+                evidenceLocator: {
+                  rowLabel: singleDay
+                    ? fact.startsOn
+                    : `${fact.startsOn}/${fact.endsOn}`,
+                  fragmentId: fact.officialId,
+                },
+                proposal: {
+                  sourceKey: `skiyaki:${new URL(source.canonicalUrl).hostname}:${fact.officialId}`,
+                  title: fact.title,
+                  venue: parsed.venue,
+                  sourceUrl: detail.url,
+                  startsOn: fact.startsOn,
+                  endsOn: fact.endsOn,
+                  // A single summary time is not projected onto every day.
+                  occurrences: singleDay ? [...parsed.occurrences] : [],
+                  ...(groups === undefined ? {} : { groups }),
+                },
+              };
+            }),
+        );
+        drafts.push(...batch);
+      }
+      return drafts;
     },
   };
 }
