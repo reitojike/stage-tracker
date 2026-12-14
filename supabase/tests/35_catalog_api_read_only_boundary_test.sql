@@ -142,6 +142,8 @@ select results_eq(
 );
 
 -- catalog_api_reader holds ONLY SELECT on the six catalog_api views.
+-- `pg_views.viewname` is type `name` (collation "C"); pin both cursors'
+-- view_name to collation "default" so pgTAP's row comparison can pick one.
 select results_eq(
   $$
     with all_privileges(privilege_name) as (
@@ -158,7 +160,7 @@ select results_eq(
       where current_setting('server_version_num')::integer >= 170000
     )
     select
-      v.viewname::text as view_name,
+      v.viewname::text collate "default" as view_name,
       p.privilege_name
     from pg_catalog.pg_views v
     cross join all_privileges p
@@ -172,12 +174,12 @@ select results_eq(
   $$,
   $$
     values
-      ('event_groups'::text, 'SELECT'::text),
-      ('events'::text, 'SELECT'::text),
-      ('occurrences'::text, 'SELECT'::text),
-      ('ticket_opportunities'::text, 'SELECT'::text),
-      ('ticket_opportunity_milestones'::text, 'SELECT'::text),
-      ('ticket_opportunity_target_occurrences'::text, 'SELECT'::text)
+      ('event_groups'::text collate "default", 'SELECT'::text),
+      ('events'::text collate "default", 'SELECT'::text),
+      ('occurrences'::text collate "default", 'SELECT'::text),
+      ('ticket_opportunities'::text collate "default", 'SELECT'::text),
+      ('ticket_opportunity_milestones'::text collate "default", 'SELECT'::text),
+      ('ticket_opportunity_target_occurrences'::text collate "default", 'SELECT'::text)
   $$,
   'catalog_api_reader holds SELECT only on the six catalog_api views'
 );
@@ -202,7 +204,7 @@ select results_eq(
       where current_setting('server_version_num')::integer >= 170000
     )
     select
-      v.viewname::text as view_name,
+      v.viewname::text collate "default" as view_name,
       r.role_name,
       p.privilege_name
     from pg_catalog.pg_views v
@@ -217,7 +219,7 @@ select results_eq(
     order by view_name, role_name, privilege_name
   $$,
   $$
-    select null::text as view_name, null::text as role_name, null::text as privilege_name
+    select null::text collate "default" as view_name, null::text as role_name, null::text as privilege_name
     where false
   $$,
   'anon, authenticated, and PUBLIC have zero privileges on all catalog_api views'
