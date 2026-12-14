@@ -16,6 +16,7 @@ import {
   checkOfficialImportApplyResultAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
+import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
   KabukiHeldPageReport,
@@ -33,6 +34,21 @@ import {
   loadLatestShochikuTicketRun,
 } from "./_lib/held-page-loader";
 import { loadOfficialImportReviewQueue } from "./_lib/review-loader";
+import { loadLatestOfficialImportRunResult } from "./_lib/run-result-loader";
+import type {
+  ManualImportSourceId,
+  OfficialImportRunResultState,
+} from "./_lib/run-result-types";
+
+async function loadRunResultState(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  sourceId: ManualImportSourceId,
+): Promise<OfficialImportRunResultState> {
+  const result = await loadLatestOfficialImportRunResult(supabase, sourceId);
+  return result.ok
+    ? { kind: "loaded", run: result.value }
+    : { kind: "unavailable" };
+}
 
 export default async function OfficialImportReviewPage() {
   const supabase = await createSupabaseServerClient();
@@ -60,13 +76,25 @@ export default async function OfficialImportReviewPage() {
       />
     );
   }
-  const [queue, heldPages, ticketHeldPages, latestTicketRun] =
-    await Promise.all([
-      loadOfficialImportReviewQueue(supabase),
-      loadLatestKabukiHeldPageReport(supabase),
-      loadLatestShochikuTicketHeldPageReport(supabase),
-      loadLatestShochikuTicketRun(supabase),
-    ]);
+  const [
+    queue,
+    heldPages,
+    ticketHeldPages,
+    latestTicketRun,
+    kabukiRunResult,
+    shochikuTicketRunResult,
+    takarazukaEventRunResult,
+    takarazukaTicketRunResult,
+  ] = await Promise.all([
+    loadOfficialImportReviewQueue(supabase),
+    loadLatestKabukiHeldPageReport(supabase),
+    loadLatestShochikuTicketHeldPageReport(supabase),
+    loadLatestShochikuTicketRun(supabase),
+    loadRunResultState(supabase, "event.kabuki-bito.schedule"),
+    loadRunResultState(supabase, "ticket.shochiku.schedule"),
+    loadRunResultState(supabase, "event.takarazuka.revue"),
+    loadRunResultState(supabase, "ticket.takarazuka.revue-general-sale"),
+  ]);
   return (
     <div className="flex flex-col gap-section">
       <div className="flex flex-col gap-sm">
@@ -76,10 +104,22 @@ export default async function OfficialImportReviewPage() {
           公式情報から生成された候補を確認します。承認後に反映を開始すると、最新のカタログ状態で再計画してからEventまたはTicketOpportunityへ反映します。
         </p>
       </div>
-      <KabukiManualShadowRun />
-      <ShochikuTicketManualShadowRun />
-      <TakarazukaEventManualShadowRun />
-      <TakarazukaTicketManualShadowRun />
+      <KabukiManualShadowRun
+        initialResult={kabukiRunResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      />
+      <ShochikuTicketManualShadowRun
+        initialResult={shochikuTicketRunResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      />
+      <TakarazukaEventManualShadowRun
+        initialResult={takarazukaEventRunResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      />
+      <TakarazukaTicketManualShadowRun
+        initialResult={takarazukaTicketRunResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      />
       <KabukiHeldPageReport
         state={classifyReadResult(
           heldPages,

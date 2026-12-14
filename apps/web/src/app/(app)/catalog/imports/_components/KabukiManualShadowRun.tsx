@@ -1,7 +1,159 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { Button, SectionHeading } from "@stage-tracker/ui";
+import type {
+  ManualImportSourceId,
+  OfficialImportRunFailureClassification,
+  OfficialImportRunFailurePhase,
+  OfficialImportRunFailureReason,
+  OfficialImportRunResult,
+  OfficialImportRunResultState,
+} from "../_lib/run-result-types";
+
+export type OfficialImportRunResultAction = (input: {
+  readonly sourceId: ManualImportSourceId;
+}) => Promise<
+  | {
+      readonly data?:
+        { readonly run: OfficialImportRunResult | null } | undefined;
+      readonly serverError?: unknown;
+      readonly validationErrors?: unknown;
+    }
+  | undefined
+>;
+
+export interface ManualShadowRunProps {
+  readonly initialResult: OfficialImportRunResultState;
+  readonly runResultAction: OfficialImportRunResultAction;
+}
+
+/** Interval between reads of the latest run while a result is pending. */
+export const RUN_RESULT_POLL_INTERVAL_MS = 5_000;
+/** Reads per pending period (about 15 minutes) before asking for a reload. */
+export const RUN_RESULT_POLL_LIMIT = 180;
+
+const FAILURE_PHASE_LABELS: Record<OfficialImportRunFailurePhase, string> = {
+  acquisition: "公式情報の取得",
+  planning: "候補の作成（解析・照合）",
+  publication: "候補の保存",
+};
+
+const FAILURE_REASON_LABELS: Record<OfficialImportRunFailureReason, string> = {
+  source_fetch: "公式ページを取得できませんでした",
+  unsupported_format: "公式ページの形式を解釈できませんでした",
+  request_limit: "公式サイトへの取得の上限に達しました",
+  provider_unavailable: "外部の照合サービスを利用できませんでした",
+  validation: "取得した内容が検証を通りませんでした",
+  unexpected: "想定外のエラーが発生しました",
+};
+
+const FAILURE_CLASSIFICATION_LABELS: Record<
+  OfficialImportRunFailureClassification,
+  string
+> = {
+  source_fetch: "取得失敗",
+  source_parse: "解析失敗",
+  provider_unavailable: "外部サービス利用不可",
+  validation: "検証失敗",
+  unexpected: "想定外のエラー",
+};
+
+function formatDateTime(value: string): string {
+  return new Intl.DateTimeFormat("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function RunResultSummary({
+  state,
+}: {
+  readonly state: OfficialImportRunResultState;
+}) {
+  if (state.kind === "unavailable") {
+    return (
+      <p role="alert" className="text-body-sm text-destructive">
+        直近の実行結果を読み込めませんでした。
+      </p>
+    );
+  }
+  const run = state.run;
+  if (run === null) {
+    return (
+      <p className="text-body-sm text-muted-foreground">
+        まだ実行の記録はありません。
+      </p>
+    );
+  }
+  return (
+    <div
+      className="flex flex-col gap-2xs"
+      data-testid="official-import-run-result"
+    >
+      <dl className="grid grid-cols-[auto_1fr] gap-x-sm gap-y-2xs text-body-sm">
+        <dt className="text-muted-foreground">実行日時</dt>
+        <dd>{formatDateTime(run.startedAt)}</dd>
+        <dt className="text-muted-foreground">状態</dt>
+        <dd>
+          {run.status === "running"
+            ? "実行中"
+            : run.status === "completed"
+              ? "完了"
+              : "失敗"}
+        </dd>
+        {run.status === "completed" ? (
+          <>
+            <dt className="text-muted-foreground">生成された候補</dt>
+            <dd>{run.candidateCount}件</dd>
+            <dt className="text-muted-foreground">保留ページ</dt>
+            <dd>{run.heldPageCount}件</dd>
+          </>
+        ) : null}
+        {run.status === "failed" ? (
+          <>
+            <dt className="text-muted-foreground">失敗した段階</dt>
+            <dd>
+              {run.failurePhase === null
+                ? "記録なし"
+                : FAILURE_PHASE_LABELS[run.failurePhase]}
+            </dd>
+            <dt className="text-muted-foreground">失敗の理由</dt>
+            <dd>
+              {run.failureReason === null
+                ? "記録なし"
+                : FAILURE_REASON_LABELS[run.failureReason]}
+              （{FAILURE_CLASSIFICATION_LABELS[run.failureClassification]}）
+            </dd>
+          </>
+        ) : null}
+      </dl>
+      {run.status === "running" ? (
+        <p role="status" className="text-body-sm">
+          実行中です。完了すると自動で結果を表示します。
+        </p>
+      ) : run.status === "failed" ? (
+        <p role="alert" className="text-body-sm text-destructive">
+          この実行は失敗しました。候補は作成されていません。
+        </p>
+      ) : run.candidateCount === 0 ? (
+        <p role="status" className="text-body-sm">
+          完了しました。新しい候補はありません（変更なし）。
+        </p>
+      ) : (
+        <p role="status" className="text-body-sm">
+          完了しました。確認待ちの候補を下の一覧で確認してください。
+        </p>
+      )}
+    </div>
+  );
+}
+
+function latestRunId(state: OfficialImportRunResultState): string | null {
+  return state.kind === "loaded" && state.run !== null ? state.run.runId : null;
+}
 
 function ManualShadowRun({
   sourceId,
@@ -9,22 +161,103 @@ function ManualShadowRun({
   heading,
   label,
   description,
-}: {
-  sourceId: string;
-  headingId: string;
-  heading: string;
-  label: string;
-  description: string;
+  initialResult,
+  runResultAction,
+}: ManualShadowRunProps & {
+  readonly sourceId: ManualImportSourceId;
+  readonly headingId: string;
+  readonly heading: string;
+  readonly label: string;
+  readonly description: string;
 }) {
+  const router = useRouter();
   const inFlight = useRef(false);
-  const [status, setStatus] = useState<
+  const [startStatus, setStartStatus] = useState<
     "idle" | "starting" | "started" | "failed"
   >("idle");
+  const [result, setResult] =
+    useState<OfficialImportRunResultState>(initialResult);
+  // Run that was latest when this page started a run; a different run ID
+  // is the first evidence that the started run has been recorded.
+  const [baselineRunId, setBaselineRunId] = useState<string | null>(null);
+  const [pollExhausted, setPollExhausted] = useState(false);
+  const [pollFailed, setPollFailed] = useState(false);
+
+  const awaitingStartedRun = startStatus === "started";
+  const latestIsRunning =
+    result.kind === "loaded" && result.run?.status === "running";
+  const shouldPoll = !pollExhausted && (awaitingStartedRun || latestIsRunning);
+
+  useEffect(() => {
+    if (!shouldPoll) return;
+    let cancelled = false;
+    let polls = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function poll() {
+      polls += 1;
+      let next: OfficialImportRunResultState | null = null;
+      try {
+        const response = await runResultAction({ sourceId });
+        if (
+          response?.data !== undefined &&
+          response.serverError === undefined &&
+          response.validationErrors === undefined
+        ) {
+          next = { kind: "loaded", run: response.data.run };
+        }
+      } catch {
+        next = null;
+      }
+      if (cancelled) return;
+      if (next === null) {
+        setPollFailed(true);
+      } else {
+        setPollFailed(false);
+        // Until the started run is recorded, the latest run is still the
+        // one shown before the start; keep that result and poll again.
+        const startedRunRecorded =
+          !awaitingStartedRun || latestRunId(next) !== baselineRunId;
+        if (startedRunRecorded) {
+          setResult(next);
+          if (awaitingStartedRun) {
+            inFlight.current = false;
+            setStartStatus("idle");
+          }
+          if (next.kind === "loaded" && next.run?.status !== "running") {
+            // Refresh server-rendered candidates and held-page reports.
+            router.refresh();
+            return;
+          }
+        }
+      }
+      if (polls >= RUN_RESULT_POLL_LIMIT) {
+        setPollExhausted(true);
+        return;
+      }
+      timer = setTimeout(poll, RUN_RESULT_POLL_INTERVAL_MS);
+    }
+
+    timer = setTimeout(poll, RUN_RESULT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [
+    shouldPoll,
+    awaitingStartedRun,
+    baselineRunId,
+    runResultAction,
+    sourceId,
+    router,
+  ]);
 
   async function start() {
-    if (inFlight.current || status === "started") return;
+    if (inFlight.current || startStatus === "started" || latestIsRunning) {
+      return;
+    }
     inFlight.current = true;
-    setStatus("starting");
+    setStartStatus("starting");
     try {
       const response = await fetch("/api/official-import/shadow", {
         method: "POST",
@@ -32,10 +265,13 @@ function ManualShadowRun({
         body: JSON.stringify({ sourceId }),
       });
       if (response.status !== 202) throw new Error("shadow start failed");
-      setStatus("started");
+      setBaselineRunId(latestRunId(result));
+      setPollExhausted(false);
+      setPollFailed(false);
+      setStartStatus("started");
     } catch {
       inFlight.current = false;
-      setStatus("failed");
+      setStartStatus("failed");
     }
   }
 
@@ -48,41 +284,61 @@ function ManualShadowRun({
       <div>
         <Button
           type="button"
-          disabled={status === "starting" || status === "started"}
+          disabled={
+            startStatus === "starting" ||
+            startStatus === "started" ||
+            latestIsRunning
+          }
           onClick={start}
         >
-          {status === "starting" ? "取得を開始中…" : label}
+          {startStatus === "starting" ? "取得を開始中…" : label}
         </Button>
       </div>
-      {status === "started" ? (
+      {startStatus === "started" ? (
         <p role="status" className="text-body-sm">
-          取得を開始しました。完了後に画面を更新して結果を確認してください。
+          取得を開始しました。結果が記録されると自動で表示します。
         </p>
       ) : null}
-      {status === "failed" ? (
+      {startStatus === "failed" ? (
         <p role="alert" className="text-body-sm text-destructive">
           取得を開始できませんでした。権限と通信状態を確認してください。
+        </p>
+      ) : null}
+      <div className="flex flex-col gap-2xs">
+        <h3 className="text-body-sm font-semibold">直近の実行結果</h3>
+        <RunResultSummary state={result} />
+      </div>
+      {pollFailed && !pollExhausted ? (
+        <p className="text-body-sm text-muted-foreground">
+          実行結果の確認に失敗しました。自動で再確認します。
+        </p>
+      ) : null}
+      {pollExhausted ? (
+        <p className="text-body-sm text-muted-foreground">
+          結果の自動確認を終了しました。画面を更新して結果を確認してください。
         </p>
       ) : null}
     </section>
   );
 }
 
-export function KabukiManualShadowRun() {
+export function KabukiManualShadowRun(props: ManualShadowRunProps) {
   return (
     <ManualShadowRun
+      {...props}
       sourceId="event.kabuki-bito.schedule"
       headingId="kabuki-run-heading"
       heading="歌舞伎の手動取得"
       label="歌舞伎を手動取得"
-      description="公式情報を一度だけ確認し、解析できた内容を確認待ち候補にします。自動承認・反映はしません。実行後は数分待ってこの画面を更新し、候補と保留ページを確認してください。"
+      description="公式情報を一度だけ確認し、解析できた内容を確認待ち候補にします。自動承認・反映はしません。実行結果はこの欄に自動で表示され、完了すると候補と保留ページの表示も更新されます。"
     />
   );
 }
 
-export function ShochikuTicketManualShadowRun() {
+export function ShochikuTicketManualShadowRun(props: ManualShadowRunProps) {
   return (
     <ManualShadowRun
+      {...props}
       sourceId="ticket.shochiku.schedule"
       headingId="shochiku-ticket-run-heading"
       heading="チケット販売情報の手動取得"
@@ -92,9 +348,10 @@ export function ShochikuTicketManualShadowRun() {
   );
 }
 
-export function TakarazukaEventManualShadowRun() {
+export function TakarazukaEventManualShadowRun(props: ManualShadowRunProps) {
   return (
     <ManualShadowRun
+      {...props}
       sourceId="event.takarazuka.revue"
       headingId="takarazuka-event-run-heading"
       heading="宝塚の公演情報の手動取得"
@@ -104,9 +361,10 @@ export function TakarazukaEventManualShadowRun() {
   );
 }
 
-export function TakarazukaTicketManualShadowRun() {
+export function TakarazukaTicketManualShadowRun(props: ManualShadowRunProps) {
   return (
     <ManualShadowRun
+      {...props}
       sourceId="ticket.takarazuka.revue-general-sale"
       headingId="takarazuka-ticket-run-heading"
       heading="宝塚のチケット販売情報の手動取得"

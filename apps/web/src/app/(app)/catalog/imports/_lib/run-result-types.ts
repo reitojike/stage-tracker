@@ -1,0 +1,56 @@
+export const MANUAL_IMPORT_SOURCE_IDS = [
+  "event.kabuki-bito.schedule",
+  "ticket.shochiku.schedule",
+  "event.takarazuka.revue",
+  "ticket.takarazuka.revue-general-sale",
+] as const;
+
+export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
+
+export type OfficialImportRunFailureClassification =
+  | "source_fetch"
+  | "source_parse"
+  | "provider_unavailable"
+  | "validation"
+  | "unexpected";
+
+export type OfficialImportRunFailurePhase =
+  "acquisition" | "planning" | "publication";
+
+export type OfficialImportRunFailureReason =
+  | "source_fetch"
+  | "unsupported_format"
+  | "request_limit"
+  | "provider_unavailable"
+  | "validation"
+  | "unexpected";
+
+interface RunResultBase {
+  readonly sourceId: ManualImportSourceId;
+  readonly runId: string;
+  readonly startedAt: string;
+}
+
+export type OfficialImportRunResult =
+  | (RunResultBase & {
+      readonly status: "running";
+      readonly finishedAt: null;
+    })
+  | (RunResultBase & {
+      readonly status: "completed";
+      readonly finishedAt: string;
+      readonly candidateCount: number;
+      readonly heldPageCount: number;
+    })
+  | (RunResultBase & {
+      readonly status: "failed";
+      readonly finishedAt: string;
+      readonly failureClassification: OfficialImportRunFailureClassification;
+      readonly failurePhase: OfficialImportRunFailurePhase | null;
+      readonly failureReason: OfficialImportRunFailureReason | null;
+    });
+
+/** Server-read state handed to the client panel for one source. */
+export type OfficialImportRunResultState =
+  | { readonly kind: "loaded"; readonly run: OfficialImportRunResult | null }
+  | { readonly kind: "unavailable" };
