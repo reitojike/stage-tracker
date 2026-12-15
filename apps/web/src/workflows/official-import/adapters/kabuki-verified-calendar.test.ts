@@ -605,7 +605,8 @@ describe("verified Kabuki daily calendar", () => {
 // PC/SP calendar pair per month, published as PC March, PC April, SP March,
 // SP April, with the same element classes as the page. It contains scheduling
 // facts only and is not a saved official page. The page's unnamed two-clock
-// headline is outside this grammar (see the last tests). The page's 4/3
+// headline and clock column headings are restored in the tests near the end;
+// the named form here gives the same performances. The page's 4/3
 // evening "貸切予定" cell is written here as "貸切"; the tests at the end
 // restore it as published and expect the same result.
 const CROSSING_START = "2027-03-31";
@@ -1056,23 +1057,120 @@ describe("verified Kabuki daily calendar across a month boundary", () => {
     }
   });
 
-  it("keeps the page's unnamed two-clock headline held until that grammar is reviewed", () => {
-    const labels = ["11：30", "16：30"];
-    const html = crossingHtml([
+  const UNNAMED_LABELS = ["11：30", "16：30"];
+  const UNNAMED_HEADLINE =
+    "午前11時30分～ 午後4時30分～ 【休演・貸切】日程詳細をご確認ください";
+
+  function unnamedHtml(
+    labels: readonly string[] = UNNAMED_LABELS,
+    rows: CrossingRows = crossingRows(),
+  ): string {
+    return crossingHtml([
       ...CROSSING_MONTHS.map((yearMonth) =>
-        desktopMonth(yearMonth, crossingRows(), labels),
+        desktopMonth(yearMonth, rows, labels),
       ),
       ...CROSSING_MONTHS.map((yearMonth) =>
-        mobileMonth(yearMonth, crossingRows(), labels),
+        mobileMonth(yearMonth, rows, labels),
       ),
     ]);
-    expect(() =>
-      parseCrossing(
-        html,
-        "午前11時30分～ 午後4時30分～ 【休演・貸切】日程詳細をご確認ください",
-      ),
-    ).toThrow(SourceParseFailure);
+  }
+
+  // This test used to expect SourceParseFailure ("keeps the page's unnamed
+  // two-clock headline held until that grammar is reviewed"). The owner
+  // decided on 2026-12-15 to accept an unnamed headline with several clocks,
+  // pairing its clocks in order with the table's clock column headings, so it
+  // now checks that the page's headline and columns are read.
+  it("reads the page's unnamed two-clock headline against its clock columns", () => {
+    const html = unnamedHtml();
+    expect(html).toContain('<th class="th">11：30</th>');
+    expect(html).toContain('<span class="span">16：30</span>');
+    const onHeadlineParts = vi.fn();
+    const occurrences = parseKabukiDetailedOccurrences(
+      CROSSING_START,
+      CROSSING_END,
+      UNNAMED_HEADLINE,
+      html,
+      undefined,
+      onHeadlineParts,
+    );
+    const startsAt = occurrences.map((item) => item.startsAt);
+    // All 25 days are read (a missing day would fail), giving the same 31
+    // public performances (21 daytime, 10 evening) as the named fixture.
+    expect(startsAt).toHaveLength(31);
+    expect(startsAt).toEqual(expectedCrossingStarts());
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+    expect(new Set(startsAt.map((value) => value.slice(0, 10))).size).toBe(22);
+    expect(startsAt[0]).toBe("2027-03-31T11:30:00+09:00");
+    expect(startsAt[startsAt.length - 1]).toBe("2027-04-24T11:30:00+09:00");
+    expect(occurrences.every((item) => item.endsAt === null)).toBe(true);
+    expect(onHeadlineParts).toHaveBeenCalledWith([
+      { name: "11：30", clock: { hour: 11, minute: 30 } },
+      { name: "16：30", clock: { hour: 16, minute: 30 } },
+    ]);
   });
+
+  it("reads the unnamed headline with the page's tentative private cell and listed closed days", () => {
+    const rows = crossingRows({ "2027-04-03": ["〇", "貸切予定"] });
+    expect(
+      parseCrossing(unnamedHtml(UNNAMED_LABELS, rows), UNNAMED_HEADLINE).map(
+        (item) => item.startsAt,
+      ),
+    ).toEqual(expectedCrossingStarts());
+    expect(
+      parseCrossing(
+        unnamedHtml(),
+        "午前11時30分～ 午後4時30分～ 【休演】5日（月）、13日（火）、19日（月） 【貸切】日程詳細をご確認ください",
+      ),
+    ).toHaveLength(31);
+  });
+
+  it.each([
+    ["columns in the reverse order", ["16：30", "11：30"], UNNAMED_HEADLINE],
+    ["a column at another clock", ["11：30", "16：00"], UNNAMED_HEADLINE],
+    ["part-name columns", CROSSING_LABELS, UNNAMED_HEADLINE],
+    [
+      "a headline clock without a column",
+      UNNAMED_LABELS,
+      "午前11時30分～ 午後4時30分～ 午後6時～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a headline missing one column's clock",
+      UNNAMED_LABELS,
+      "午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "headline clocks in descending order",
+      ["16：30", "11：30"],
+      "午後4時30分～ 午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a repeated headline clock",
+      ["11：30", "11：30"],
+      "午前11時30分～ 午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a headline naming only one of the clocks",
+      UNNAMED_LABELS,
+      "昼の部 午前11時30分～ 午後4時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "extra text between the clocks",
+      UNNAMED_LABELS,
+      "午前11時30分～ または 午後4時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a part-named closing-time block",
+      UNNAMED_LABELS,
+      `${UNNAMED_HEADLINE} ${CROSSING_END_BLOCK}`,
+    ],
+  ])(
+    "fails closed for an unnamed two-clock headline with %s",
+    (_name, labels, headline) => {
+      expect(() => parseCrossing(unnamedHtml(labels), headline)).toThrow(
+        SourceParseFailure,
+      );
+    },
+  );
 
   // This test used to expect SourceParseFailure ("keeps a tentative private
   // cell held until its meaning is reviewed"). The owner decided on

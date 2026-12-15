@@ -11,8 +11,10 @@ import {
   type HtmlNode,
 } from "./html";
 import {
+  kabukiClockLabel,
   parseKabukiBaseTimes,
   parseKabukiDaySet,
+  parseKabukiUnnamedCalendarClocks,
   validateApproximateClosingTimes,
   type KabukiHeadlinePart,
 } from "./kabuki-headline-period";
@@ -564,12 +566,15 @@ export function parseKabukiVerifiedCalendar(
   const markerAt = [...timetable.matchAll(/[【〖※]/gu)][0]?.index;
   if (markerAt === undefined || /現地時間/u.test(timetable))
     throw new SourceParseFailure();
-  const parts = parseKabukiBaseTimes(timetable.slice(0, markerAt));
+  const base = timetable.slice(0, markerAt);
+  // Unnamed multi-clock parts are named by their "HH：MM" label, so the
+  // column-heading check in parseMobile/parseDesktop pairs each headline clock
+  // with the column of the same clock, in order (owner decision, 2026-12-15).
+  const parts =
+    parseKabukiUnnamedCalendarClocks(base) ?? parseKabukiBaseTimes(base);
   const note = timetable.slice(markerAt);
   const labels = parts.map((part) =>
-    part.name === "単独"
-      ? `${String(part.clock.hour).padStart(2, "0")}：${String(part.clock.minute).padStart(2, "0")}`
-      : part.name,
+    part.name === "単独" ? kabukiClockLabel(part.clock) : part.name,
   );
   const document = parseHtml(html);
   const section = unique(

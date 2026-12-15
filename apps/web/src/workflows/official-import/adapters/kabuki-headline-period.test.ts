@@ -36,6 +36,18 @@ describe("verified Kabuki headline period", () => {
     expect(occurrences[0]?.startsAt).toBe("2026-11-03T13:00:00+09:00");
   });
 
+  // Unnamed multi-clock headlines are accepted only on the verified calendar
+  // path, where clock column headings confirm the mapping (2026-12-15).
+  it("keeps several unlabeled clocks held without a calendar table", () => {
+    expect(() =>
+      parseKabukiHeadlinePeriod(
+        "2026-11-03",
+        "2026-11-08",
+        "午前11時30分～ 午後4時30分～",
+      ),
+    ).toThrow(SourceParseFailure);
+  });
+
   it("keeps the public part of a single-day private performance", () => {
     expect(
       parseKabukiHeadlinePeriod(
