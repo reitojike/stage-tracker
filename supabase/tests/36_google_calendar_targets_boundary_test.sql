@@ -21,41 +21,45 @@ select ok(
   'RLS is enabled on public.google_calendar_targets'
 );
 
+-- `information_schema.role_table_grants.privilege_type` and
+-- `role_column_grants.privilege_type` use domain `information_schema.character_data`
+-- (`character varying COLLATE "C"` in PostgreSQL); `::text` keeps collation "C",
+-- so pin both cursors to collation "default" for pgTAP's `results_eq` row comparison.
 select results_eq(
   $$
-    select distinct privilege_type::text
+    select distinct privilege_type::text collate "default" as privilege_type
     from information_schema.role_table_grants
     where table_schema = 'public'
       and table_name = 'google_calendar_targets'
       and grantee = 'authenticated'
     union
-    select distinct privilege_type::text
+    select distinct privilege_type::text collate "default" as privilege_type
     from information_schema.role_column_grants
     where table_schema = 'public'
       and table_name = 'google_calendar_targets'
       and grantee = 'authenticated'
     order by 1
   $$,
-  $$ values ('SELECT'::text) $$,
+  $$ values ('SELECT'::text collate "default") $$,
   'authenticated holds SELECT and no other privilege on public.google_calendar_targets'
 );
 
 select results_eq(
   $$
-    select distinct privilege_type::text
+    select distinct privilege_type::text collate "default" as privilege_type
     from information_schema.role_table_grants
     where table_schema = 'public'
       and table_name = 'google_calendar_targets'
       and grantee = 'anon'
     union
-    select distinct privilege_type::text
+    select distinct privilege_type::text collate "default" as privilege_type
     from information_schema.role_column_grants
     where table_schema = 'public'
       and table_name = 'google_calendar_targets'
       and grantee = 'anon'
     order by 1
   $$,
-  $$ select null::text where false $$,
+  $$ select null::text collate "default" where false $$,
   'anon holds zero privileges on public.google_calendar_targets'
 );
 
