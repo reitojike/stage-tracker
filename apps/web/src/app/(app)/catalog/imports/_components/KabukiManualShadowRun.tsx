@@ -414,3 +414,29 @@ export function TakarazukaTicketManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function MemeTokyoManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.meme-tokyo.calendar"
+      headingId="meme-tokyo-run-heading"
+      heading="MEME TOKYO.の公演情報の手動取得"
+      label="MEME TOKYO.の公演情報を手動取得"
+      description="MEME TOKYO.公式サイトのカレンダー（SKIYAKI）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+    />
+  );
+}
+
+export function ArcanaProjectManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.arcana-project.calendar"
+      headingId="arcana-project-run-heading"
+      heading="ARCANA PROJECTの公演情報の手動取得"
+      label="ARCANA PROJECTの公演情報を手動取得"
+      description="ARCANA PROJECT公式サイトのカレンダー（SKIYAKI）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+    />
+  );
+}
