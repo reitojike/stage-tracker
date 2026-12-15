@@ -18,7 +18,10 @@ function isPostgresConnectionUrl(value: string): boolean {
  * Production-only の dedicated Supabase secret key を使い、その client は
  * `src/workflows/official-import/privileged` に隔離する。Catalog Read API v1 は
  * Production-only の固定 Bearer トークンと読み取り専用 DB ロール
- * (`catalog_api_reader`) 用の Postgres 接続文字列を使う。いずれも build/CI では
+ * (`catalog_api_reader`) 用の Postgres 接続文字列を使う。Spec 014 の Google
+ * カレンダー登録は Production-only のサービスアカウント鍵（Google Cloud が発行する
+ * JSON をそのまま 1 変数に入れる）を使い、その資格情報の読み取りは
+ * `src/lib/google-calendar/privileged` に隔離する。いずれも build/CI では
  * 不要なので optional とし、実行時に専用境界が fail-closed する。
  */
 export const env = createEnv({
@@ -38,6 +41,13 @@ export const env = createEnv({
     JEV_API_KEY: z.string().min(1).optional(),
     FIRECRAWL_API_KEY: z.string().min(1).optional(),
     CRON_SECRET: z.string().min(32).optional(),
+    // 形式（JSON・service_account・PEM 秘密鍵）の検証は privileged module が
+    // 実行時に行う。ここで厳密に検証すると、鍵の設定ミスだけで Google カレンダー
+    // 登録と無関係な全画面の起動まで止まるため、存在の型付けに留める。
+    STAGE_TRACKER_GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY: z
+      .string()
+      .min(1)
+      .optional(),
   },
   client: {
     NEXT_PUBLIC_SUPABASE_URL: z.url(),

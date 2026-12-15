@@ -32,6 +32,7 @@
     "test:auth:unit": "pnpm --filter @stage-tracker/web exec vitest run src/lib/auth src/app/sign-in src/lib/actions/passkeys.test.ts src/lib/pwa/app-identity.test.ts",
     "auth:provision-user": "node scripts/provision-user.mjs",
     "catalog:grant-creator": "node scripts/grant-catalog-creator.mjs",
+    "calendar:register-target": "node scripts/register-google-calendar-target.mjs",
     "catalog:import": "node scripts/import-catalog-events.mjs",
     "tickets:import": "node scripts/import-ticket-opportunities.mjs",
     "holidays:update": "node scripts/update-japanese-holidays.mjs",
