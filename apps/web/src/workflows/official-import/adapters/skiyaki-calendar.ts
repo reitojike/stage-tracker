@@ -79,6 +79,16 @@ function nextDate(date: string): string {
   return cursor.toISOString().slice(0, 10);
 }
 
+type CalendarObservations = Map<
+  string,
+  {
+    readonly canonicalUrl: string;
+    readonly title: string;
+    readonly relevance: SkiyakiCalendarRelevance;
+    readonly dates: string[];
+  }
+>;
+
 /**
  * A calendar row is one day and may list several entries; a multi-day entry
  * repeats its content id on each day. Each content id becomes one fact whose
@@ -88,19 +98,24 @@ export function parseSkiyakiCalendar(
   source: OfficialSourceDefinition,
   html: string,
 ): readonly SkiyakiCalendarFact[] {
-  const document = parseHtml(html);
+  const observed: CalendarObservations = new Map();
+  observeCalendarPage(source, parseHtml(html), observed);
+  return calendarFacts(observed);
+}
+
+/**
+ * Adds one calendar page's entries to `observed`. Pages are merged by content
+ * id, so an entry listed on two monthly pages must carry the same title and
+ * tag on both; its days are checked for contiguity only once all pages are in.
+ */
+function observeCalendarPage(
+  source: OfficialSourceDefinition,
+  document: HtmlNode,
+  observed: CalendarObservations,
+): void {
   const rows = descendants(document, (node) =>
     hasClass(node, "list-group-item"),
   );
-  const observed = new Map<
-    string,
-    {
-      readonly canonicalUrl: string;
-      readonly title: string;
-      readonly relevance: SkiyakiCalendarRelevance;
-      readonly dates: string[];
-    }
-  >();
   for (const row of rows) {
     const links = descendants(row, (node) =>
       /^\/contents\//u.test(attribute(node, "href") ?? ""),
@@ -145,6 +160,11 @@ export function parseSkiyakiCalendar(
       if (!previous.dates.includes(date)) previous.dates.push(date);
     }
   }
+}
+
+function calendarFacts(
+  observed: CalendarObservations,
+): readonly SkiyakiCalendarFact[] {
   return [...observed].map(([officialId, entry]): SkiyakiCalendarFact => {
     const dates = [...entry.dates].sort();
     const startsOn = dates[0];
@@ -165,6 +185,132 @@ export function parseSkiyakiCalendar(
       relevance: entry.relevance,
     };
   });
+}
+
+/**
+ * Sources whose scan also reads the following month's page. CYNHN publishes
+ * next month's schedule while the default index shows only the current month.
+ */
+const NEXT_MONTH_SOURCE_IDS: ReadonlySet<string> = new Set([
+  "event.cynhn.calendar",
+]);
+
+const MONTH_PAGE_PATH = /^\/vertical_calendar\/(\d{4})\/(\d{1,2})$/u;
+
+/** The single `YYYY-MM` every day row of a monthly page belongs to. */
+function displayedMonth(document: HtmlNode): string {
+  const months = new Set<string>();
+  for (const row of descendants(document, (node) =>
+    hasClass(node, "list-group-item"),
+  )) {
+    const times = descendants(row, (node) => elementName(node) === "time");
+    const date =
+      times.length === 1 && times[0] !== undefined
+        ? calendarRowDate(attribute(times[0], "datetime") ?? "")
+        : null;
+    if (date === null) throw new SourceParseFailure();
+    months.add(date.slice(0, 7));
+  }
+  const [month] = months;
+  if (month === undefined || months.size !== 1) throw new SourceParseFailure();
+  return month;
+}
+
+function followingMonth(month: string): string {
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  return monthNumber === 12
+    ? `${year + 1}-01`
+    : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Resolves the index page's own link to the month after `month`. Every
+ * monthly link must have the `/vertical_calendar/<year>/<month>` shape, and a
+ * missing next-month link fails closed instead of silently skipping a month.
+ */
+function nextMonthUrl(
+  source: OfficialSourceDefinition,
+  document: HtmlNode,
+  pageUrl: string,
+  month: string,
+): string {
+  const expected = followingMonth(month);
+  let found: string | null = null;
+  for (const anchor of descendants(
+    document,
+    (node) => elementName(node) === "a",
+  )) {
+    const href = attribute(anchor, "href");
+    if (href === null || !URL.canParse(href, pageUrl)) continue;
+    const url = new URL(href, pageUrl);
+    if (
+      url.origin !== source.allowedOrigin ||
+      !url.pathname.startsWith("/vertical_calendar/")
+    )
+      continue;
+    const match = MONTH_PAGE_PATH.exec(url.pathname);
+    const monthNumber = Number(match?.[2]);
+    if (
+      match === null ||
+      url.search !== "" ||
+      monthNumber < 1 ||
+      monthNumber > 12
+    )
+      throw new SourceParseFailure();
+    if (`${match[1]}-${String(monthNumber).padStart(2, "0")}` === expected)
+      found = url.toString();
+  }
+  if (found === null) throw new SourceParseFailure();
+  return assertAllowedSourceUrl(source, found);
+}
+
+/**
+ * Reads the index page and, for next-month sources, the following month's
+ * page, merging both into one set of facts keyed by content id.
+ */
+async function acquireCalendarFacts(
+  source: OfficialSourceDefinition,
+  fetcher: OfficialHtmlFetcher,
+): Promise<{
+  readonly facts: readonly SkiyakiCalendarFact[];
+  readonly indexUrl: string;
+}> {
+  const observed: CalendarObservations = new Map();
+  const index = await fetcher(source, source.canonicalUrl);
+  const indexDocument = parseHtml(index.body);
+  withSourceParsePage(index.url, () =>
+    observeCalendarPage(source, indexDocument, observed),
+  );
+  let lastUrl = index.url;
+  if (NEXT_MONTH_SOURCE_IDS.has(source.id)) {
+    // The current month alone already over the cap needs no further request.
+    const physical = [...observed.values()].filter(
+      (entry) => entry.relevance === "physical_event",
+    );
+    if (physical.length > MAX_DETAILS_PER_SCAN)
+      throw new SourceParseFailure(index.url, "request_limit");
+    const { month, url } = withSourceParsePage(index.url, () => {
+      const current = displayedMonth(indexDocument);
+      return {
+        month: followingMonth(current),
+        url: nextMonthUrl(source, indexDocument, index.url, current),
+      };
+    });
+    const next = await fetcher(source, url);
+    withSourceParsePage(next.url, () => {
+      const nextDocument = parseHtml(next.body);
+      // A redirect back to the current month must not pass as next month.
+      if (displayedMonth(nextDocument) !== month)
+        throw new SourceParseFailure();
+      observeCalendarPage(source, nextDocument, observed);
+    });
+    lastUrl = next.url;
+  }
+  return {
+    facts: withSourceParsePage(lastUrl, () => calendarFacts(observed)),
+    indexUrl: index.url,
+  };
 }
 
 function metaContent(html: string, property: string): string | null {
@@ -276,14 +422,13 @@ export function createSkiyakiCalendarAdapter(
 ): OfficialSourceAdapter {
   return {
     async acquire(source): Promise<readonly EventAcquisitionDraft[]> {
-      const index = await fetcher(source, source.canonicalUrl);
-      const facts = withSourceParsePage(index.url, () =>
-        parseSkiyakiCalendar(source, index.body).filter(
-          (fact) => fact.relevance === "physical_event",
-        ),
+      const calendar = await acquireCalendarFacts(source, fetcher);
+      const facts = calendar.facts.filter(
+        (fact) => fact.relevance === "physical_event",
       );
+      // The cap covers every month read in this scan, not each page.
       if (facts.length > MAX_DETAILS_PER_SCAN)
-        throw new SourceParseFailure(index.url, "request_limit");
+        throw new SourceParseFailure(calendar.indexUrl, "request_limit");
       const groups = groupFor(source);
       const drafts: EventAcquisitionDraft[] = [];
       for (

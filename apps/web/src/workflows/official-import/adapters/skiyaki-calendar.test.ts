@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { getOfficialSource } from "../source-registry";
+import {
+  assertAllowedSourceUrl,
+  getOfficialSource,
+  OfficialSourceRegistryError,
+} from "../source-registry";
 import {
   createSkiyakiCalendarAdapter,
   parseSkiyakiCalendar,
@@ -8,6 +12,24 @@ import type { OfficialHtmlDocument } from "./http";
 
 const source = getOfficialSource("event.cynhn.calendar");
 if (source === null) throw new Error("test source missing");
+
+// Synthetic markup mirroring the 2026-12 public vertical calendar shape:
+// one row per day, several entries per day, multi-day entries repeated.
+const dayRow = (datetime: string, entries: string) =>
+  `<li class="list-group-item day-sat"><span class="time"><time datetime="${datetime}">${datetime}<small class="day-name">(土)</small></time></span>${entries}</li>`;
+const entry = (id: string, tagClass: string, title: string) =>
+  `<div><a href="/contents/${id}" class="btn btn-primary btn-xs category-information ${tagClass}"><span class="fc-event-inner">${title}</span></a></div>`;
+
+// The CYNHN index links the previous, next, and current month, as observed
+// on 2026-12-15 (`/vertical_calendar/2027/1`, month not zero-padded).
+const monthLink = (href: string) =>
+  `<a href="${href}" class="btn btn-default"><i class="fa fa-chevron-right"></i></a>`;
+const monthNav = (previous: string, next: string, current: string) =>
+  monthLink(previous) + monthLink(next) + monthLink(current);
+const december = (rows: string) =>
+  `${monthNav("/vertical_calendar/2026/11", "/vertical_calendar/2027/1", "/vertical_calendar/2026/12")}<ul>${rows}</ul>`;
+const cynhnJanuaryUrl = "https://cynhn.com/vertical_calendar/2027/1";
+const emptyJanuary = `<ul>${dayRow("2027-01-01", "")}</ul>`;
 
 describe("SKIYAKI calendar parser", () => {
   it("identifies the index page when its calendar format is unreadable", async () => {
@@ -83,8 +105,12 @@ describe("SKIYAKI calendar parser", () => {
     const adapter = createSkiyakiCalendarAdapter(async (_source, url) => {
       const body =
         url === source.canonicalUrl
-          ? `<li class="list-group-item tag-live"><time datetime="2026-10-10"></time><a href="/contents/101"><span class="fc-event-inner">Physical live</span></a></li>`
-          : `<meta property="og:description" content="会場：Spotify O-WEST">`;
+          ? december(
+              `<li class="list-group-item tag-live"><time datetime="2026-12-10"></time><a href="/contents/101"><span class="fc-event-inner">Physical live</span></a></li>`,
+            )
+          : url === cynhnJanuaryUrl
+            ? emptyJanuary
+            : `<meta property="og:description" content="会場：Spotify O-WEST">`;
       return document(url, body);
     });
     const [draft] = await adapter.acquire(source);
@@ -115,13 +141,6 @@ describe("SKIYAKI calendar parser", () => {
       { officialId: "104", relevance: "release" },
     ]);
   });
-
-  // Synthetic markup mirroring the 2026-12 public vertical calendar shape:
-  // one row per day, several entries per day, multi-day entries repeated.
-  const dayRow = (datetime: string, entries: string) =>
-    `<li class="list-group-item day-sat"><span class="time"><time datetime="${datetime}">${datetime}<small class="day-name">(土)</small></time></span>${entries}</li>`;
-  const entry = (id: string, tagClass: string, title: string) =>
-    `<div><a href="/contents/${id}" class="btn btn-primary btn-xs category-information ${tagClass}"><span class="fc-event-inner">${title}</span></a></div>`;
 
   it("reads every entry of a day row with its own tag and title", () => {
     const facts = parseSkiyakiCalendar(
@@ -249,7 +268,8 @@ describe("SKIYAKI calendar parser", () => {
       ),
     ).join("");
     const adapter = createSkiyakiCalendarAdapter(async (_source, url) => {
-      if (url === source.canonicalUrl) return document(url, `<ul>${rows}</ul>`);
+      if (url === source.canonicalUrl) return document(url, december(rows));
+      if (url === cynhnJanuaryUrl) return document(url, emptyJanuary);
       inFlight += 1;
       peak = Math.max(peak, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 1));
@@ -270,8 +290,10 @@ describe("SKIYAKI calendar parser", () => {
       const adapter = createSkiyakiCalendarAdapter(async (_source, url) => {
         const body =
           url === source.canonicalUrl
-            ? `${csrf}<ul>${dayRow("2026-12-07", entry("1122506", "tag-live", "Live A"))}${dayRow("2026-12-08", entry("1115676", "tag-live", "Live B"))}${dayRow("2026-12-09", entry("1115676", "tag-live", "Live B"))}</ul>`
-            : `${csrf}<meta property="og:description" content="会場：Test Hall 時間：OPEN 16:30 / ${start}">`;
+            ? `${csrf}${december(`${dayRow("2026-12-07", entry("1122506", "tag-live", "Live A"))}${dayRow("2026-12-08", entry("1115676", "tag-live", "Live B"))}${dayRow("2026-12-09", entry("1115676", "tag-live", "Live B"))}`)}`
+            : url === cynhnJanuaryUrl
+              ? `${csrf}${emptyJanuary}`
+              : `${csrf}<meta property="og:description" content="会場：Test Hall 時間：OPEN 16:30 / ${start}">`;
         // The raw-body hash differs on every fetch, as in production.
         return { ...document(url, body), contentHash: token.repeat(64) };
       });
@@ -425,8 +447,10 @@ describe("SKIYAKI calendar parser", () => {
         document(
           url,
           url === source.canonicalUrl
-            ? `<ul>${dayRow("2026-12-07", entry("701", "tag-live", "Live"))}</ul>`
-            : `<meta property="og:description" content="${description}">`,
+            ? december(dayRow("2026-12-07", entry("701", "tag-live", "Live")))
+            : url === cynhnJanuaryUrl
+              ? emptyJanuary
+              : `<meta property="og:description" content="${description}">`,
         ),
       );
       const [draft] = await adapter.acquire(source);
@@ -455,6 +479,278 @@ describe("SKIYAKI calendar parser", () => {
       ),
     ).toThrow();
   });
+});
+
+describe("SKIYAKI calendar next-month read (CYNHN)", () => {
+  const detailHtml = `<meta property="og:description" content="会場：Test Hall OPEN 18:00 START 19:00">`;
+  const pages = (index: string, january: string, requested: string[] = []) =>
+    createSkiyakiCalendarAdapter(async (_source, url) => {
+      requested.push(url);
+      if (url === source.canonicalUrl) return document(url, index);
+      if (url === cynhnJanuaryUrl) return document(url, january);
+      return document(url, detailHtml);
+    });
+  const proposalsOf = (
+    drafts: Awaited<ReturnType<ReturnType<typeof pages>["acquire"]>>,
+  ) =>
+    drafts.map((draft) => {
+      if (draft.candidateKind !== "event") throw new Error("event expected");
+      return draft.proposal;
+    });
+
+  it("follows the index's next-month link and imports that month's entries", async () => {
+    const requested: string[] = [];
+    const adapter = pages(
+      december(dayRow("2026-12-20", entry("801", "tag-live", "December live"))),
+      `<ul>${dayRow("2027-01-01", "")}${dayRow("2027-01-10", entry("802", "tag-live", "January live"))}</ul>`,
+      requested,
+    );
+
+    const proposals = proposalsOf(await adapter.acquire(source));
+    expect(requested).toEqual([
+      source.canonicalUrl,
+      cynhnJanuaryUrl,
+      "https://cynhn.com/contents/801",
+      "https://cynhn.com/contents/802",
+    ]);
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        sourceKey: "skiyaki:cynhn.com:801",
+        startsOn: "2026-12-20",
+        endsOn: "2026-12-20",
+      }),
+      expect.objectContaining({
+        sourceKey: "skiyaki:cynhn.com:802",
+        title: "January live",
+        startsOn: "2027-01-10",
+        endsOn: "2027-01-10",
+        groups: [{ key: "cynhn", displayName: "CYNHN" }],
+        occurrences: [
+          {
+            doorsAt: "2027-01-10T18:00:00+09:00",
+            startsAt: "2027-01-10T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("merges a month-spanning entry listed on both pages into one identity fetched once", async () => {
+    const requested: string[] = [];
+    const span = entry("901", "tag-event", "Countdown");
+    const adapter = pages(
+      december(
+        dayRow("2026-12-30", span) +
+          dayRow("2026-12-31", span + entry("902", "tag-live", "Eve live")),
+      ),
+      `<ul>${dayRow("2027-01-01", span)}${dayRow("2027-01-02", span + entry("903", "tag-live", "New year live"))}</ul>`,
+      requested,
+    );
+
+    const proposals = proposalsOf(await adapter.acquire(source));
+    expect(proposals.map(({ sourceKey }) => sourceKey)).toEqual([
+      "skiyaki:cynhn.com:901",
+      "skiyaki:cynhn.com:902",
+      "skiyaki:cynhn.com:903",
+    ]);
+    expect(proposals[0]).toEqual(
+      expect.objectContaining({
+        title: "Countdown",
+        startsOn: "2026-12-30",
+        endsOn: "2027-01-02",
+        occurrences: [],
+      }),
+    );
+    expect(
+      requested.filter((url) => url === "https://cynhn.com/contents/901"),
+    ).toHaveLength(1);
+    expect(requested).toHaveLength(2 + 3);
+  });
+
+  it.each([
+    {
+      name: "a gap between the two months",
+      december: dayRow("2026-12-30", entry("911", "tag-live", "Live")),
+      january: dayRow("2027-01-01", entry("911", "tag-live", "Live")),
+    },
+    {
+      name: "a title that changes on the next-month page",
+      december: dayRow("2026-12-31", entry("911", "tag-live", "Live")),
+      january: dayRow("2027-01-01", entry("911", "tag-live", "Other")),
+    },
+    {
+      name: "a tag that changes on the next-month page",
+      december: dayRow("2026-12-31", entry("911", "tag-live", "Live")),
+      january: dayRow("2027-01-01", entry("911", "tag-live_stream", "Live")),
+    },
+  ])(
+    "fails closed before detail fetches on a merged identity with $name",
+    async ({ december: decemberRows, january }) => {
+      const requested: string[] = [];
+      const adapter = pages(
+        december(decemberRows),
+        `<ul>${january}</ul>`,
+        requested,
+      );
+      await expect(adapter.acquire(source)).rejects.toMatchObject({
+        name: "SourceParseFailure",
+        reason: "unsupported_format",
+      });
+      expect(requested).toEqual([source.canonicalUrl, cynhnJanuaryUrl]);
+    },
+  );
+
+  it.each([
+    {
+      name: "no next-month link",
+      index: `${monthLink("/vertical_calendar/2026/11")}<ul>${dayRow("2026-12-01", "")}</ul>`,
+    },
+    {
+      name: "a monthly link with an unexpected shape",
+      index: `${monthNav("/vertical_calendar/2026/11", "/vertical_calendar/2027/01/extra", "/vertical_calendar/2026/12")}<ul>${dayRow("2026-12-01", "")}</ul>`,
+    },
+    {
+      name: "a monthly link with an impossible month",
+      index: `${monthNav("/vertical_calendar/2026/11", "/vertical_calendar/2026/13", "/vertical_calendar/2026/12")}<ul>${dayRow("2026-12-01", "")}</ul>`,
+    },
+    {
+      name: "a next link that skips a month",
+      index: `${monthNav("/vertical_calendar/2026/11", "/vertical_calendar/2027/2", "/vertical_calendar/2026/12")}<ul>${dayRow("2026-12-01", "")}</ul>`,
+    },
+    {
+      name: "index rows spanning two months",
+      index: december(dayRow("2026-12-31", "") + dayRow("2027-01-01", "")),
+    },
+  ])("fails closed on the index page with $name", async ({ index }) => {
+    const requested: string[] = [];
+    await expect(
+      pages(index, emptyJanuary, requested).acquire(source),
+    ).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      reason: "unsupported_format",
+      canonicalUrl: source.canonicalUrl,
+    });
+    expect(requested).toEqual([source.canonicalUrl]);
+  });
+
+  it("accepts a zero-padded next-month link", async () => {
+    const requested: string[] = [];
+    const adapter = pages(
+      `${monthNav("/vertical_calendar/2026/11", "/vertical_calendar/2027/01", "/vertical_calendar/2026/12")}<ul>${dayRow("2026-12-01", "")}</ul>`,
+      emptyJanuary,
+      requested,
+    );
+    // The stub serves January only at the unpadded URL, so the padded URL
+    // returns a detail-shaped page without day rows and must fail closed.
+    await expect(adapter.acquire(source)).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      canonicalUrl: "https://cynhn.com/vertical_calendar/2027/01",
+    });
+    expect(requested).toEqual([
+      source.canonicalUrl,
+      "https://cynhn.com/vertical_calendar/2027/01",
+    ]);
+  });
+
+  it("fails closed when the next-month page shows another month", async () => {
+    const requested: string[] = [];
+    // e.g. a redirect back to the default current-month index.
+    const adapter = pages(
+      december(dayRow("2026-12-01", entry("921", "tag-live", "Live"))),
+      december(dayRow("2026-12-01", entry("921", "tag-live", "Live"))),
+      requested,
+    );
+    await expect(adapter.acquire(source)).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      reason: "unsupported_format",
+      canonicalUrl: cynhnJanuaryUrl,
+    });
+    expect(requested).toEqual([source.canonicalUrl, cynhnJanuaryUrl]);
+  });
+
+  it("lets only CYNHN's next-month page through the allowlist", () => {
+    expect(assertAllowedSourceUrl(source, cynhnJanuaryUrl)).toBe(
+      cynhnJanuaryUrl,
+    );
+    expect(assertAllowedSourceUrl(source, source.canonicalUrl)).toBe(
+      source.canonicalUrl,
+    );
+    expect(
+      assertAllowedSourceUrl(source, "https://cynhn.com/contents/101"),
+    ).toBe("https://cynhn.com/contents/101");
+    for (const [sourceId, monthUrl] of [
+      [
+        "event.meme-tokyo.calendar",
+        "https://www.memetokyo.com/vertical_calendar/2027/1",
+      ],
+      [
+        "event.arcana-project.calendar",
+        "https://arcana-project.com/calendar/2027/1",
+      ],
+    ] as const) {
+      const other = getOfficialSource(sourceId);
+      if (other === null) throw new Error("test source missing");
+      expect(() => assertAllowedSourceUrl(other, monthUrl)).toThrow(
+        OfficialSourceRegistryError,
+      );
+      expect(assertAllowedSourceUrl(other, other.canonicalUrl)).toBe(
+        other.canonicalUrl,
+      );
+    }
+  });
+
+  it("applies the 30-detail cap to both months combined", async () => {
+    const requested: string[] = [];
+    const rows = (month: string, base: number, count: number) =>
+      Array.from({ length: count }, (_, index) =>
+        dayRow(
+          `${month}-${String(index + 1).padStart(2, "0")}`,
+          entry(String(base + index), "tag-live", `Live ${base + index}`),
+        ),
+      ).join("");
+    const adapter = pages(
+      december(rows("2026-12", 1000, 20)),
+      `<ul>${rows("2027-01", 2000, 11)}</ul>`,
+      requested,
+    );
+
+    await expect(adapter.acquire(source)).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      reason: "request_limit",
+      canonicalUrl: source.canonicalUrl,
+    });
+    expect(requested).toEqual([source.canonicalUrl, cynhnJanuaryUrl]);
+
+    const atCap = pages(
+      december(rows("2026-12", 1000, 20)),
+      `<ul>${rows("2027-01", 2000, 10)}</ul>`,
+    );
+    await expect(atCap.acquire(source)).resolves.toHaveLength(30);
+  });
+
+  it.each(["event.meme-tokyo.calendar", "event.arcana-project.calendar"])(
+    "keeps %s on its single index page even when it links a next month",
+    async (sourceId) => {
+      const other = getOfficialSource(sourceId);
+      if (other === null) throw new Error("test source missing");
+      const origin = new URL(other.canonicalUrl).origin;
+      const requested: string[] = [];
+      const adapter = createSkiyakiCalendarAdapter(async (_source, url) => {
+        requested.push(url);
+        return document(
+          url,
+          url === other.canonicalUrl
+            ? december(dayRow("2026-12-20", entry("931", "tag-live", "Live")))
+            : detailHtml,
+        );
+      });
+
+      const drafts = await adapter.acquire(other);
+      expect(requested).toEqual([other.canonicalUrl, `${origin}/contents/931`]);
+      expect(drafts).toHaveLength(1);
+    },
+  );
 });
 
 function document(url: string, body: string): OfficialHtmlDocument {
