@@ -363,6 +363,145 @@ describe("verified Kabuki daily calendar", () => {
     ).toThrow(SourceParseFailure);
   });
 
+  // "貸切予定" (a tentative private part) means no public performance, the same
+  // as "貸切" (owner decision, 2026-12-15).
+  describe("tentative private cells", () => {
+    const tentative = [
+      ["11：00", "16：00"],
+      ["11：00", "-"],
+      ["貸切予定", "16：00"],
+    ];
+
+    it("reads 貸切予定 exactly as 貸切, including the headline-clock check", () => {
+      const result = parseKabukiVerifiedCalendar(
+        "2026-10-01",
+        "2026-10-03",
+        HEADLINE,
+        calendarHtml(tentative),
+      );
+      expect(result).toEqual(
+        parseKabukiVerifiedCalendar(
+          "2026-10-01",
+          "2026-10-03",
+          HEADLINE,
+          calendarHtml(),
+        ),
+      );
+      expect(result.hasOnlyHeadlineClocks).toBe(true);
+      expect(
+        parse(calendarHtml(tentative)).map((item) => item.startsAt),
+      ).toEqual([
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-01T16:00:00+09:00",
+        "2026-10-02T11:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ]);
+    });
+
+    it("takes a tentative private part from the table when the note defers to it", () => {
+      const cells = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      const html = calendarHtml(cells, cells, ["昼の部", "夜の部"]);
+      const expected = [
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-01T16:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ];
+      for (const headline of [
+        "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        "昼の部 午前11時～ 夜の部 午後4時～ 【休演】2日（金） 【貸切】日程詳細をご確認ください",
+      ])
+        expect(parse(html, headline).map((item) => item.startsAt)).toEqual(
+          expected,
+        );
+    });
+
+    it("matches a tentative private cell to a private day listed in the note", () => {
+      const cells = [
+        ["A", "貸切"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      const html = calendarHtml(cells, cells, ["昼の部", "夜の部"]);
+      const prefix =
+        "昼の部 午前11時～ 夜の部 午後4時～ 〖休演〗2日（金）〖貸切〗※幕見席は営業 ";
+      const listed = `${prefix}昼の部：3日（土） 夜の部：1日（木）`;
+      expect(parse(html, listed).map((item) => item.startsAt)).toEqual([
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ]);
+      // A listed note must list every private cell, tentative or not; a
+      // tentative cell missing from the list stays held.
+      expect(() => parse(html, `${prefix}夜の部：1日（木）`)).toThrow(
+        SourceParseFailure,
+      );
+      // A listed private day must still be private in the table.
+      expect(() =>
+        parse(
+          calendarHtml(
+            [
+              ["A", "貸切"],
+              ["-", "-"],
+              ["A", "B"],
+            ],
+            undefined,
+            ["昼の部", "夜の部"],
+          ),
+          listed,
+        ),
+      ).toThrow(SourceParseFailure);
+    });
+
+    it("treats tentative and confirmed private cells as agreeing across views", () => {
+      const confirmed = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切", "B"],
+      ];
+      const pending = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      expect(
+        parse(
+          calendarHtml(pending, confirmed, ["昼の部", "夜の部"]),
+          "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        ),
+      ).toHaveLength(3);
+    });
+
+    it.each([
+      [
+        "a tentative cell beside a performing view",
+        [["〇", "A"]],
+        [["貸切予定", "A"]],
+      ],
+      ["a bracketed tentative wording", [["貸切（予定）", "A"]], undefined],
+      ["a tentative wording with a suffix", [["貸切予定日", "A"]], undefined],
+      ["a bare tentative wording", [["予定", "A"]], undefined],
+      ["a marked tentative cell", [["貸切予定★", "A"]], undefined],
+    ])("fails closed for %s", (_name, first, desktopFirst) => {
+      const rest = [
+        ["-", "-"],
+        ["〇", "B"],
+      ];
+      expect(() =>
+        parse(
+          calendarHtml(
+            [...first, ...rest],
+            desktopFirst === undefined ? undefined : [...desktopFirst, ...rest],
+            ["昼の部", "夜の部"],
+          ),
+          "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        ),
+      ).toThrow(SourceParseFailure);
+    });
+  });
+
   it.each([
     [
       "conflicting views",
@@ -466,7 +605,9 @@ describe("verified Kabuki daily calendar", () => {
 // PC/SP calendar pair per month, published as PC March, PC April, SP March,
 // SP April, with the same element classes as the page. It contains scheduling
 // facts only and is not a saved official page. The page's unnamed two-clock
-// headline and "貸切予定" cells are outside this grammar (see the last tests).
+// headline is outside this grammar (see the last tests). The page's 4/3
+// evening "貸切予定" cell is written here as "貸切"; the tests at the end
+// restore it as published and expect the same result.
 const CROSSING_START = "2027-03-31";
 const CROSSING_END = "2027-04-24";
 const CROSSING_MONTHS = ["2027-03", "2027-04"];
@@ -933,11 +1074,52 @@ describe("verified Kabuki daily calendar across a month boundary", () => {
     ).toThrow(SourceParseFailure);
   });
 
-  it("keeps a tentative private cell held until its meaning is reviewed", () => {
+  // This test used to expect SourceParseFailure ("keeps a tentative private
+  // cell held until its meaning is reviewed"). The owner decided on
+  // 2026-12-15 that "貸切予定" means no public performance, like "貸切", so
+  // it now checks that the page's tentative cell is read as private.
+  it("reads the page's tentative private cell as private, like 貸切", () => {
+    const rows = crossingRows({ "2027-04-03": ["〇", "貸切予定"] });
+    const html = crossingHtml(crossingBlocks(rows));
+    expect(html).toContain("貸切予定");
+    const startsAt = parseCrossing(html).map((item) => item.startsAt);
+    // All 25 days are read (a missing day would fail), giving the same 31
+    // public performances as the fixture that writes the cell as "貸切".
+    expect(startsAt).toHaveLength(31);
+    expect(startsAt).toEqual(expectedCrossingStarts());
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+    expect(startsAt).toContain("2027-04-03T11:30:00+09:00");
+    expect(startsAt).not.toContain("2027-04-03T16:30:00+09:00");
+    expect(new Set(startsAt.map((value) => value.slice(0, 10))).size).toBe(22);
+  });
+
+  it("keeps the tentative private cell private under the other verified notes", () => {
+    const html = crossingHtml(
+      crossingBlocks(crossingRows({ "2027-04-03": ["〇", "貸切予定"] })),
+    );
+    const listedClosedDays = parseCrossing(
+      html,
+      `${CROSSING_BASE} 【休演】5日（月）、13日（火）、19日（月） 【貸切】日程詳細をご確認ください`,
+    ).map((item) => item.startsAt);
+    expect(listedClosedDays).toEqual(expectedCrossingStarts());
+    const closing = parseCrossing(
+      html,
+      `${CROSSING_BASE} 【休演・貸切】日程詳細をご確認ください ${CROSSING_END_BLOCK}`,
+    );
+    expect(closing).toHaveLength(31);
+    expect(
+      closing.some((item) => item.startsAt === "2027-04-03T16:30:00+09:00"),
+    ).toBe(false);
+  });
+
+  it("fails closed when only one view marks the boundary-month day as tentative private", () => {
     expect(() =>
       parseCrossing(
         crossingHtml(
-          crossingBlocks(crossingRows({ "2027-04-03": ["〇", "貸切予定"] })),
+          crossingBlocks(
+            crossingRows({ "2027-04-03": ["〇", "貸切予定"] }),
+            crossingRows({ "2027-04-03": ["〇", "〇"] }),
+          ),
         ),
       ),
     ).toThrow(SourceParseFailure);

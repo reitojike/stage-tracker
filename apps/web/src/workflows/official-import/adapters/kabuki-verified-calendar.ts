@@ -166,6 +166,12 @@ function noSpan(cell: HtmlNode): void {
 function token(value: string): string {
   const normalized = value.replace(/：/gu, ":");
   if (normalized === "-" || normalized === "貸切") return normalized;
+  // A tentative private part ("貸切予定") has no public performance, the same
+  // as "貸切" (owner decision, 2026-12-15). The weekly import re-reads the
+  // page, so a later confirmation or change is picked up on the next run.
+  // Normalizing here keeps note matching, occurrence generation, and the
+  // headline-clock check identical to "貸切" downstream.
+  if (normalized === "貸切予定") return "貸切";
   if (["〇", "○", "A", "B", "Aプロ", "Bプロ"].includes(normalized))
     return normalized === "○" ? "〇" : normalized;
   const clock = normalized.match(/^(\d{1,2}):(\d{2})(★)?$/u);
