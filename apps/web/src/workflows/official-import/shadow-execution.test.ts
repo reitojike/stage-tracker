@@ -1,4 +1,6 @@
 import type { EventDurableCandidate } from "@stage-tracker/official-import/durable-candidate";
+import { createBitfanSchedulesAdapter } from "./adapters/bitfan-schedules";
+import { runOfficialImportShadowSource } from "./steps/run-shadow-source";
 import { describe, expect, it, vi } from "vitest";
 import {
   ProviderUnavailableFailure,
@@ -1277,5 +1279,93 @@ describe("terminal-only failure semantics", () => {
     expect(harness.failRun).toHaveBeenCalledOnce();
     expect(harness.releaseRun).not.toHaveBeenCalled();
     expect(harness.commitCandidates).not.toHaveBeenCalled();
+  });
+});
+
+const step = vi.hoisted(() => ({
+  metadata: vi.fn(),
+  adapter: vi.fn(),
+  repository: vi.fn(),
+}));
+vi.mock("workflow", () => ({
+  getStepMetadata: step.metadata,
+  RetryableError: Error,
+}));
+vi.mock("./adapter-registry", () => ({
+  getSourceFamilyAdapter: step.adapter,
+  createFoundationCandidatePlanner: () => unusedPlanner,
+}));
+vi.mock("./privileged/staging-repository", () => ({
+  createOfficialImportStagingRepository: step.repository,
+}));
+
+describe("Bitfan manual shadow step", () => {
+  it.each([
+    ["listing failure", 1, 500],
+    ["invalid JWT", 1, 200],
+    ["unauthorized", 2, 401],
+    ["forbidden", 2, 403],
+    ["redirect", 3, 302],
+    ["server error", 4, 500],
+    ["timeout", 4, 0],
+  ] as const)("stops after %s even on replay", async (_, count, status) => {
+    const source = requireEnabledShadowSource("event.sayostay.schedule");
+    const harness = repositoryHarness();
+    const transport = vi.fn<typeof fetch>();
+    if (count > 1) {
+      const claims = Buffer.from(
+        JSON.stringify({ sub: null, exp: Date.now() / 1000 + 3600 }),
+      ).toString("base64url");
+      transport.mockResolvedValueOnce(
+        new Response(
+          `<meta name="jwt-token" content="eyJhbGciOiJSUzI1NiJ9.${claims}.ZHVtbXk">`,
+          {
+            headers: { "Content-Type": "text/html" },
+          },
+        ),
+      );
+      for (let i = 2; i < count; i++) {
+        transport.mockResolvedValueOnce(Response.json({ schedules: [] }));
+      }
+    }
+    if (status === 0) {
+      transport.mockRejectedValueOnce(
+        new DOMException("timeout", "TimeoutError"),
+      );
+    } else {
+      transport.mockResolvedValueOnce(
+        new Response(SENTINEL, {
+          status,
+          headers: {
+            "Content-Type": "text/html",
+            Location: source.canonicalUrl,
+          },
+        }),
+      );
+    }
+    step.adapter.mockReturnValue(
+      createBitfanSchedulesAdapter(transport, async () => {}),
+    );
+    step.repository.mockReturnValue(harness.repository);
+    for (const attempt of [1, 2]) {
+      step.metadata.mockReturnValue({ stepId: "bitfan", attempt });
+      await expect(
+        runOfficialImportShadowSource(source.id),
+      ).resolves.toMatchObject({
+        status: "failed",
+        failureClassification: "source_fetch",
+        candidateCount: 0,
+      });
+    }
+    expect(harness.releaseRun).not.toHaveBeenCalled();
+    expect(harness.commitCandidates).not.toHaveBeenCalled();
+    expect(harness.failRun).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(harness.failRun.mock.calls)).not.toContain(SENTINEL);
+    expect(transport).toHaveBeenCalledTimes(count);
+    expect(
+      transport.mock.calls.filter(
+        ([url]) => String(url) === source.canonicalUrl,
+      ),
+    ).toHaveLength(1);
   });
 });

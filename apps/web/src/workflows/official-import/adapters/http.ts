@@ -31,6 +31,7 @@ async function fetchOfficialText(
   accept: string,
   expectedContentType: string,
   transport: typeof fetch,
+  singleRequest?: { authorization?: string },
 ): Promise<OfficialHtmlDocument> {
   let url = assertAllowedSourceUrl(source, candidateUrl);
   let response: Response | null = null;
@@ -39,21 +40,36 @@ async function fetchOfficialText(
       response = await transport(url, {
         redirect: "manual",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { Accept: accept },
+        headers: {
+          Accept: accept,
+          ...(singleRequest?.authorization === undefined
+            ? {}
+            : { Authorization: singleRequest.authorization }),
+        },
+        ...(singleRequest === undefined
+          ? {}
+          : { credentials: "omit", cache: "no-store" }),
       });
     } catch {
       throw new SourceFetchFailure();
     }
     if (response.status < 300 || response.status >= 400) break;
-    if (redirects === MAX_REDIRECTS) throw new SourceFetchFailure();
+    if (singleRequest !== undefined || redirects === MAX_REDIRECTS)
+      throw new SourceFetchFailure();
     const location = response.headers.get("location");
     if (location === null) throw new SourceFetchFailure();
     url = assertAllowedSourceUrl(source, new URL(location, url).toString());
   }
   if (response === null) throw new SourceFetchFailure();
-  if (!response.ok) throw new SourceFetchFailure();
+  if (singleRequest === undefined ? !response.ok : response.status !== 200)
+    throw new SourceFetchFailure();
   const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.toLowerCase().includes(expectedContentType)) {
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase();
+  if (
+    singleRequest !== undefined
+      ? mediaType !== expectedContentType
+      : !contentType.toLowerCase().includes(expectedContentType)
+  ) {
     throw new SourceFetchFailure();
   }
   const contentLength = Number(response.headers.get("content-length"));
@@ -104,6 +120,37 @@ export async function fetchOfficialJson(
     "application/json",
     "application/json",
     transport,
+  );
+}
+
+export function fetchOfficialHtmlOnce(
+  source: OfficialSourceDefinition,
+  url: string,
+  transport: typeof fetch = fetch,
+): Promise<OfficialHtmlDocument> {
+  return fetchOfficialText(
+    source,
+    url,
+    "text/html,application/xhtml+xml",
+    "text/html",
+    transport,
+    {},
+  );
+}
+
+export function fetchOfficialAuthorizedJson(
+  source: OfficialSourceDefinition,
+  url: string,
+  authorization: string,
+  transport: typeof fetch = fetch,
+): Promise<OfficialHtmlDocument> {
+  return fetchOfficialText(
+    source,
+    url,
+    "application/json",
+    "application/json",
+    transport,
+    { authorization },
   );
 }
 

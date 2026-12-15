@@ -4,6 +4,7 @@ import {
   type OfficialSourceAdapter,
 } from "./acquisition";
 import { env } from "@/env";
+import { createBitfanSchedulesAdapter } from "./adapters/bitfan-schedules";
 import { createKabukiBitoAdapter } from "./adapters/kabuki-bito";
 import { createSkiyakiCalendarAdapter } from "./adapters/skiyaki-calendar";
 import { createTakarazukaRevueAdapter } from "./adapters/takarazuka-revue";
@@ -38,6 +39,7 @@ const ADAPTERS: Readonly<Record<SourceExtractorFamily, OfficialSourceAdapter>> =
     takarazuka_friends_pdf: createTakarazukaFriendsAdapter(
       createFirecrawlPdfProvider(env.FIRECRAWL_API_KEY),
     ),
+    bitfan_schedules: createBitfanSchedulesAdapter(),
     wordpress_tribe_events: createWordpressTribeEventsAdapter(),
     ticket_foundation: unavailableAdapter(),
     future_event: unavailableAdapter(),

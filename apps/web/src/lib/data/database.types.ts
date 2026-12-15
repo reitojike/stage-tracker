@@ -99,6 +99,20 @@ isOneToOne: false
                   Relationships: [
 
                   ]
+                },"google_calendar_targets": {
+                  Row: {
+                    "calendar_id": string,"created_at": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_id": string,"created_at"?: string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "calendar_id"?: string,"created_at"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+
+                  ]
                 },"groups": {
                   Row: {
                     "created_at": string,"display_name": string,"id": string,"key": string,"updated_at": string
