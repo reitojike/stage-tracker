@@ -312,8 +312,14 @@ const NON_LIVE_SUMMARY =
   /オフ会|チェキ会|特典会|サイン会|撮影会|配信|🎧|DJ|トーク|ラジオ|舞台|個展|出展|(?<![A-Z0-9])M3(?![0-9])|店長|会談|ソロ|出演/iu;
 const LIVE_SUMMARY =
   /ライブ|LIVE|ワンマン|単独|生誕|周年祭|フェス|サーキット|ツアー/iu;
-/** `予定` marks a placeholder; its live wording alone is not evidence. */
+/**
+ * `予定` marks a placeholder; its live wording alone is not evidence, except
+ * the literal `ライブ予定`, which is staged as a date-only Event (no time or
+ * venue unless the description corroborates them). Other live words with
+ * `予定` (e.g. `ワンマン予定`) still need other evidence.
+ */
 const PLACEHOLDER_SUMMARY = /予定/u;
+const PLANNED_LIVE_SUMMARY = /ライブ予定/u;
 const START_CLOCK =
   /(?<![A-Za-z])(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const DOORS_CLOCK =
@@ -421,7 +427,8 @@ export function classifyCalendarEvent(
   const venue = verifiedVenue(title, lines);
   const text = lines.join("\n");
   const hasLiveWord =
-    LIVE_SUMMARY.test(normalized) && !PLACEHOLDER_SUMMARY.test(normalized);
+    PLANNED_LIVE_SUMMARY.test(normalized) ||
+    (LIVE_SUMMARY.test(normalized) && !PLACEHOLDER_SUMMARY.test(normalized));
   const hasPerformanceTime =
     clocks(START_CLOCK, text).length > 0 ||
     clocks(DOORS_CLOCK, text).length > 0;

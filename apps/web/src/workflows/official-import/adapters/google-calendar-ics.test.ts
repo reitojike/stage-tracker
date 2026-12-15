@@ -386,13 +386,75 @@ describe("Google Calendar ICS adapter", () => {
   );
 
   it.each([
-    ["a bare placeholder", "ライブ予定", undefined],
-    [
-      "a placeholder with a part and trip note",
-      "昼 ライブ予定(遠征)",
-      undefined,
-    ],
-    ["a placeholder with prose only", "【主催】ライブ予定", "詳細は後日"],
+    ["a bare planned live", "ライブ予定", undefined],
+    ["a planned live with a part and trip note", "昼 ライブ予定(遠征)", undefined],
+    ["a planned live with prose only", "【主催】ライブ予定", "詳細は後日"],
+  ])(
+    "includes %s as a date-only Event without time or venue",
+    async (_label, summary, description) => {
+      const drafts = await eventDrafts(
+        ics([
+          {
+            uid: "planned@google.com",
+            summary,
+            ...(description === undefined ? {} : { description }),
+          },
+        ]),
+      );
+      expect(drafts).toHaveLength(1);
+      expect(drafts[0]).toMatchObject({
+        candidateKind: "event",
+        officialExternalId: "planned@google.com",
+        proposal: {
+          sourceKey: "gcal:pupa:planned@google.com",
+          title: summary,
+          venue: null,
+          startsOn: "2026-12-26",
+          endsOn: "2026-12-26",
+          occurrences: [],
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["オフ会 ライブ予定", undefined],
+    ["【オフ会あり】昼 ライブ予定", undefined],
+    ["ライブ予定(配信)", undefined],
+    ["夜 ライブ予定【チェキ会】", "📍テストホールＡ\\n開場18:30/開演19:00"],
+  ])(
+    "still excludes a planned live with a non-live word: %s",
+    async (summary, description) => {
+      const drafts = await eventDrafts(
+        ics([
+          {
+            uid: "planned-non-live@google.com",
+            summary,
+            ...(description === undefined ? {} : { description }),
+          },
+        ]),
+      );
+      expect(drafts).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["a planned one-man", "ワンマン予定"],
+    ["a planned festival", "昼 フェス予定"],
+    ["a planned tour stop", "【主催】ツアー予定"],
+    ["a planned LIVE in Latin letters", "LIVE予定"],
+    ["a planned birthday live", "生誕祭予定"],
+  ])(
+    "excludes %s: only the literal ライブ予定 counts as evidence",
+    async (_label, summary) => {
+      const drafts = await eventDrafts(
+        ics([{ uid: "planned-other@google.com", summary }]),
+      );
+      expect(drafts).toEqual([]);
+    },
+  );
+
+  it.each([
     [
       "a venue name without corroboration",
       "【主催】テストホールＡ【🎂】",
@@ -746,10 +808,14 @@ describe("Google Calendar ICS shadow-equivalent rerun", () => {
       "completed",
       "completed",
     ]);
-    expect(results.map((result) => result.candidateCount)).toEqual([2, 0]);
-    expect(stored.map((candidate) => candidate.officialExternalId)).toEqual([
+    // The off-kai entry stays excluded; the bare ライブ予定 is a date-only live.
+    expect(results.map((result) => result.candidateCount)).toEqual([3, 0]);
+    expect(
+      stored.map((candidate) => candidate.officialExternalId).sort(),
+    ).toEqual([
       "afternoon-1@google.com",
       "evening-1@google.com",
+      "placeholder@google.com",
     ]);
     expect(JSON.stringify(stored)).not.toContain(SENTINEL);
   });
