@@ -240,8 +240,9 @@ marker ではなく、依然として reviewer の運用規律が担う。
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY`                                               | Vercel Production / Preview Environment Variables                                         | 同上。anon key であり service role key ではない                                                                                                                                                                                 |
 | `STAGE_TRACKER_INGESTION_SUPABASE_SECRET_KEY`                                 | Vercel **Production only** Sensitive Environment Variable                                 | official ingestion Workflow 専用の dedicated `sb_secret_...`。staging run/candidate と、承認済み candidate の catalog apply にだけ使い、通常の Route / Server Action / Server Component からは import boundary で到達不能にする |
 | `JEV_API_KEY`                                                                 | Vercel **Production only** Sensitive Environment Variable                                 | official ingestion の ambiguous Event alignment 専用。optionalであり、未設定・provider failure・low confidenceは identity review blockへfail-closedする                                                                         |
+| `STAGE_TRACKER_GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY`                           | Vercel **Production only** Sensitive Environment Variable                                 | Spec 014 の Google カレンダー登録専用のサービスアカウント鍵 JSON。`src/lib/google-calendar/privileged/**` の `server-only` module だけが読み、通常の app surface からは import / 変数参照の境界で到達不能にする                 |
 | Supabase Auth SMTP 資格情報（Resend）                                         | Supabase Dashboard → Authentication → SMTP Settings                                       | アプリコードにもVercelにも存在しない。Dashboard にのみ入力                                                                                                                                                                      |
-| `STAGE_TRACKER_REMOTE_SUPABASE_URL` / `STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY` | オペレーターの shell（コマンド実行時のみ export）                                         | `scripts/provision-user.mjs` / `scripts/grant-catalog-creator.mjs` からの remote 操作専用。恒久的な保存場所を持たない                                                                                                           |
+| `STAGE_TRACKER_REMOTE_SUPABASE_URL` / `STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY` | オペレーターの shell（コマンド実行時のみ export）                                         | `scripts/provision-user.mjs` / `scripts/grant-catalog-creator.mjs` / `scripts/register-google-calendar-target.mjs` からの remote 操作専用。恒久的な保存場所を持たない                                                           |
 | `SUPABASE_DB_URL`                                                             | GitHub `production` environment の Environment secret（Deployment branches: `main` のみ） | `.github/workflows/apply-migrations.yml` 専用。Postgres 接続文字列で `--db-url` の到達範囲はその 1 データベースに限られる。Personal Access Token や service-role key ではない                                                   |
 
 - `NEXT_PUBLIC_*` プレフィックスの 2 変数だけが browser bundle へ渡る
@@ -260,6 +261,14 @@ marker ではなく、依然として reviewer の運用規律が担う。
 - `FIRECRAWL_API_KEY` は宝塚友の会 PDF canary の v2 `/parse` 呼び出しだけに使い、
   browser bundle と HTML adapters から隔離します。未設定時は当該 provider が
   fail-closed し、PDF source policy を自動的に approved へ変更しません。
+- `STAGE_TRACKER_GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY` は browser bundle に含めず、
+  Vercel Production scope の Sensitive Environment Variable としてだけ設定します。
+  `src/lib/google-calendar/privileged/**` の `server-only` module が唯一の
+  consumer で、ESLint architecture rule（`apps/web/eslint/google-calendar-boundary.mjs`）が
+  `src/lib/google-calendar/**` の外からの static / dynamic import・re-export と、
+  privileged の外での当該変数名の参照を拒否します。未設定・不正な鍵は実行時に
+  fail-closed します。利用者ごとの登録先カレンダー ID は `public.google_calendar_targets`
+  に operator が登録します（[runbook](../runbooks/google-calendar-registration.md)）。
 - operator shell 用の `STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY` は従来どおり
   Vercel に設定しません。Workflow 専用 key と operator script 用 key を共有しません。
 - Resend の API キー / SMTP 資格情報は Supabase Dashboard の Auth → SMTP
