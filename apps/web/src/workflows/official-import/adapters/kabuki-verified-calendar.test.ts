@@ -262,6 +262,84 @@ describe("verified Kabuki daily calendar", () => {
     ).toThrow(SourceParseFailure);
   });
 
+  it("checks listed rest days against the table and takes private parts from the table", () => {
+    const cells = [
+      ["〇", "A"],
+      ["-", "-"],
+      ["貸切", "B"],
+    ];
+    const headline =
+      "昼の部 午前11時～ 夜の部 午後4時～ 【休演】2日（金） 【貸切】日程詳細をご確認ください";
+    expect(
+      parse(calendarHtml(cells, cells, ["昼の部", "夜の部"]), headline).map(
+        (item) => item.startsAt,
+      ),
+    ).toEqual([
+      "2026-10-01T11:00:00+09:00",
+      "2026-10-01T16:00:00+09:00",
+      "2026-10-03T16:00:00+09:00",
+    ]);
+    expect(
+      parse(
+        calendarHtml(cells, cells, ["昼の部", "夜の部"]),
+        "昼の部 午前11時～ 夜の部 午後4時～ 〖休演〗2日（金）〖貸切〗日程詳細をご確認ください",
+      ),
+    ).toHaveLength(3);
+  });
+
+  it.each([
+    ["a listed rest day that still has a performance", "1日（木）"],
+    ["an unlisted all-closed day", "3日（土）"],
+    ["a rest day outside the performance range", "2日（金）、4日（日）"],
+    ["a wrong weekday on a rest day", "2日（土）"],
+    ["an unread note after the rest days", "2日（金） ※3日は中止"],
+  ])(
+    "fails closed for a mixed rest/private note with %s",
+    (_name, closedDays) => {
+      const cells = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切", "B"],
+      ];
+      expect(() =>
+        parse(
+          calendarHtml(cells, cells, ["昼の部", "夜の部"]),
+          `昼の部 午前11時～ 夜の部 午後4時～ 【休演】${closedDays} 【貸切】日程詳細をご確認ください`,
+        ),
+      ).toThrow(SourceParseFailure);
+    },
+  );
+
+  it("fails closed for a mixed rest/private note with trailing or marked content", () => {
+    const cells = [
+      ["〇", "A"],
+      ["-", "-"],
+      ["貸切", "16：00★"],
+    ];
+    const html = calendarHtml(cells, cells, ["昼の部", "夜の部"]);
+    const headline =
+      "昼の部 午前11時～ 夜の部 午後4時～ 【休演】2日（金） 【貸切】日程詳細をご確認ください";
+    expect(() => parse(html, headline)).toThrow(SourceParseFailure);
+    const unmarked = calendarHtml(
+      [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切", "B"],
+      ],
+      undefined,
+      ["昼の部", "夜の部"],
+    );
+    expect(() =>
+      parse(unmarked, `${headline} ※夜の部 午後5時～に変更`),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      parse(
+        unmarked,
+        `${headline} ※下記日程は学校団体様がいらっしゃいます 昼の部：1日（木）`,
+      ),
+    ).toThrow(SourceParseFailure);
+  });
+
   it("keeps verified private dates when a school-group note follows", () => {
     const cells = [
       ["A", "A"],
