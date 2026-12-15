@@ -463,7 +463,12 @@ export async function executeOfficialImportShadowRun(
         },
       );
     }
-    if (isTransientFailure(failureClassification)) {
+    // Retrying Bitfan acquisition would fetch the listing and earlier months again.
+    const terminalBitfanFetch =
+      source.extractor === "bitfan_schedules" &&
+      phase === "acquisition" &&
+      failureClassification === "source_fetch";
+    if (!terminalBitfanFetch && isTransientFailure(failureClassification)) {
       await repository.releaseRun(runId, source.id, attemptToken);
       throw new OfficialImportAttemptRetryError(failureClassification);
     }
