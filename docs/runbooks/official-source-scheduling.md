@@ -6,7 +6,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 
 ## 現在のrollout状態
 
-- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、Shochiku Ticketです。他のsourceはすべてunscheduledです。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。3 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
+- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、MEME TOKYO. Event（`event.meme-tokyo.calendar`）、Shochiku Ticketです。他のsourceはすべてunscheduledです。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。MEME TOKYO. Eventは#634のsource固有gateを確認した別PRで単独で週次へ昇格しました。同じSKIYAKI calendarのARCANA PROJECTは手動取得のみで、別PRで判断します。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。4 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
 - `ticket.shochiku.schedule`は週次のshadow取得です。そのadapterは、まず公開されているKabuki-bitoのplay detailにあるticket開始時刻を
   general saleの暫定evidenceとして読み、その後Shochiku東西のsale rowを読みます。同じEventのgeneral saleは1つのsource/run内でreconcileします。
   Shochikuの日付が後から変われば暫定日付を置き換えますが、同じ日のShochiku date-only rowによってKabuki-bitoが明示した時刻を消すことは
