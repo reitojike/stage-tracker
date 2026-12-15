@@ -20,6 +20,29 @@ Issue #1029 に基づく外部エージェント（Muse 等）向け「カタロ
 - トークン未指定・形式不正・不一致・サーバー側未設定: HTTP `401`（応答ボディ空）
 - DB 権限境界: Route Handler は `catalog_api_reader` ロール専用の接続文字列で Postgres へ接続します。`catalog_api_reader` は `catalog_api.*` ビューの `SELECT` のみを持ち、基底 `public.*` テーブル・個人テーブル・`auth.*` への権限を持たず、セッション既定で `default_transaction_read_only = on` が強制されます。Muse 用の Supabase Auth アカウントや `service_role` キーは作成・配布しません。
 
+### MCP エンドポイント（Issue #1035）
+
+REST v1 と同じ読み取りを MCP ツールとしても公開します。REST v1 の Route Handler と同じ共有処理（`apps/web/src/lib/catalog-api/operations.ts` の入力検証と `queries.ts` の読み取り関数）を呼ぶ薄いラッパーで、MCP 専用の SQL や整形はありません。
+
+- エンドポイント: `https://stage-tracker.com/api/mcp`（Streamable HTTP・ステートレス。`mcp-handler` の `createMcpHandler` を Next.js Route Handler に配置）
+- 認証: REST v1 と同じ固定 Bearer トークン（`STAGE_TRACKER_CATALOG_API_TOKEN`、ローテーション中は `STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS` も受理）を `Authorization: Bearer <token>` ヘッダーで送ります。トークン検証は REST v1 と同じ判定関数を `withMcpAuth` から呼びます。OAuth・追加の環境変数・別トークンはありません。トークンの発行・ローテーション・緊急失効は下記の REST v1 と同じ手順で、REST と MCP の両方に同時に効きます。
+- ツール（すべて読み取り専用・共有カタログのみ）:
+
+  | ツール名                        | 引数                                                                                                        | 対応する REST v1                       |
+  | ------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+  | `list_catalog_events`           | `from`, `to`（必須、`YYYY-MM-DD`、`from <= to`）                                                            | `GET /api/v1/catalog/events`           |
+  | `get_catalog_event`             | `eventId`                                                                                                   | `GET /api/v1/catalog/events/<eventId>` |
+  | `get_catalog_occurrence`        | `occurrenceId`                                                                                              | `GET /api/v1/catalog/occurrences/<id>` |
+  | `list_catalog_ticket_deadlines` | `from`, `to`（任意、`YYYY-MM-DD`）、`includeCanceled`（任意、真偽値・既定 `true`）、`milestoneType`（任意） | `GET /api/v1/catalog/ticket-deadlines` |
+
+- 応答: 成功時はツール結果の text（JSON 文字列）と `structuredContent` に、REST v1 の `200` 応答ボディと同じ JSON（期限の精度 `date` / `datetime` / `window` を含む）が入ります。入力不正・未検出・未設定・読み取り失敗は `isError: true` と REST v1 と同じエラーボディ（`{"error":"invalid_query"}` 等）を返します。
+
+応答境界:
+
+- Production 以外: HTTP `404`（応答ボディ空、REST v1 と同じ）
+- トークン未指定・形式不正・不一致・サーバー側未設定: HTTP `401`。`withMcpAuth` による `WWW-Authenticate: Bearer ...` チャレンジと OAuth エラー JSON（`{"error":"invalid_token",...}`）のみで、ツール一覧・カタログデータは一切返さず MCP サーバー処理にも到達しません。チャレンジ内の `resource_metadata`（`/.well-known/oauth-protected-resource`）は提供していません（OAuth は使わず固定トークンのみのため）。
+- `src/proxy.ts` のブラウザセッション境界は `/api/mcp` の完全一致のみ通過させます（配下・類似パスはユーザー認証のまま）。
+
 ## 使用する環境変数（Vercel Production scope のみ）
 
 すべて **Vercel → stage-tracker → Settings → Environment Variables** の **Production scope のみ** に **Sensitive** として登録します。Preview / Development scope には登録しないでください。
@@ -87,6 +110,31 @@ curl -sS -D - -o /dev/null \
 curl -sS -w "\nHTTP %{http_code}\n" \
   -H "Authorization: Bearer ${CATALOG_TOKEN}" \
   "https://stage-tracker.com/api/v1/catalog/ticket-deadlines"
+unset CATALOG_TOKEN
+```
+
+MCP エンドポイントも同じトークンで確認します。
+
+```sh
+# 4) MCP: 不正トークン -> HTTP 401（ツール一覧を含まないこと）
+curl -sS -w "\nHTTP %{http_code}\n" -X POST \
+  -H "Authorization: Bearer invalid-token-check" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+  https://stage-tracker.com/api/mcp
+
+# 5) MCP: 正しいトークン -> 4 ツール（list_catalog_events / get_catalog_event /
+#    get_catalog_occurrence / list_catalog_ticket_deadlines）が返ること
+#    例: read -rs CATALOG_TOKEN && echo
+curl -sS -X POST \
+  -H "Authorization: Bearer ${CATALOG_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2025-06-18" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
+  https://stage-tracker.com/api/mcp
 unset CATALOG_TOKEN
 ```
 

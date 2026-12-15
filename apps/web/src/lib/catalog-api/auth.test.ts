@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 vi.mock("@/env", () => ({ env: mocks.envState }));
 
-const { authorizeCatalogApiRequest } = await import("./auth");
+const { authorizeCatalogApiRequest, evaluateCatalogApiAuthorization } =
+  await import("./auth");
 
 function makeRequest(authorization?: string): Request {
   return new Request("https://stage-tracker.com/api/v1/catalog/events", {
@@ -99,5 +100,49 @@ describe("authorizeCatalogApiRequest", () => {
       makeRequest(`Bearer ${"x".repeat(43)}`),
     );
     expect(rejected?.status).toBe(401);
+  });
+});
+
+describe("evaluateCatalogApiAuthorization (shared by REST v1 and /api/mcp)", () => {
+  beforeEach(() => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    mocks.envState.STAGE_TRACKER_CATALOG_API_TOKEN = "t".repeat(43);
+    mocks.envState.STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS = "p".repeat(43);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("returns not_production outside Production before checking the token", () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect(
+      evaluateCatalogApiAuthorization(makeRequest(`Bearer ${"t".repeat(43)}`)),
+    ).toBe("not_production");
+  });
+
+  it("returns authorized only for the exact Bearer primary or previous token", () => {
+    expect(
+      evaluateCatalogApiAuthorization(makeRequest(`Bearer ${"t".repeat(43)}`)),
+    ).toBe("authorized");
+    expect(
+      evaluateCatalogApiAuthorization(makeRequest(`Bearer ${"p".repeat(43)}`)),
+    ).toBe("authorized");
+    for (const authorization of [
+      undefined,
+      `bearer ${"t".repeat(43)}`,
+      `Bearer ${"x".repeat(43)}`,
+    ]) {
+      expect(evaluateCatalogApiAuthorization(makeRequest(authorization))).toBe(
+        "unauthorized",
+      );
+    }
+  });
+
+  it("returns unauthorized when the primary token is not configured", () => {
+    mocks.envState.STAGE_TRACKER_CATALOG_API_TOKEN = undefined;
+    expect(
+      evaluateCatalogApiAuthorization(makeRequest(`Bearer ${"p".repeat(43)}`)),
+    ).toBe("unauthorized");
   });
 });

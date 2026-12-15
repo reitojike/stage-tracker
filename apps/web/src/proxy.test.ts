@@ -131,6 +131,8 @@ describe("proxy and official-import Cron request boundary", () => {
     "/api/v1/catalog/events/00000000-0000-4000-8000-000000000001/extra",
     "/api/v1/catalog/occurrences",
     "/api/v1/catalog/occurrences/00000000-0000-4000-8000-000000000101/extra",
+    "/api/mcp/child",
+    "/api/mcpx",
   ])("keeps %s behind user authentication", async (pathname) => {
     const response = await proxy(request(pathname));
 
@@ -156,8 +158,9 @@ describe("proxy and Catalog Read API v1 request boundary", () => {
     "/api/v1/catalog/events/00000000-0000-4000-8000-000000000001",
     "/api/v1/catalog/occurrences/00000000-0000-4000-8000-000000000101",
     "/api/v1/catalog/ticket-deadlines",
+    "/api/mcp",
   ])(
-    "passes exact Catalog API v1 path %s to route-level bearer enforcement without browser session lookup",
+    "passes exact Catalog API v1 / MCP path %s to route-level bearer enforcement without browser session lookup",
     async (pathname) => {
       const response = await proxy(request(pathname));
 
