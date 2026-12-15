@@ -131,6 +131,25 @@ export function validateApproximateClosingTimes(
   return closingTimes;
 }
 
+// Trailing ※ notices are accepted only in these observed, non-scheduling
+// shapes. Each one names parts (and a date) that are cross-checked against the
+// parsed schedule below; any other trailing notice still fails closed.
+const NOTICE_PARTS = "((?:[昼夜朝]・)*[昼夜朝])の部";
+const KIMONO_DAY_NOTICE = new RegExp(
+  `※(\\d{1,2}日[（(][日月火水木金土](?:・(?:祝|休))?[）)])\\s*${NOTICE_PARTS}は[「『]([^「」『』]{0,20}着物[^「」『』]{0,20})[」』]です。皆様(?:ぜひ)?、お着物でご観劇ください。?$`,
+  "u",
+);
+const TENTATIVE_OPENING_NOTICE = new RegExp(
+  `※${NOTICE_PARTS}の開演時間は予定です。?$`,
+  "u",
+);
+
+function noticePartNames(value: string): readonly string[] {
+  const names = value.split("・").map((head) => `${head}の部`);
+  if (new Set(names).size !== names.length) throw new SourceParseFailure();
+  return names;
+}
+
 export function parseKabukiHeadlinePeriod(
   startsOn: string,
   endsOn: string,
@@ -162,6 +181,28 @@ export function parseKabukiHeadlinePeriod(
   const doorNote = "※開場は開演の1時間前を予定";
   if (schedule.endsWith(doorNote))
     schedule = schedule.slice(0, -doorNote.length).trim();
+  let kimonoDay: { day: string; parts: readonly string[] } | null = null;
+  let tentativeParts: readonly string[] | null = null;
+  for (;;) {
+    const kimono: RegExpMatchArray | null =
+      kimonoDay === null ? schedule.match(KIMONO_DAY_NOTICE) : null;
+    if (kimono !== null) {
+      kimonoDay = {
+        day: kimono[1] ?? "",
+        parts: noticePartNames(kimono[2] ?? ""),
+      };
+      schedule = schedule.slice(0, kimono.index ?? schedule.length).trim();
+      continue;
+    }
+    const tentative: RegExpMatchArray | null =
+      tentativeParts === null ? schedule.match(TENTATIVE_OPENING_NOTICE) : null;
+    if (tentative !== null) {
+      tentativeParts = noticePartNames(tentative[1] ?? "");
+      schedule = schedule.slice(0, tentative.index ?? schedule.length).trim();
+      continue;
+    }
+    break;
+  }
   const markers = [...schedule.matchAll(/[【〖](休演|貸切)[】〗]/gu)];
   const parts = parseKabukiBaseTimes(
     schedule.slice(0, markers[0]?.index ?? schedule.length),
@@ -265,6 +306,22 @@ export function parseKabukiHeadlinePeriod(
       afternoon.name,
       parseKabukiDaySet(morningOnly[1] ?? "", startsOn, endsOn),
     );
+  }
+  if (tentativeParts?.some((name) => !parts.some((part) => part.name === name)))
+    throw new SourceParseFailure();
+  if (kimonoDay !== null) {
+    // The announced day must be a public performance of every named part.
+    const [date] = parseKabukiDaySet(kimonoDay.day, startsOn, endsOn);
+    if (
+      date === undefined ||
+      closed.has(date) ||
+      kimonoDay.parts.some(
+        (name) =>
+          !parts.some((part) => part.name === name) ||
+          privateByPart.get(name)?.has(date) === true,
+      )
+    )
+      throw new SourceParseFailure();
   }
 
   const occurrences = enumerateDates(startsOn, endsOn).flatMap((date) =>
