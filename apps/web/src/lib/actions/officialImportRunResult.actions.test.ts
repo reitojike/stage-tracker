@@ -57,7 +57,8 @@ describe("checkOfficialImportRunResultAction", () => {
   it.each([
     "event.meme-tokyo.calendar",
     "event.arcana-project.calendar",
-  ] as const)("accepts the SKIYAKI calendar source %s", async (sourceId) => {
+    "event.sayostay.schedule",
+  ] as const)("accepts the manual import source %s", async (sourceId) => {
     mockLoad.mockResolvedValue({ ok: true, value: null });
 
     const result = await checkOfficialImportRunResultAction({ sourceId });

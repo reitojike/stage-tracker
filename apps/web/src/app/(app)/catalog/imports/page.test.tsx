@@ -114,6 +114,11 @@ describe("OfficialImportReviewPage", () => {
         name: "ARCANA PROJECTの公演情報を手動取得",
       }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "さよならステイチューンの公演情報を手動取得",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the creator queue through the ordinary authenticated client", async () => {
@@ -151,6 +156,11 @@ describe("OfficialImportReviewPage", () => {
         name: "ARCANA PROJECTの公演情報を手動取得",
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "さよならステイチューンの公演情報を手動取得",
+      }),
+    ).toBeInTheDocument();
     expect(mockLoadQueue).toHaveBeenCalledTimes(1);
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
@@ -164,8 +174,9 @@ describe("OfficialImportReviewPage", () => {
       "ticket.takarazuka.revue-general-sale",
       "event.meme-tokyo.calendar",
       "event.arcana-project.calendar",
+      "event.sayostay.schedule",
     ]);
-    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(6);
+    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(7);
   });
 
   it("shows each source's latest run result, keeping read failures per source", async () => {
@@ -197,7 +208,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("完了しました。新しい候補はありません（変更なし）。"),
-    ).toHaveLength(5);
+    ).toHaveLength(6);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();
