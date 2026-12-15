@@ -1,3 +1,4 @@
+import { PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
@@ -121,7 +122,7 @@ function scheduleIndex(
 }
 
 describe("CalendarView", () => {
-  it("shows one merged empty panel with an add-schedule action when both blocks are empty", () => {
+  it("shows one merged empty panel with Google Calendar guidance when both blocks are empty", () => {
     render(
       <CalendarView
         month={MONTH}
@@ -134,7 +135,13 @@ describe("CalendarView", () => {
     );
 
     expect(screen.getByText("この月の予定はありません")).toBeInTheDocument();
-    expect(screen.getByText("+ 予定を追加")).toBeInTheDocument();
+    // Issue #1036: the former add-schedule action is replaced by guidance.
+    expect(
+      screen.getByText(PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /予定を追加/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders 参加予定's own error panel while 個人の予定 still renders its own state (P4)", () => {
@@ -215,8 +222,11 @@ describe("CalendarView", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("個人の予定はありません")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "+ 3月16日に予定を追加" }),
-    ).toHaveAttribute("href", "/schedule/new?date=2026-03-16");
+      screen.getByText(PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /予定を追加/ }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText("この日の予定はまだありません"),
     ).not.toBeInTheDocument();
@@ -243,8 +253,11 @@ describe("CalendarView", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("個人の予定はありません")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "+ 予定を追加" }),
+      screen.getByText(PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /予定を追加/ }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByText("この月の予定はありません"),
     ).not.toBeInTheDocument();
@@ -362,7 +375,7 @@ describe("CalendarView", () => {
     );
   });
 
-  it("keeps the selected-day add action date-specific when the day is empty", () => {
+  it("shows Google Calendar guidance instead of a selected-day add action when the day is empty", () => {
     render(
       <CalendarView
         month={MONTH}
@@ -375,8 +388,11 @@ describe("CalendarView", () => {
     );
 
     expect(
-      screen.getByRole("link", { name: "+ 3月16日に予定を追加" }),
-    ).toHaveAttribute("href", "/schedule/new?date=2026-03-16");
+      screen.getByText(PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /予定を追加/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the populated occurrence block visible when the schedule read fails", () => {

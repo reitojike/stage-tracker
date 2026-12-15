@@ -20,7 +20,7 @@ import {
   SectionHeading,
 } from "../_components/PageChrome";
 import { ScheduleEntryDetailView } from "../_components/ScheduleEntryDetailView";
-import { ContactSharePicker } from "../_components/ContactSharePicker";
+import { SCHEDULE_SHARE_CREATION_STOPPED_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import { RecipientList } from "../_components/RecipientList";
 import { SharedScheduleDetail } from "../_components/SharedScheduleDetail";
 import { DeleteEntryButton } from "../_components/DeleteEntryButton";
@@ -37,7 +37,9 @@ function resolveBackHref(month: string | undefined): string {
 }
 
 /**
- * owner 向けの共有相手管理。recipient 一覧取得の失敗
+ * owner 向けの共有相手管理。新しい共有の追加は停止済み（Issue #1036、
+ * Spec 012）のため追加導線は出さず、Google カレンダーへの案内を表示する。
+ * 既存共有の確認と個別解除は維持する。recipient 一覧取得の失敗
  * （Spec 012 の owner recipient privacy boundary）を、entry 本体の表示とは
  * 別枠の専用メッセージで表す
  * - entry 自体は表示を継続する。
@@ -54,17 +56,16 @@ async function OwnerShareManagement({
   readonly supabase: SupabaseClient<Database>;
   readonly entryId: PersonalScheduleEntryId;
 }) {
-  const [result, picker] = await Promise.all([
-    listScheduleShareRecipientEmails(supabase, entryId),
-    ContactSharePicker({ supabase, entryId }),
-  ]);
+  const result = await listScheduleShareRecipientEmails(supabase, entryId);
 
   return (
     <section className="flex flex-col gap-sm border-t-2 border-border pt-card-block">
       <div className="flex items-center justify-between gap-sm">
         <SectionHeading>共有</SectionHeading>
       </div>
-      {picker}
+      <p className="text-body-sm text-muted-foreground">
+        {SCHEDULE_SHARE_CREATION_STOPPED_JA}
+      </p>
       {result.ok ? (
         <RecipientList entryId={entryId} recipients={result.value} />
       ) : (

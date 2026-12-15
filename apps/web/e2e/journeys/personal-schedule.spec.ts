@@ -3,24 +3,30 @@ import {
   createE2eAdminClient,
   deleteActor,
   provisionActor,
+  seedContactScheduleShare,
   seedLegacyScheduleShare,
+  seedPersonalScheduleEntry,
 } from "../support/adminClient";
 import { tokyoTodayDateString } from "../support/seedCatalog";
 import { completeMagicLinkSignIn } from "../support/signIn";
-import { readScheduleContactCapability } from "../support/scheduleContactCapability";
+import {
+  readScheduleContactCapability,
+  seedPendingContactRequestAsActor,
+} from "../support/scheduleContactCapability";
 
 /**
- * Personal schedule CRUD journey (Issue #380 primary journey 3): create an
- * all-day entry, open its detail, edit its title, then delete it - all
- * through the real app UI/Server Actions (`create`/`update`/
- * `deleteScheduleEntryAction`), which all redirect to `/calendar` on
- * success (`src/lib/actions/schedule/schedule-entry-actions.ts`).
+ * Personal schedule lifecycle journey (Issue #380 primary journey 3, revised
+ * for Issue #1036): new entry creation is stopped, so the create route shows
+ * the Google Calendar guidance instead of a form. An existing all-day entry
+ * (seeded) is then opened, edited and deleted through the real app UI/Server
+ * Actions (`update`/`deleteScheduleEntryAction`), which redirect to
+ * `/calendar` on success.
  *
  * What this does *not* verify: time-bounded entries or `blocking=false` -
  * those are unit/DB-test territory; this journey covers only the lifecycle
  * path exercised here.
  */
-test("personal schedule: create, view, edit, then delete an entry", async ({
+test("personal schedule: creation stopped; view, edit, then delete an existing entry", async ({
   page,
 }) => {
   const admin = createE2eAdminClient();
@@ -30,14 +36,19 @@ test("personal schedule: create, view, edit, then delete an entry", async ({
   const editedTitle = `${title}-編集済み`;
 
   try {
+    await seedPersonalScheduleEntry(admin, actor.userId, title, tokyoDate);
     await completeMagicLinkSignIn(page, actor.email);
 
-    // Create.
+    // Creation is stopped: no create form, only the Google Calendar guidance.
     await page.goto("/schedule/new");
-    await page.getByLabel("件名").fill(title);
-    await page.getByLabel("開始日").fill(tokyoDate);
-    await page.getByRole("button", { name: "作成する" }).click();
-    await page.waitForURL(/\/calendar/);
+    await expect(
+      page.getByText("個人予定の新規作成は終了しました"),
+    ).toBeVisible();
+    await expect(page.getByText(/Google カレンダー/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "作成する" })).toHaveCount(0);
+    await expect(page.getByLabel("件名")).toHaveCount(0);
+    await page.goto("/calendar");
+    await expect(page.getByRole("link", { name: /予定を追加/ })).toHaveCount(0);
 
     // Detail (navigated to via the calendar's own entry link, not a
     // constructed URL).
@@ -83,7 +94,11 @@ test("personal schedule: create, view, edit, then delete an entry", async ({
 });
 
 /** Phase-aware sharing journey: the disabled phase uses legacy grants only for
- * existing-share revoke/leave proof; enabled sharing uses real contact consent. */
+ * existing-share revoke/leave proof; the enabled phase uses real contact
+ * consent (the recipient's accept UI) for a pending request seeded through the
+ * requester's own session. New requests and new share grants are stopped in
+ * the app (Issue #1036), so existing shares are seeded and only the maintained
+ * operations (revoke / self-leave / unlink / accept) go through the UI. */
 test("personal schedule sharing: phase-aware consent, revoke, leave and unlink", async ({
   browser,
 }) => {
@@ -96,24 +111,30 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
   const recipientContext = await browser.newContext();
   try {
     const ownerPage = await ownerContext.newPage();
+    const entryId = await seedPersonalScheduleEntry(
+      admin,
+      owner.userId,
+      title,
+      tokyoTodayDateString(),
+    );
     await completeMagicLinkSignIn(ownerPage, owner.email);
-    await ownerPage.goto("/schedule/new");
-    await ownerPage.getByLabel("件名").fill(title);
-    await ownerPage.getByLabel("開始日").fill(tokyoTodayDateString());
-    await ownerPage.getByRole("button", { name: "作成する" }).click();
-    await ownerPage.waitForURL(/\/calendar/);
-    await ownerPage.getByRole("link", { name: title }).click();
-    await expect(ownerPage).toHaveURL(/\/schedule\/[0-9a-f-]+(?:\?.*)?$/);
-    const entryUrl = ownerPage.url();
-    const entryId = new URL(entryUrl).pathname.split("/").at(-1) ?? "";
-    if (!entryId) throw new Error("missing entry id");
+    const entryUrl = `/schedule/${entryId}`;
     await ownerPage.goto("/mypage/schedule-contacts");
-    const requestEmail = ownerPage.getByLabel("相手の登録メールアドレス");
     const registrationEnabled = await readScheduleContactCapability(
       ownerPage,
       owner.userId,
     );
-    if (registrationEnabled) await expect(requestEmail).toBeVisible();
+    if (registrationEnabled) {
+      await expect(
+        ownerPage.getByText(/新しい登録の申請は終了しました/),
+      ).toBeVisible();
+      await expect(
+        ownerPage.getByRole("button", { name: "登録を申請する" }),
+      ).toHaveCount(0);
+      await expect(
+        ownerPage.getByRole("button", { name: "申請を取り消す" }),
+      ).toBeVisible();
+    }
     if (!registrationEnabled) {
       await expect(
         ownerPage.getByText("共有相手の登録は準備中です"),
@@ -124,24 +145,19 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       const recipientPage = await recipientContext.newPage();
       await completeMagicLinkSignIn(recipientPage, recipient.email);
       const recipientTitle = `E2E-reciprocal-share-${Date.now()}`;
-      await recipientPage.goto("/schedule/new");
-      await recipientPage.getByLabel("件名").fill(recipientTitle);
-      await recipientPage.getByLabel("開始日").fill(tokyoTodayDateString());
-      await recipientPage.getByRole("button", { name: "作成する" }).click();
-      await recipientPage.waitForURL(/\/calendar/);
-      await recipientPage.getByRole("link", { name: recipientTitle }).click();
-      await expect(recipientPage).toHaveURL(/\/schedule\/[0-9a-f-]+(?:\?.*)?$/);
-      const recipientEntryUrl = recipientPage.url();
-      const recipientEntryId =
-        new URL(recipientEntryUrl).pathname.split("/").at(-1) ?? "";
-      if (!recipientEntryId) throw new Error("missing recipient entry id");
+      const recipientEntryId = await seedPersonalScheduleEntry(
+        admin,
+        recipient.userId,
+        recipientTitle,
+        tokyoTodayDateString(),
+      );
+      const recipientEntryUrl = `/schedule/${recipientEntryId}`;
 
-      await ownerPage.goto("/mypage/schedule-contacts");
-      await ownerPage
-        .getByLabel("相手の登録メールアドレス")
-        .fill(recipient.email);
-      await ownerPage.getByRole("button", { name: "登録を申請する" }).click();
-      await expect(ownerPage.getByRole("status")).toBeVisible();
+      await seedPendingContactRequestAsActor(
+        ownerPage,
+        owner.userId,
+        recipient.email,
+      );
       await recipientPage.goto("/mypage/schedule-contacts");
       const accept = recipientPage.getByRole("button", {
         name: `${owner.email}からの申請を承認`,
@@ -172,14 +188,23 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       await expectShareCount(entryId, recipient.userId, 0);
       await expectShareCount(recipientEntryId, owner.userId, 0);
 
+      // New share grants are stopped: the owner sees guidance, not "+ 追加".
+      await ownerPage.goto(entryUrl);
+      await expect(
+        ownerPage.getByText(/新しい共有の追加は終了しました/),
+      ).toBeVisible();
+      await expect(
+        ownerPage.getByRole("button", { name: "+ 追加" }),
+      ).toHaveCount(0);
+
       async function shareOwnerEntry() {
+        await seedContactScheduleShare(
+          admin,
+          entryId,
+          owner.userId,
+          recipient.userId,
+        );
         await ownerPage.goto(entryUrl);
-        await ownerPage.getByRole("button", { name: "+ 追加" }).click();
-        const dialog = ownerPage.getByRole("dialog");
-        await dialog
-          .getByLabel("共有する相手")
-          .selectOption({ label: recipient.email });
-        await dialog.getByRole("button", { name: "追加する" }).click();
         const revoke = ownerPage.getByRole("button", {
           name: `${recipient.email}の共有を解除`,
         });
@@ -216,13 +241,13 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       // Prove unlink removes grants in both directions, then re-register and
       // verify the new relationship does not revive either old grant.
       await shareOwnerEntry();
+      await seedContactScheduleShare(
+        admin,
+        recipientEntryId,
+        recipient.userId,
+        owner.userId,
+      );
       await recipientPage.goto(recipientEntryUrl);
-      await recipientPage.getByRole("button", { name: "+ 追加" }).click();
-      const reciprocalDialog = recipientPage.getByRole("dialog");
-      await reciprocalDialog
-        .getByLabel("共有する相手")
-        .selectOption({ label: owner.email });
-      await reciprocalDialog.getByRole("button", { name: "追加する" }).click();
       await expect(
         recipientPage.getByRole("button", {
           name: `${owner.email}の共有を解除`,
@@ -260,12 +285,11 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
         ownerPage.getByRole("link", { name: recipientTitle }),
       ).toHaveCount(0);
 
-      await ownerPage.goto("/mypage/schedule-contacts");
-      await ownerPage
-        .getByLabel("相手の登録メールアドレス")
-        .fill(recipient.email);
-      await ownerPage.getByRole("button", { name: "登録を申請する" }).click();
-      await expect(ownerPage.getByRole("status")).toBeVisible();
+      await seedPendingContactRequestAsActor(
+        ownerPage,
+        owner.userId,
+        recipient.email,
+      );
       await recipientPage.goto("/mypage/schedule-contacts");
       const reaccept = recipientPage.getByRole("button", {
         name: `${owner.email}からの申請を承認`,
@@ -280,7 +304,7 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       await expectShareCount(recipientEntryId, owner.userId, 0);
       await ownerPage.goto(entryUrl);
       await expect(
-        ownerPage.getByRole("button", { name: "+ 追加" }),
+        ownerPage.getByText(/新しい共有の追加は終了しました/),
       ).toBeVisible();
       await expect(
         ownerPage.getByRole("button", {
@@ -297,7 +321,10 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       ).toHaveCount(0);
       return;
     }
-    await expect(ownerPage.getByText(/新しい共有の追加は準備中/)).toBeVisible();
+    await ownerPage.goto(entryUrl);
+    await expect(
+      ownerPage.getByText(/新しい共有の追加は終了しました/),
+    ).toBeVisible();
     await expect(ownerPage.getByRole("button", { name: "+ 追加" })).toHaveCount(
       0,
     );

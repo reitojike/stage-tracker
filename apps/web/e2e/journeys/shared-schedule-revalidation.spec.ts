@@ -9,6 +9,7 @@ import {
   createE2eAdminClient,
   provisionActor,
   seedLegacyScheduleShare,
+  seedPersonalScheduleEntry,
 } from "../support/adminClient";
 import { completeMagicLinkSignIn } from "../support/signIn";
 import { tokyoTodayDateString } from "../support/seedCatalog";
@@ -90,12 +91,16 @@ test("shared schedule revalidation: history, tab resume, slow/offline read and o
   const recipientContext = await resources.context();
   const title = `E2E-private-cache-${Date.now()}`;
   const ownTitle = `E2E-own-cache-${Date.now()}`;
-  async function create(page: Page, name: string) {
-    await page.goto("/schedule/new");
-    await page.getByLabel("件名").fill(name);
-    await page.getByLabel("開始日").fill(tokyoTodayDateString());
-    await page.getByRole("button", { name: "作成する" }).click();
-    await page.waitForURL(/\/calendar/);
+  // New entry creation is stopped in the app (Issue #1036): seed existing
+  // entries, then open them through the real calendar UI.
+  async function create(page: Page, ownerId: string, name: string) {
+    await seedPersonalScheduleEntry(
+      admin,
+      ownerId,
+      name,
+      tokyoTodayDateString(),
+    );
+    await page.goto("/calendar");
     await page.getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { name })).toBeVisible();
     return new URL(page.url()).pathname;
@@ -103,11 +108,11 @@ test("shared schedule revalidation: history, tab resume, slow/offline read and o
   const ownerPage = await ownerContext.newPage(),
     page = await recipientContext.newPage();
   await completeMagicLinkSignIn(ownerPage, owner.email);
-  const detail = await create(ownerPage, title),
+  const detail = await create(ownerPage, owner.userId, title),
     entryId = detail.split("/").at(-1);
   if (!entryId) throw new Error("missing fixture entry ID");
   await completeMagicLinkSignIn(page, recipient.email);
-  const ownDetail = await create(page, ownTitle);
+  const ownDetail = await create(page, recipient.userId, ownTitle);
   const registrationEnabled = await readScheduleContactCapability(
     page,
     recipient.userId,
