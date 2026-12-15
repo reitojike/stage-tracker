@@ -26,37 +26,30 @@ function bearerHeaderMatchesToken(
   return timingSafeEqual(actual, expected);
 }
 
+export type CatalogApiAuthorizationVerdict =
+  "authorized" | "not_production" | "unauthorized";
+
 /**
- * Enforces Production-only availability and fixed Bearer token authentication
- * for Catalog Read API v1 (Issue #1029).
+ * Shared Production-only + fixed Bearer token verdict for the Catalog Read API
+ * (REST v1 route handlers and the `/api/mcp` MCP wrapper, Issues #1029 / #1035).
  *
- * - Outside Production (`VERCEL_ENV !== "production"`): returns HTTP 404 with
- *   an empty body.
- * - Missing token, mismatched token, or unconfigured primary token: returns
- *   HTTP 401 with an empty body (never discloses catalog data or server
- *   configuration state).
+ * - Outside Production (`VERCEL_ENV !== "production"`): `not_production`.
+ * - Missing token, malformed/mismatched `Authorization: Bearer <token>`, or
+ *   unconfigured primary token: `unauthorized`.
  * - During zero-downtime token rotation, `STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS`
  *   is accepted alongside `STAGE_TRACKER_CATALOG_API_TOKEN` only while the
  *   primary token is configured.
- *
- * Returns `null` when the request is authorized, or the rejection `NextResponse`.
  */
-export function authorizeCatalogApiRequest(
+export function evaluateCatalogApiAuthorization(
   request: Request,
-): NextResponse | null {
+): CatalogApiAuthorizationVerdict {
   if (process.env.VERCEL_ENV !== "production") {
-    return new NextResponse(null, {
-      status: 404,
-      headers: CATALOG_API_NO_STORE_HEADERS,
-    });
+    return "not_production";
   }
 
   const primaryToken = env.STAGE_TRACKER_CATALOG_API_TOKEN;
   if (primaryToken === undefined) {
-    return new NextResponse(null, {
-      status: 401,
-      headers: CATALOG_API_NO_STORE_HEADERS,
-    });
+    return "unauthorized";
   }
 
   const authorizationHeader = request.headers.get("authorization");
@@ -71,12 +64,36 @@ export function authorizeCatalogApiRequest(
       ? bearerHeaderMatchesToken(authorizationHeader, previousToken)
       : false;
 
-  if (!primaryMatched && !previousMatched) {
-    return new NextResponse(null, {
-      status: 401,
-      headers: CATALOG_API_NO_STORE_HEADERS,
-    });
-  }
+  return primaryMatched || previousMatched ? "authorized" : "unauthorized";
+}
 
-  return null;
+/**
+ * Enforces Production-only availability and fixed Bearer token authentication
+ * for Catalog Read API v1 (Issue #1029), based on
+ * {@link evaluateCatalogApiAuthorization}.
+ *
+ * - Outside Production: returns HTTP 404 with an empty body.
+ * - Unauthorized (missing/mismatched/unconfigured token): returns HTTP 401
+ *   with an empty body (never discloses catalog data or server configuration
+ *   state).
+ *
+ * Returns `null` when the request is authorized, or the rejection `NextResponse`.
+ */
+export function authorizeCatalogApiRequest(
+  request: Request,
+): NextResponse | null {
+  switch (evaluateCatalogApiAuthorization(request)) {
+    case "authorized":
+      return null;
+    case "not_production":
+      return new NextResponse(null, {
+        status: 404,
+        headers: CATALOG_API_NO_STORE_HEADERS,
+      });
+    case "unauthorized":
+      return new NextResponse(null, {
+        status: 401,
+        headers: CATALOG_API_NO_STORE_HEADERS,
+      });
+  }
 }
