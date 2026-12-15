@@ -31,6 +31,7 @@ export interface OfficialSourceDefinition {
   readonly scheduledEnabled: boolean;
   readonly shadow: true;
   readonly policyState: SourcePolicyState;
+  /** Default cadence for all sources is weekly (Saturday 07:00 JST). */
   readonly fetchCadenceHint: FetchCadenceHint;
 }
 
@@ -75,7 +76,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.meme-tokyo.calendar",
@@ -89,7 +90,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.kyurushite.schedule",
@@ -108,7 +109,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.chumtoto.schedule",
@@ -127,7 +128,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.sayostay.schedule",
@@ -141,7 +142,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.arcana-project.calendar",
@@ -155,7 +156,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "event.pupa.schedule",
@@ -169,7 +170,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "ticket.shochiku.schedule",
@@ -221,7 +222,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: false,
     shadow: true,
     policyState: "planned",
-    fetchCadenceHint: "daily",
+    fetchCadenceHint: "weekly",
   },
   {
     id: "ticket.vpass.takarazuka-east",
