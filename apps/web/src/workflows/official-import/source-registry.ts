@@ -10,6 +10,7 @@ export type SourceExtractorFamily =
   | "takarazuka_friends_pdf"
   | "bitfan_schedules"
   | "wordpress_tribe_events"
+  | "google_calendar_ics"
   | "ticket_foundation"
   | "future_event";
 export type SourcePolicyState = "approved" | "planned" | "hold";
@@ -170,8 +171,17 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     canonicalUrl: "https://pupa11.com/schedule/",
     allowedOrigin: "https://pupa11.com",
     allowedPathPrefixes: ["/schedule/"],
-    adapter: "http_html",
-    extractor: "future_event",
+    additionalAllowedLocations: [
+      {
+        // The official page only embeds this public calendar.
+        origin: "https://calendar.google.com",
+        pathPrefixes: [
+          "/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
+        ],
+      },
+    ],
+    adapter: "calendar_feed",
+    extractor: "google_calendar_ics",
     domainKind: "event",
     enabled: false,
     scheduledEnabled: false,

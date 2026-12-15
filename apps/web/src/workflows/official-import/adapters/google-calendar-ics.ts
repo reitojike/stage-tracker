@@ -1,0 +1,509 @@
+import { createHash } from "node:crypto";
+import {
+  SourceParseFailure,
+  withSourceParsePage,
+  type EventAcquisitionDraft,
+  type OfficialSourceAdapter,
+} from "../acquisition";
+import type { OfficialSourceDefinition } from "../source-registry";
+import { fetchOfficialCalendarOnce, type OfficialHtmlFetcher } from "./http";
+import { calendarDate, tokyoDateTime } from "./japanese-date";
+
+interface CalendarFeedConfig {
+  readonly feedUrl: string;
+  readonly sourceKeyPrefix: string;
+  readonly group: { readonly key: string; readonly displayName: string };
+}
+
+const FEEDS: Readonly<Record<string, CalendarFeedConfig>> = {
+  "event.pupa.schedule": {
+    feedUrl:
+      "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
+    sourceKeyPrefix: "gcal:pupa",
+    group: { key: "pupa", displayName: "ピューパ!!" },
+  },
+};
+
+/** The feed returns its whole history; only the current window is staged. */
+const MAX_WINDOW_EVENTS = 200;
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Recurrence and duration forms are not expanded; any use fails closed. */
+const UNSUPPORTED_EVENT_PROPERTIES = new Set([
+  "RRULE",
+  "RDATE",
+  "EXDATE",
+  "EXRULE",
+  "RECURRENCE-ID",
+  "DURATION",
+]);
+
+interface ContentLine {
+  readonly name: string;
+  readonly params: ReadonlyMap<string, string>;
+  readonly value: string;
+}
+
+export interface CalendarFeedEvent {
+  readonly uid: string;
+  readonly startsOn: string;
+  readonly endsOn: string;
+  readonly summary: string;
+  readonly description: string | null;
+}
+
+function unfold(body: string): string[] {
+  const lines: string[] = [];
+  for (const line of body.replace(/^﻿/u, "").split(/\r\n|\n|\r/u)) {
+    if (line.startsWith(" ") || line.startsWith("\t")) {
+      const previous = lines.pop();
+      if (previous === undefined) throw new SourceParseFailure();
+      lines.push(previous + line.slice(1));
+    } else {
+      lines.push(line);
+    }
+  }
+  while (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
+function parseContentLine(line: string): ContentLine {
+  const name = line.match(/^[A-Za-z0-9-]+/u)?.[0];
+  if (name === undefined) throw new SourceParseFailure();
+  const params = new Map<string, string>();
+  let index = name.length;
+  while (line[index] === ";") {
+    const paramName = line.slice(index + 1).match(/^[A-Za-z0-9-]+=/u)?.[0];
+    if (paramName === undefined) throw new SourceParseFailure();
+    index += 1 + paramName.length;
+    let value = "";
+    while (index < line.length && line[index] !== ";" && line[index] !== ":") {
+      if (line[index] === '"') {
+        const close = line.indexOf('"', index + 1);
+        if (close < 0) throw new SourceParseFailure();
+        value += line.slice(index + 1, close);
+        index = close + 1;
+      } else {
+        value += line[index];
+        index += 1;
+      }
+    }
+    const key = paramName.slice(0, -1).toUpperCase();
+    if (params.has(key)) throw new SourceParseFailure();
+    params.set(key, value);
+  }
+  if (line[index] !== ":") throw new SourceParseFailure();
+  return {
+    name: name.toUpperCase(),
+    params,
+    value: line.slice(index + 1),
+  };
+}
+
+/** RFC 5545 TEXT: only `\\`, `\;`, `\,`, `\n`, and `\N` are escapes. */
+function unescapeText(value: string): string {
+  let result = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    if (character !== "\\") {
+      result += character;
+      continue;
+    }
+    const escaped = value[index + 1];
+    index += 1;
+    if (escaped === "n" || escaped === "N") result += "\n";
+    else if (escaped === "\\" || escaped === ";" || escaped === ",")
+      result += escaped;
+    else throw new SourceParseFailure();
+  }
+  return result;
+}
+
+type CalendarInstant =
+  | { readonly kind: "date"; readonly date: string }
+  | { readonly kind: "utc"; readonly epochMs: number };
+
+/**
+ * Only the two forms observed in the feed are accepted: an all-day
+ * `VALUE=DATE` and a UTC date-time. TZID-qualified and floating times fail.
+ */
+function instant(line: ContentLine): CalendarInstant {
+  if (line.params.size === 1 && line.params.get("VALUE") === "DATE") {
+    const match = line.value.match(/^(\d{4})(\d{2})(\d{2})$/u);
+    if (match === null) throw new SourceParseFailure();
+    return {
+      kind: "date",
+      date: calendarDate(Number(match[1]), Number(match[2]), Number(match[3])),
+    };
+  }
+  if (line.params.size !== 0) throw new SourceParseFailure();
+  const match = line.value.match(
+    /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/u,
+  );
+  if (match === null) throw new SourceParseFailure();
+  const date = calendarDate(
+    Number(match[1]),
+    Number(match[2]),
+    Number(match[3]),
+  );
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (hour > 23 || minute > 59 || second > 59) throw new SourceParseFailure();
+  return {
+    kind: "utc",
+    epochMs: Date.parse(`${date}T${match[4]}:${match[5]}:${match[6]}Z`),
+  };
+}
+
+function tokyoDateOf(epochMs: number): string {
+  return new Date(epochMs + JST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function previousDate(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function eventFrom(lines: readonly ContentLine[]): CalendarFeedEvent {
+  const single = (name: string, required: boolean) => {
+    const matches = lines.filter((line) => line.name === name);
+    if (matches.length > 1 || (required && matches.length === 0))
+      throw new SourceParseFailure();
+    return matches[0];
+  };
+  if (lines.some((line) => UNSUPPORTED_EVENT_PROPERTIES.has(line.name)))
+    throw new SourceParseFailure();
+  const uidLine = single("UID", true);
+  const startLine = single("DTSTART", true);
+  const endLine = single("DTEND", true);
+  const summaryLine = single("SUMMARY", true);
+  if (
+    uidLine === undefined ||
+    startLine === undefined ||
+    endLine === undefined ||
+    summaryLine === undefined
+  )
+    throw new SourceParseFailure();
+  const uid = uidLine.value;
+  if (uid === "" || uid.trim() !== uid || uid.length > 512)
+    throw new SourceParseFailure();
+  const status = single("STATUS", false);
+  if (status !== undefined && status.value !== "CONFIRMED")
+    throw new SourceParseFailure();
+
+  const start = instant(startLine);
+  const end = instant(endLine);
+  let startsOn: string;
+  let endsOn: string;
+  if (start.kind === "date" && end.kind === "date") {
+    // DTEND of an all-day event is exclusive.
+    if (end.date <= start.date) throw new SourceParseFailure();
+    startsOn = start.date;
+    endsOn = previousDate(end.date);
+  } else if (start.kind === "utc" && end.kind === "utc") {
+    if (end.epochMs < start.epochMs) throw new SourceParseFailure();
+    startsOn = tokyoDateOf(start.epochMs);
+    endsOn = tokyoDateOf(Math.max(start.epochMs, end.epochMs - 1));
+  } else {
+    throw new SourceParseFailure();
+  }
+  const description = single("DESCRIPTION", false);
+  return {
+    uid,
+    startsOn,
+    endsOn,
+    summary: unescapeText(summaryLine.value),
+    description:
+      description === undefined ? null : unescapeText(description.value),
+  };
+}
+
+/**
+ * Parses a published calendar without retaining DTSTAMP or other volatile
+ * fields. Any structure outside the narrow observed shape fails the feed.
+ */
+export function parseCalendarFeed(body: string): readonly CalendarFeedEvent[] {
+  const lines = unfold(body).map(parseContentLine);
+  const first = lines[0];
+  const last = lines.at(-1);
+  if (
+    first?.name !== "BEGIN" ||
+    first.value.toUpperCase() !== "VCALENDAR" ||
+    last?.name !== "END" ||
+    last.value.toUpperCase() !== "VCALENDAR"
+  )
+    throw new SourceParseFailure();
+  const calendarProperties: ContentLine[] = [];
+  const events: CalendarFeedEvent[] = [];
+  const uids = new Set<string>();
+  let current: ContentLine[] | null = null;
+  for (const line of lines.slice(1, -1)) {
+    if (line.name === "BEGIN") {
+      // VTIMEZONE implies TZID times; nested VALARM and other components are
+      // outside the supported shape.
+      if (current !== null || line.value.toUpperCase() !== "VEVENT")
+        throw new SourceParseFailure();
+      current = [];
+    } else if (line.name === "END") {
+      if (current === null || line.value.toUpperCase() !== "VEVENT")
+        throw new SourceParseFailure();
+      const event = eventFrom(current);
+      if (uids.has(event.uid)) throw new SourceParseFailure();
+      uids.add(event.uid);
+      events.push(event);
+      current = null;
+    } else if (current === null) {
+      calendarProperties.push(line);
+    } else {
+      current.push(line);
+    }
+  }
+  if (current !== null) throw new SourceParseFailure();
+  const property = (name: string) =>
+    calendarProperties
+      .filter((line) => line.name === name)
+      .map((line) => line.value);
+  const version = property("VERSION");
+  const timezone = property("X-WR-TIMEZONE");
+  const scale = property("CALSCALE");
+  if (
+    version.length !== 1 ||
+    version[0] !== "2.0" ||
+    // All-day dates are read as Tokyo calendar dates.
+    timezone.length !== 1 ||
+    timezone[0] !== "Asia/Tokyo" ||
+    scale.length > 1 ||
+    (scale[0] !== undefined && scale[0].toUpperCase() !== "GREGORIAN")
+  )
+    throw new SourceParseFailure();
+  return events;
+}
+
+const INVISIBLE = /[​-‏‪-‮⁠-⁩﻿]/gu;
+
+function cleanLine(value: string): string {
+  return value.replace(INVISIBLE, "").replace(/\s+/gu, " ").trim();
+}
+
+function descriptionLines(description: string | null): string[] {
+  if (description === null) return [];
+  return description
+    .replace(/<br\s*\/?>/giu, "\n")
+    .replace(/<\/(?:p|div|li)>/giu, "\n")
+    .replace(/<[^>]*>/gu, "")
+    .replace(/&nbsp;/gu, " ")
+    .replace(/&lt;/gu, "<")
+    .replace(/&gt;/gu, ">")
+    .replace(/&quot;/gu, '"')
+    .replace(/&#39;/gu, "'")
+    .replace(/&amp;/gu, "&")
+    .split("\n")
+    .map(cleanLine)
+    .filter((line) => line !== "");
+}
+
+/**
+ * Rules fixed from the feed's own SUMMARY wording. A non-live word wins over
+ * any live evidence, and entries without live evidence are not staged.
+ */
+const NON_LIVE_SUMMARY =
+  /オフ会|チェキ会|特典会|サイン会|撮影会|配信|🎧|DJ|トーク|ラジオ|舞台|個展|出展|(?<![A-Z0-9])M3(?![0-9])|店長|会談|ソロ|出演/iu;
+const LIVE_SUMMARY =
+  /ライブ|LIVE|ワンマン|単独|生誕|周年祭|フェス|サーキット|ツアー/iu;
+/** `予定` marks a placeholder; its live wording alone is not evidence. */
+const PLACEHOLDER_SUMMARY = /予定/u;
+const START_CLOCK =
+  /(?<![A-Za-z])(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+const DOORS_CLOCK =
+  /(?<![A-Za-z])(?:開場|OPEN)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})/giu;
+const PART_PREFIX =
+  /^(?:昼[〜~]夕|昼|夜|夕方|夕|朝|深夜|終日)(?:予定)?(?:\s+|$)/u;
+
+function venueKey(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(INVISIBLE, "")
+    .replace(/\s+/gu, "")
+    .toLowerCase();
+}
+
+/** Use the 📍 venue only when the SUMMARY names the same venue. */
+function verifiedVenue(
+  summary: string,
+  lines: readonly string[],
+): string | null {
+  const summaryVenue = summary
+    .normalize("NFKC")
+    .replace(/【[^】]*】/gu, " ")
+    .replace(/[(（][^)）]*[)）]/gu, " ")
+    .trim()
+    .replace(PART_PREFIX, "");
+  const pins = new Map<string, string>();
+  for (const line of lines) {
+    const at = line.lastIndexOf("📍");
+    if (at < 0) continue;
+    const venue = cleanLine(line.slice(at + "📍".length));
+    if (venue !== "") pins.set(venueKey(venue), venue);
+  }
+  const [pin] = pins;
+  if (pins.size !== 1 || pin === undefined) return null;
+  return pin[0] === venueKey(summaryVenue) ? pin[1] : null;
+}
+
+function clocks(pattern: RegExp, text: string) {
+  return [...text.matchAll(pattern)].map((match) => ({
+    hour: Number(match[1]),
+    minute: Number(match[2]),
+    tentative: match[3] !== undefined,
+  }));
+}
+
+function distinctClock(
+  values: readonly { hour: number; minute: number }[],
+): { hour: number; minute: number } | null {
+  const keys = new Set(values.map(({ hour, minute }) => hour * 60 + minute));
+  const [only] = values;
+  if (
+    keys.size !== 1 ||
+    only === undefined ||
+    only.hour > 23 ||
+    only.minute > 59
+  )
+    return null;
+  return only;
+}
+
+/**
+ * Explicit published times only: one distinct non-tentative START and, when
+ * also unambiguous, OPEN. Missing, multiple, or tentative times stay Event-only.
+ */
+function occurrencesFor(date: string, lines: readonly string[]) {
+  const text = lines.join("\n");
+  const starts = clocks(START_CLOCK, text);
+  if (starts.some((clock) => clock.tentative)) return [];
+  const start = distinctClock(starts);
+  if (start === null) return [];
+  const doors = distinctClock(clocks(DOORS_CLOCK, text));
+  const doorsUsable =
+    doors !== null &&
+    doors.hour * 60 + doors.minute <= start.hour * 60 + start.minute;
+  return [
+    {
+      doorsAt:
+        doors !== null && doorsUsable
+          ? tokyoDateTime(date, doors.hour, doors.minute)
+          : null,
+      startsAt: tokyoDateTime(date, start.hour, start.minute),
+      endsAt: null,
+    },
+  ];
+}
+
+export type CalendarLiveDecision =
+  | { readonly live: false }
+  | {
+      readonly live: true;
+      readonly title: string;
+      readonly venue: string | null;
+      readonly lines: readonly string[];
+    };
+
+export function classifyCalendarEvent(
+  event: CalendarFeedEvent,
+): CalendarLiveDecision {
+  const title = cleanLine(event.summary);
+  if (title === "") throw new SourceParseFailure();
+  const normalized = title.normalize("NFKC");
+  if (NON_LIVE_SUMMARY.test(normalized)) return { live: false };
+  const lines = descriptionLines(event.description);
+  const venue = verifiedVenue(title, lines);
+  const text = lines.join("\n");
+  const hasLiveWord =
+    LIVE_SUMMARY.test(normalized) && !PLACEHOLDER_SUMMARY.test(normalized);
+  const hasPerformanceTime =
+    clocks(START_CLOCK, text).length > 0 ||
+    clocks(DOORS_CLOCK, text).length > 0;
+  if (!hasLiveWord && !hasPerformanceTime && venue === null)
+    return { live: false };
+  return { live: true, title, venue, lines };
+}
+
+function feedFor(source: OfficialSourceDefinition): CalendarFeedConfig {
+  const feed = FEEDS[source.id];
+  if (feed === undefined || source.extractor !== "google_calendar_ics")
+    throw new SourceParseFailure(source.canonicalUrl);
+  return feed;
+}
+
+export function createGoogleCalendarIcsAdapter(
+  fetcher: OfficialHtmlFetcher = fetchOfficialCalendarOnce,
+  now: () => Date = () => new Date(),
+): OfficialSourceAdapter {
+  return {
+    async acquire(source): Promise<readonly EventAcquisitionDraft[]> {
+      const feed = feedFor(source);
+      const today = tokyoDateOf(now().getTime());
+      const document = await fetcher(source, feed.feedUrl);
+      return withSourceParsePage(document.url, () => {
+        const skipped = { past: 0, notLive: 0 };
+        const drafts: EventAcquisitionDraft[] = [];
+        for (const event of parseCalendarFeed(document.body)) {
+          if (event.endsOn < today) {
+            skipped.past += 1;
+            continue;
+          }
+          const decision = classifyCalendarEvent(event);
+          if (!decision.live) {
+            skipped.notLive += 1;
+            continue;
+          }
+          const proposal = {
+            sourceKey: `${feed.sourceKeyPrefix}:${event.uid}`,
+            title: decision.title,
+            venue: decision.venue,
+            sourceUrl: source.canonicalUrl,
+            startsOn: event.startsOn,
+            endsOn: event.endsOn,
+            // A single summary time is not projected onto every day.
+            occurrences:
+              event.startsOn === event.endsOn
+                ? occurrencesFor(event.startsOn, decision.lines)
+                : [],
+            groups: [feed.group],
+          };
+          drafts.push({
+            candidateKind: "event",
+            canonicalUrl: source.canonicalUrl,
+            officialExternalId: event.uid,
+            observedAt: document.observedAt,
+            // Facts only: DTSTAMP, feed order, and DESCRIPTION prose are excluded.
+            contentHash: createHash("sha256")
+              .update(JSON.stringify(proposal))
+              .digest("hex"),
+            etag: null,
+            lastModified: null,
+            evidenceLocator: {
+              fragmentId: event.uid,
+              rowLabel:
+                event.startsOn === event.endsOn
+                  ? event.startsOn
+                  : `${event.startsOn}/${event.endsOn}`,
+            },
+            proposal,
+          });
+        }
+        if (drafts.length > MAX_WINDOW_EVENTS) throw new SourceParseFailure();
+        console.info("Official Google Calendar feed skips", skipped);
+        return drafts.sort(
+          (left, right) =>
+            left.proposal.startsOn.localeCompare(right.proposal.startsOn) ||
+            (left.officialExternalId ?? "").localeCompare(
+              right.officialExternalId ?? "",
+            ),
+        );
+      });
+    },
+  };
+}
