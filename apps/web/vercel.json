@@ -9,7 +9,7 @@
   "crons": [
     {
       "path": "/api/official-import/cron",
-      "schedule": "0 0 * * *"
+      "schedule": "0 22 * * *"
     }
   ]
 }
