@@ -1,14 +1,7 @@
-import { NextResponse } from "next/server";
-import {
-  compareTokyoCalendarDates,
-  tokyoCalendarDateSchema,
-} from "@stage-tracker/domain";
-import {
-  authorizeCatalogApiRequest,
-  CATALOG_API_NO_STORE_HEADERS,
-} from "@/lib/catalog-api/auth";
-import { getCatalogApiQueryRunner } from "@/lib/catalog-api/db";
-import { listCatalogEventsInRange } from "@/lib/catalog-api/queries";
+import type { NextResponse } from "next/server";
+import { authorizeCatalogApiRequest } from "@/lib/catalog-api/auth";
+import { readCatalogEventsInRange } from "@/lib/catalog-api/operations";
+import { catalogApiOperationResponse } from "@/lib/catalog-api/response";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,48 +20,10 @@ export async function GET(request: Request): Promise<NextResponse> {
   }
 
   const url = new URL(request.url);
-  const fromParsed = tokyoCalendarDateSchema.safeParse(
-    url.searchParams.get("from"),
+  return catalogApiOperationResponse(
+    await readCatalogEventsInRange({
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to"),
+    }),
   );
-  const toParsed = tokyoCalendarDateSchema.safeParse(
-    url.searchParams.get("to"),
-  );
-  if (
-    !fromParsed.success ||
-    !toParsed.success ||
-    compareTokyoCalendarDates(fromParsed.data, toParsed.data) > 0
-  ) {
-    return NextResponse.json(
-      { error: "invalid_query" },
-      { status: 400, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
-
-  const runner = getCatalogApiQueryRunner();
-  if (runner === null) {
-    return NextResponse.json(
-      { error: "not_configured" },
-      { status: 503, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
-
-  try {
-    const events = await listCatalogEventsInRange(runner, {
-      from: fromParsed.data,
-      to: toParsed.data,
-    });
-    return NextResponse.json(
-      {
-        range: { from: fromParsed.data, to: toParsed.data },
-        events,
-      },
-      { status: 200, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  } catch {
-    console.error("Catalog API v1 failed to list events in range");
-    return NextResponse.json(
-      { error: "query_failed" },
-      { status: 500, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
 }

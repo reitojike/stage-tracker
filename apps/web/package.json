@@ -21,6 +21,7 @@
     "test-storybook:vitest": "vitest --config vitest.storybook.config.ts run"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
     "@stage-tracker/domain": "workspace:*",
     "@stage-tracker/official-import": "workspace:*",
     "@stage-tracker/ui": "workspace:*",
@@ -30,6 +31,7 @@
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.0.0",
     "cn": "^0.5.0",
+    "mcp-handler": "2.5.0",
     "next": "16.5.0",
     "next-safe-action": "^8.7.1",
     "parse5": "^8.0.0",

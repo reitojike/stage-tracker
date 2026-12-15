@@ -1,11 +1,7 @@
-import { NextResponse } from "next/server";
-import { occurrenceIdSchema } from "@stage-tracker/domain";
-import {
-  authorizeCatalogApiRequest,
-  CATALOG_API_NO_STORE_HEADERS,
-} from "@/lib/catalog-api/auth";
-import { getCatalogApiQueryRunner } from "@/lib/catalog-api/db";
-import { getCatalogOccurrenceDetail } from "@/lib/catalog-api/queries";
+import type { NextResponse } from "next/server";
+import { authorizeCatalogApiRequest } from "@/lib/catalog-api/auth";
+import { readCatalogOccurrenceDetail } from "@/lib/catalog-api/operations";
+import { catalogApiOperationResponse } from "@/lib/catalog-api/response";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,43 +27,8 @@ export async function GET(
     return denied;
   }
 
-  const { occurrenceId: rawOccurrenceId } = await context.params;
-  const parsedOccurrenceId = occurrenceIdSchema.safeParse(rawOccurrenceId);
-  if (!parsedOccurrenceId.success) {
-    return NextResponse.json(
-      { error: "invalid_occurrence_id" },
-      { status: 400, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
-
-  const runner = getCatalogApiQueryRunner();
-  if (runner === null) {
-    return NextResponse.json(
-      { error: "not_configured" },
-      { status: 503, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
-
-  try {
-    const occurrence = await getCatalogOccurrenceDetail(
-      runner,
-      parsedOccurrenceId.data,
-    );
-    if (occurrence === null) {
-      return NextResponse.json(
-        { error: "not_found" },
-        { status: 404, headers: CATALOG_API_NO_STORE_HEADERS },
-      );
-    }
-    return NextResponse.json(
-      { occurrence },
-      { status: 200, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  } catch {
-    console.error("Catalog API v1 failed to read occurrence detail");
-    return NextResponse.json(
-      { error: "query_failed" },
-      { status: 500, headers: CATALOG_API_NO_STORE_HEADERS },
-    );
-  }
+  const { occurrenceId } = await context.params;
+  return catalogApiOperationResponse(
+    await readCatalogOccurrenceDetail(occurrenceId),
+  );
 }
