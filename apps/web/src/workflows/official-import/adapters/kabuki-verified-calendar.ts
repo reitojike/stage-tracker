@@ -11,8 +11,10 @@ import {
   type HtmlNode,
 } from "./html";
 import {
+  kabukiClockLabel,
   parseKabukiBaseTimes,
   parseKabukiDaySet,
+  parseKabukiUnnamedCalendarClocks,
   validateApproximateClosingTimes,
   type KabukiHeadlinePart,
 } from "./kabuki-headline-period";
@@ -166,6 +168,12 @@ function noSpan(cell: HtmlNode): void {
 function token(value: string): string {
   const normalized = value.replace(/：/gu, ":");
   if (normalized === "-" || normalized === "貸切") return normalized;
+  // A tentative private part ("貸切予定") has no public performance, the same
+  // as "貸切" (owner decision, 2026-12-15). The weekly import re-reads the
+  // page, so a later confirmation or change is picked up on the next run.
+  // Normalizing here keeps note matching, occurrence generation, and the
+  // headline-clock check identical to "貸切" downstream.
+  if (normalized === "貸切予定") return "貸切";
   if (["〇", "○", "A", "B", "Aプロ", "Bプロ"].includes(normalized))
     return normalized === "○" ? "〇" : normalized;
   const clock = normalized.match(/^(\d{1,2}):(\d{2})(★)?$/u);
@@ -178,6 +186,20 @@ function token(value: string): string {
 
 function dateForDay(day: number, year: number, month: number): string {
   return calendarDate(year, month, day);
+}
+
+function calendarMonths(
+  dates: readonly string[],
+): { year: number; month: number; dates: string[] }[] {
+  const months: { year: number; month: number; dates: string[] }[] = [];
+  for (const date of dates) {
+    const year = Number(date.slice(0, 4));
+    const month = Number(date.slice(5, 7));
+    const last = months[months.length - 1];
+    if (last?.year === year && last.month === month) last.dates.push(date);
+    else months.push({ year, month, dates: [date] });
+  }
+  return months;
 }
 
 function parseMobile(
@@ -540,19 +562,19 @@ export function parseKabukiVerifiedCalendar(
   readonly hasOnlyHeadlineClocks: boolean;
 } {
   const dates = enumerateDates(startsOn, endsOn);
-  if (startsOn.slice(0, 7) !== endsOn.slice(0, 7))
-    throw new SourceParseFailure();
-  const year = Number(startsOn.slice(0, 4));
-  const month = Number(startsOn.slice(5, 7));
+  const months = calendarMonths(dates);
   const markerAt = [...timetable.matchAll(/[【〖※]/gu)][0]?.index;
   if (markerAt === undefined || /現地時間/u.test(timetable))
     throw new SourceParseFailure();
-  const parts = parseKabukiBaseTimes(timetable.slice(0, markerAt));
+  const base = timetable.slice(0, markerAt);
+  // Unnamed multi-clock parts are named by their "HH：MM" label, so the
+  // column-heading check in parseMobile/parseDesktop pairs each headline clock
+  // with the column of the same clock, in order (owner decision, 2026-12-15).
+  const parts =
+    parseKabukiUnnamedCalendarClocks(base) ?? parseKabukiBaseTimes(base);
   const note = timetable.slice(markerAt);
   const labels = parts.map((part) =>
-    part.name === "単独"
-      ? `${String(part.clock.hour).padStart(2, "0")}：${String(part.clock.minute).padStart(2, "0")}`
-      : part.name,
+    part.name === "単独" ? kabukiClockLabel(part.clock) : part.name,
   );
   const document = parseHtml(html);
   const section = unique(
@@ -571,58 +593,99 @@ export function parseKabukiVerifiedCalendar(
     (node) => elementName(node) === "table" && hasClass(node, "type-calendar"),
   );
   const headings = descendants(section, (node) => elementName(node) === "h4");
+  // Each calendar month in the performance range is published as one PC/SP
+  // table pair. As observed on a month-crossing page, every PC month comes
+  // first in month order, followed by every SP month in the same order (a
+  // single-month page is the special case PC, SP). Any extra, missing, or
+  // reordered table fails.
   if (
-    tables.length !== 2 ||
-    allCalendars.length !== 2 ||
-    allCalendars.some((table) => !tables.includes(table))
+    tables.length !== months.length * 2 ||
+    allCalendars.length !== tables.length ||
+    allCalendars.some((table) => !tables.includes(table)) ||
+    headings.length !== months.length * 2
   )
     throw new SourceParseFailure();
-  const expectedHeading = `${year}年${month}月`;
-  const mobile = unique(tables.filter((table) => hasClass(table, "view-sp")));
-  const desktop = unique(tables.filter((table) => hasClass(table, "view-pc")));
-  assertCalendarMarkup(mobile, "view-sp");
-  assertCalendarMarkup(desktop, "view-pc");
   const sectionChildren = childElements(section);
-  const footer = sectionChildren[5];
+  const footerIndex = 1 + months.length * 4;
+  const footer = sectionChildren[footerIndex];
   const footerText = footer === undefined ? null : normalizedText(footer);
   if (
     ("childNodes" in section &&
       section.childNodes.some(
         (child) => child.nodeName === "#text" && normalizedText(child) !== "",
       )) ||
-    (sectionChildren.length !== 5 && sectionChildren.length !== 6) ||
+    (sectionChildren.length !== footerIndex &&
+      sectionChildren.length !== footerIndex + 1) ||
     elementName(sectionChildren[0] ?? section) !== "h3" ||
     normalizedText(sectionChildren[0] ?? section) !== "日程詳細" ||
-    sectionChildren[1] !==
-      headings.find((heading) => hasClass(heading, "view-pc")) ||
-    sectionChildren[2] !== desktop ||
-    sectionChildren[3] !==
-      headings.find((heading) => hasClass(heading, "view-sp")) ||
-    sectionChildren[4] !== mobile ||
     (footer !== undefined &&
       (elementName(footer) !== "p" || !hasClass(footer, "schedule-footer")))
   )
     throw new SourceParseFailure();
-  for (const view of ["view-sp", "view-pc"]) {
-    if (
-      normalizedText(
-        unique(headings.filter((heading) => hasClass(heading, view))),
-      ) !== expectedHeading
-    )
+  const mobileRows: CalendarRows = new Map();
+  for (const [index, { year, month, dates: monthDates }] of months.entries()) {
+    const desktopAt = 1 + index * 2;
+    const mobileAt = 1 + (months.length + index) * 2;
+    const [desktopHeading, desktop] = sectionChildren.slice(
+      desktopAt,
+      desktopAt + 2,
+    );
+    const [mobileHeading, mobile] = sectionChildren.slice(
+      mobileAt,
+      mobileAt + 2,
+    );
+    const expectedHeading = `${year}年${month}月`;
+    for (const [heading, table, view, otherView] of [
+      [desktopHeading, desktop, "view-pc", "view-sp"],
+      [mobileHeading, mobile, "view-sp", "view-pc"],
+    ] as const) {
+      if (
+        heading === undefined ||
+        table === undefined ||
+        !headings.includes(heading) ||
+        !hasClass(heading, view) ||
+        hasClass(heading, otherView) ||
+        normalizedText(heading) !== expectedHeading ||
+        !tables.includes(table) ||
+        !hasClass(table, view) ||
+        hasClass(table, otherView)
+      )
+        throw new SourceParseFailure();
+      assertCalendarMarkup(table, view);
+    }
+    const monthMobileRows = parseMobile(
+      mobile ?? section,
+      monthDates,
+      labels,
+      year,
+      month,
+    );
+    const monthDesktopRows = parseDesktop(
+      desktop ?? section,
+      labels,
+      year,
+      month,
+    );
+    // PC/SP agreement is checked within each month's own pair.
+    if (monthDesktopRows.size !== monthMobileRows.size)
       throw new SourceParseFailure();
+    for (const [date, cells] of monthMobileRows) {
+      const other = monthDesktopRows.get(date);
+      if (
+        other === undefined ||
+        other.length !== cells.length ||
+        cells.some((cell, cellIndex) => cell !== other[cellIndex]) ||
+        mobileRows.has(date)
+      )
+        throw new SourceParseFailure();
+      mobileRows.set(date, cells);
+    }
   }
-  const mobileRows = parseMobile(mobile, dates, labels, year, month);
-  const desktopRows = parseDesktop(desktop, labels, year, month);
-  if (desktopRows.size !== mobileRows.size) throw new SourceParseFailure();
-  for (const [date, cells] of mobileRows) {
-    const other = desktopRows.get(date);
-    if (
-      other === undefined ||
-      other.length !== cells.length ||
-      cells.some((cell, index) => cell !== other[index])
-    )
-      throw new SourceParseFailure();
-  }
+  if (
+    mobileRows.size !== dates.length ||
+    dates.some((date) => !mobileRows.has(date))
+  )
+    throw new SourceParseFailure();
   const { calendarNote, closingTimes } = parseCalendarClosingTimeBlock(
     note,
     parts,

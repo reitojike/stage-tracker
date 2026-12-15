@@ -363,6 +363,145 @@ describe("verified Kabuki daily calendar", () => {
     ).toThrow(SourceParseFailure);
   });
 
+  // "貸切予定" (a tentative private part) means no public performance, the same
+  // as "貸切" (owner decision, 2026-12-15).
+  describe("tentative private cells", () => {
+    const tentative = [
+      ["11：00", "16：00"],
+      ["11：00", "-"],
+      ["貸切予定", "16：00"],
+    ];
+
+    it("reads 貸切予定 exactly as 貸切, including the headline-clock check", () => {
+      const result = parseKabukiVerifiedCalendar(
+        "2026-10-01",
+        "2026-10-03",
+        HEADLINE,
+        calendarHtml(tentative),
+      );
+      expect(result).toEqual(
+        parseKabukiVerifiedCalendar(
+          "2026-10-01",
+          "2026-10-03",
+          HEADLINE,
+          calendarHtml(),
+        ),
+      );
+      expect(result.hasOnlyHeadlineClocks).toBe(true);
+      expect(
+        parse(calendarHtml(tentative)).map((item) => item.startsAt),
+      ).toEqual([
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-01T16:00:00+09:00",
+        "2026-10-02T11:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ]);
+    });
+
+    it("takes a tentative private part from the table when the note defers to it", () => {
+      const cells = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      const html = calendarHtml(cells, cells, ["昼の部", "夜の部"]);
+      const expected = [
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-01T16:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ];
+      for (const headline of [
+        "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        "昼の部 午前11時～ 夜の部 午後4時～ 【休演】2日（金） 【貸切】日程詳細をご確認ください",
+      ])
+        expect(parse(html, headline).map((item) => item.startsAt)).toEqual(
+          expected,
+        );
+    });
+
+    it("matches a tentative private cell to a private day listed in the note", () => {
+      const cells = [
+        ["A", "貸切"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      const html = calendarHtml(cells, cells, ["昼の部", "夜の部"]);
+      const prefix =
+        "昼の部 午前11時～ 夜の部 午後4時～ 〖休演〗2日（金）〖貸切〗※幕見席は営業 ";
+      const listed = `${prefix}昼の部：3日（土） 夜の部：1日（木）`;
+      expect(parse(html, listed).map((item) => item.startsAt)).toEqual([
+        "2026-10-01T11:00:00+09:00",
+        "2026-10-03T16:00:00+09:00",
+      ]);
+      // A listed note must list every private cell, tentative or not; a
+      // tentative cell missing from the list stays held.
+      expect(() => parse(html, `${prefix}夜の部：1日（木）`)).toThrow(
+        SourceParseFailure,
+      );
+      // A listed private day must still be private in the table.
+      expect(() =>
+        parse(
+          calendarHtml(
+            [
+              ["A", "貸切"],
+              ["-", "-"],
+              ["A", "B"],
+            ],
+            undefined,
+            ["昼の部", "夜の部"],
+          ),
+          listed,
+        ),
+      ).toThrow(SourceParseFailure);
+    });
+
+    it("treats tentative and confirmed private cells as agreeing across views", () => {
+      const confirmed = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切", "B"],
+      ];
+      const pending = [
+        ["〇", "A"],
+        ["-", "-"],
+        ["貸切予定", "B"],
+      ];
+      expect(
+        parse(
+          calendarHtml(pending, confirmed, ["昼の部", "夜の部"]),
+          "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        ),
+      ).toHaveLength(3);
+    });
+
+    it.each([
+      [
+        "a tentative cell beside a performing view",
+        [["〇", "A"]],
+        [["貸切予定", "A"]],
+      ],
+      ["a bracketed tentative wording", [["貸切（予定）", "A"]], undefined],
+      ["a tentative wording with a suffix", [["貸切予定日", "A"]], undefined],
+      ["a bare tentative wording", [["予定", "A"]], undefined],
+      ["a marked tentative cell", [["貸切予定★", "A"]], undefined],
+    ])("fails closed for %s", (_name, first, desktopFirst) => {
+      const rest = [
+        ["-", "-"],
+        ["〇", "B"],
+      ];
+      expect(() =>
+        parse(
+          calendarHtml(
+            [...first, ...rest],
+            desktopFirst === undefined ? undefined : [...desktopFirst, ...rest],
+            ["昼の部", "夜の部"],
+          ),
+          "昼の部 午前11時～ 夜の部 午後4時～ 【休演・貸切】日程詳細をご確認ください",
+        ),
+      ).toThrow(SourceParseFailure);
+    });
+  });
+
   it.each([
     [
       "conflicting views",
@@ -458,5 +597,629 @@ describe("verified Kabuki daily calendar", () => {
     ],
   ])("fails closed for %s", (_name, html, headline) => {
     expect(() => parse(html, headline)).toThrow(SourceParseFailure);
+  });
+});
+
+// Synthetic markup reproducing the month-crossing shape observed on the
+// Shinbashi Enbujo page for 2027-03-31 to 04-24 (checked 2026-12-15): one
+// PC/SP calendar pair per month, published as PC March, PC April, SP March,
+// SP April, with the same element classes as the page. It contains scheduling
+// facts only and is not a saved official page. The page's unnamed two-clock
+// headline and clock column headings are restored in the tests near the end;
+// the named form here gives the same performances. The page's 4/3
+// evening "貸切予定" cell is written here as "貸切"; the tests at the end
+// restore it as published and expect the same result.
+const CROSSING_START = "2027-03-31";
+const CROSSING_END = "2027-04-24";
+const CROSSING_MONTHS = ["2027-03", "2027-04"];
+const CROSSING_LABELS = ["昼の部", "夜の部"];
+const CROSSING_BASE = "昼の部 午前11時30分～ 夜の部 午後4時30分～";
+const CROSSING_HEADLINE = `${CROSSING_BASE} 【休演・貸切】日程詳細をご確認ください`;
+const CROSSING_END_BLOCK =
+  "終演予定時間：昼の部 午後2時30分頃／夜の部 午後7時30分頃 ※終演予定時間は変更になる可能性があります";
+const WEEKDAY_NAMES = [..."日月火水木金土"];
+// [day part, evening part] by date, from the published calendar.
+const CROSSING_CELLS: Readonly<Record<string, readonly string[]>> = {
+  "2027-03-31": ["〇", "-"],
+  "2027-04-01": ["〇", "〇"],
+  "2027-04-02": ["〇", "-"],
+  "2027-04-03": ["〇", "貸切"],
+  "2027-04-04": ["〇", "〇"],
+  "2027-04-05": ["-", "-"],
+  "2027-04-06": ["〇", "〇"],
+  "2027-04-07": ["〇", "〇"],
+  "2027-04-08": ["〇", "-"],
+  "2027-04-09": ["〇", "〇"],
+  "2027-04-10": ["〇", "貸切"],
+  "2027-04-11": ["〇", "-"],
+  "2027-04-12": ["〇", "〇"],
+  "2027-04-13": ["-", "-"],
+  "2027-04-14": ["〇", "-"],
+  "2027-04-15": ["〇", "〇"],
+  "2027-04-16": ["〇", "-"],
+  "2027-04-17": ["〇", "〇"],
+  "2027-04-18": ["〇", "貸切"],
+  "2027-04-19": ["-", "-"],
+  "2027-04-20": ["貸切", "〇"],
+  "2027-04-21": ["〇", "-"],
+  "2027-04-22": ["〇", "〇"],
+  "2027-04-23": ["〇", "貸切"],
+  "2027-04-24": ["〇", "-"],
+};
+
+type CrossingRows = ReadonlyMap<string, readonly string[]>;
+
+function crossingRows(
+  overrides: Readonly<Record<string, readonly string[]>> = {},
+): CrossingRows {
+  return new Map(
+    Object.entries({ ...CROSSING_CELLS, ...overrides }).sort(([a], [b]) =>
+      a.localeCompare(b),
+    ),
+  );
+}
+
+function utcDay(date: string): Date {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+function weekdayClass(prefix: string, date: Date): string {
+  const weekday = date.getUTCDay();
+  return `${prefix} ${weekday === 0 ? "type-sun" : weekday === 6 ? "type-sat" : "type-weekday"}`;
+}
+
+function spans(values: readonly string[]): string {
+  return values.map((value) => `<span class="span">${value}</span>`).join("");
+}
+
+function inMonth(rows: CrossingRows, yearMonth: string) {
+  return [...rows].filter(([date]) => date.startsWith(`${yearMonth}-`));
+}
+
+function heading(view: "view-pc" | "view-sp", yearMonth: string): string {
+  const [year, month] = yearMonth.split("-").map(Number);
+  return `<h4 class="ttl type-center ${view}">${year}年${month}月</h4>`;
+}
+
+function desktopMonth(
+  yearMonth: string,
+  rows: CrossingRows = crossingRows(),
+  labels: readonly string[] = CROSSING_LABELS,
+): string {
+  const days = inMonth(rows, yearMonth);
+  const last = utcDay(days[days.length - 1]?.[0] ?? "");
+  const cursor = utcDay(days[0]?.[0] ?? "");
+  cursor.setUTCDate(cursor.getUTCDate() - cursor.getUTCDay());
+  const weeks: string[] = [];
+  while (cursor <= last) {
+    const dayCells: string[] = [];
+    const timeCells: string[] = [];
+    for (let weekday = 0; weekday < 7; weekday += 1) {
+      const date = cursor.toISOString().slice(0, 10);
+      const cellsForDate = date.startsWith(`${yearMonth}-`)
+        ? rows.get(date)
+        : undefined;
+      dayCells.push(
+        `<td class="${weekdayClass("td", cursor)}">${cellsForDate === undefined ? "" : cursor.getUTCDate()}</td>`,
+      );
+      timeCells.push(
+        `<td class="td">${cellsForDate === undefined ? "" : spans(cellsForDate)}</td>`,
+      );
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+    weeks.push(
+      `<tr class="tr type-day">${weeks.length === 0 ? "" : '<td class="td"></td>'}${dayCells.join("")}</tr><tr class="tr"><td class="td">${spans(labels)}</td>${timeCells.join("")}</tr>`,
+    );
+  }
+  return `${heading("view-pc", yearMonth)}
+    <table class="table type-calendar view-pc">
+      <tr class="tr type-day"><th class="th" rowspan="2"></th>${WEEKDAY_NAMES.map(
+        (day, index) =>
+          `<th class="${index === 0 ? "th type-sun" : index === 6 ? "th type-sat" : "th"}">${day}</th>`,
+      ).join("")}</tr>
+      ${weeks.join("")}
+    </table>`;
+}
+
+function mobileMonth(
+  yearMonth: string,
+  rows: CrossingRows = crossingRows(),
+  labels: readonly string[] = CROSSING_LABELS,
+): string {
+  const body = inMonth(rows, yearMonth)
+    .map(([date, cellsForDate]) => {
+      const day = utcDay(date);
+      return `<tr class="tr"><th class="' . ${weekdayClass("th type-day", day)} . '">${day.getUTCDate()}<br />（${WEEKDAY_NAMES[day.getUTCDay()]}）</th>${cellsForDate.map((cell) => `<td class="td">${cell}</td>`).join("")}</tr>`;
+    })
+    .join("");
+  return `${heading("view-sp", yearMonth)}
+    <table class="table type-calendar view-sp">
+      <thead><tr class="tr"><th class="th"></th>${labels.map((label) => `<th class="th">${label}</th>`).join("")}</tr></thead>
+      ${body}
+    </table>`;
+}
+
+function crossingBlocks(
+  mobile: CrossingRows = crossingRows(),
+  desktop: CrossingRows = mobile,
+): string[] {
+  return [
+    ...CROSSING_MONTHS.map((yearMonth) => desktopMonth(yearMonth, desktop)),
+    ...CROSSING_MONTHS.map((yearMonth) => mobileMonth(yearMonth, mobile)),
+  ];
+}
+
+function crossingHtml(blocks = crossingBlocks(), footer = ""): string {
+  return `<section class="js-ancher-section" id="schedule"><h3 class="ttl type-iconlr type-center type-main-34">日程詳細</h3>${blocks.join("")}${footer}</section>`;
+}
+
+function parseCrossing(html = crossingHtml(), headline = CROSSING_HEADLINE) {
+  return parseKabukiDetailedOccurrences(
+    CROSSING_START,
+    CROSSING_END,
+    headline,
+    html,
+  );
+}
+
+function expectedCrossingStarts(rows: CrossingRows = crossingRows()): string[] {
+  return [...rows].flatMap(([date, cellsForDate]) =>
+    cellsForDate.flatMap((cell, index) =>
+      cell === "〇"
+        ? [`${date}T${index === 0 ? "11:30" : "16:30"}:00+09:00`]
+        : [],
+    ),
+  );
+}
+
+describe("verified Kabuki daily calendar across a month boundary", () => {
+  it("reads PC March/April then SP March/April and joins every day once", () => {
+    const html = crossingHtml();
+    expect(html.match(/<table /gu)).toHaveLength(4);
+    const onAnnotation = vi.fn();
+    const occurrences = parseKabukiDetailedOccurrences(
+      CROSSING_START,
+      CROSSING_END,
+      CROSSING_HEADLINE,
+      html,
+      onAnnotation,
+    );
+    const startsAt = occurrences.map((item) => item.startsAt);
+    // 25 days: 21 daytime and 10 evening public performances.
+    expect(startsAt).toHaveLength(31);
+    expect(startsAt).toEqual(expectedCrossingStarts());
+    expect(startsAt.slice(0, 3)).toEqual([
+      "2027-03-31T11:30:00+09:00",
+      "2027-04-01T11:30:00+09:00",
+      "2027-04-01T16:30:00+09:00",
+    ]);
+    expect(startsAt[startsAt.length - 1]).toBe("2027-04-24T11:30:00+09:00");
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+    expect(occurrences.every((item) => item.endsAt === null)).toBe(true);
+    expect(onAnnotation).not.toHaveBeenCalled();
+  });
+
+  it("accepts the generic private-performance footer after the last SP month", () => {
+    expect(
+      parseCrossing(
+        crossingHtml(
+          crossingBlocks(),
+          '<p class="schedule-footer">※貸切公演が入る場合があります</p>',
+        ),
+      ).map((item) => item.startsAt),
+    ).toEqual(expectedCrossingStarts());
+  });
+
+  it("applies a closing-time block to performances in both months", () => {
+    const occurrences = parseCrossing(
+      crossingHtml(),
+      `${CROSSING_BASE} 【休演・貸切】日程詳細をご確認ください ${CROSSING_END_BLOCK}`,
+    );
+    expect(occurrences[0]).toEqual({
+      startsAt: "2027-03-31T11:30:00+09:00",
+      endsAt: "2027-03-31T14:30:00+09:00",
+    });
+    expect(occurrences[2]).toEqual({
+      startsAt: "2027-04-01T16:30:00+09:00",
+      endsAt: "2027-04-01T19:30:00+09:00",
+    });
+  });
+
+  it("keeps a day-specific clock from either month's table pair", () => {
+    for (const date of ["2027-03-31", "2027-04-22"]) {
+      const rows = crossingRows({ [date]: ["12：30", "〇"] });
+      expect(
+        parseCrossing(crossingHtml(crossingBlocks(rows))).map(
+          (item) => item.startsAt,
+        ),
+      ).toContain(`${date}T12:30:00+09:00`);
+    }
+  });
+
+  it("checks listed closed days against all-closed rows in both months", () => {
+    expect(
+      parseCrossing(
+        crossingHtml(),
+        `${CROSSING_BASE} 【休演】5日（月）、13日（火）、19日（月） 【貸切】日程詳細をご確認ください`,
+      ),
+    ).toHaveLength(31);
+  });
+
+  it.each([
+    [
+      "a listed closed day that performs in the first month",
+      "31日（水）、5日（月）、13日（火）、19日（月）",
+    ],
+    ["an unlisted all-closed day in the second month", "5日（月）、13日（火）"],
+    [
+      "a closed day outside the range",
+      "5日（月）、13日（火）、19日（月）、25日（日）",
+    ],
+    [
+      "a closed day with the wrong weekday",
+      "5日（火）、13日（火）、19日（月）",
+    ],
+  ])("fails closed for %s", (_name, closedDays) => {
+    expect(() =>
+      parseCrossing(
+        crossingHtml(),
+        `${CROSSING_BASE} 【休演】${closedDays} 【貸切】日程詳細をご確認ください`,
+      ),
+    ).toThrow(SourceParseFailure);
+  });
+
+  it.each([
+    [
+      "a missing second-month PC table",
+      () => crossingHtml(crossingBlocks().filter((_, index) => index !== 1)),
+    ],
+    [
+      "a missing first-month SP table",
+      () => crossingHtml(crossingBlocks().filter((_, index) => index !== 2)),
+    ],
+    [
+      "only the first month's pair",
+      () => {
+        const [pcMarch, , spMarch] = crossingBlocks();
+        return crossingHtml([pcMarch ?? "", spMarch ?? ""]);
+      },
+    ],
+    [
+      "PC/SP pairs interleaved by month",
+      () => {
+        const [pcMarch, pcApril, spMarch, spApril] = crossingBlocks();
+        return crossingHtml([
+          pcMarch ?? "",
+          spMarch ?? "",
+          pcApril ?? "",
+          spApril ?? "",
+        ]);
+      },
+    ],
+    [
+      "PC months in reverse order",
+      () => {
+        const [pcMarch, pcApril, spMarch, spApril] = crossingBlocks();
+        return crossingHtml([
+          pcApril ?? "",
+          pcMarch ?? "",
+          spMarch ?? "",
+          spApril ?? "",
+        ]);
+      },
+    ],
+    [
+      "SP views before PC views",
+      () => {
+        const [pcMarch, pcApril, spMarch, spApril] = crossingBlocks();
+        return crossingHtml([
+          spMarch ?? "",
+          spApril ?? "",
+          pcMarch ?? "",
+          pcApril ?? "",
+        ]);
+      },
+    ],
+    [
+      "a repeated month instead of the second month",
+      () => {
+        const [pcMarch, , spMarch] = crossingBlocks();
+        return crossingHtml([
+          pcMarch ?? "",
+          pcMarch ?? "",
+          spMarch ?? "",
+          spMarch ?? "",
+        ]);
+      },
+    ],
+    [
+      "a second-month SP heading that names the first month",
+      () =>
+        crossingHtml(
+          crossingBlocks().map((block, index) =>
+            index === 3 ? block.replace("2027年4月", "2027年3月") : block,
+          ),
+        ),
+    ],
+    [
+      "a second-month SP heading without its view class",
+      () =>
+        crossingHtml(
+          crossingBlocks().map((block, index) =>
+            index === 3
+              ? block.replace('ttl type-center view-sp"', 'ttl type-center"')
+              : block,
+          ),
+        ),
+    ],
+    [
+      "a PC/SP disagreement only in the second month",
+      () =>
+        crossingHtml(
+          crossingBlocks(
+            crossingRows(),
+            crossingRows({ "2027-04-20": ["〇", "〇"] }),
+          ),
+        ),
+    ],
+    [
+      "a PC/SP disagreement on the first month's only day",
+      () =>
+        crossingHtml(
+          crossingBlocks(
+            crossingRows(),
+            crossingRows({ "2027-03-31": ["〇", "〇"] }),
+          ),
+        ),
+    ],
+    [
+      "the boundary day repeated at the start of the second SP month",
+      () =>
+        crossingHtml(
+          crossingBlocks().map((block, index) =>
+            index === 3
+              ? block.replace(
+                  '<tr class="tr"><th class="\' . th type-day type-weekday . \'">1<br />',
+                  '<tr class="tr"><th class="\' . th type-day type-weekday . \'">31<br />（水）</th><td class="td">〇</td><td class="td">-</td></tr><tr class="tr"><th class="\' . th type-day type-weekday . \'">1<br />',
+                )
+              : block,
+          ),
+        ),
+    ],
+    [
+      "the boundary day missing from both views",
+      () =>
+        crossingHtml([
+          ...CROSSING_MONTHS.map((yearMonth) =>
+            desktopMonth(
+              yearMonth,
+              new Map(
+                [...crossingRows()].filter(([date]) => date !== "2027-04-01"),
+              ),
+            ),
+          ),
+          ...CROSSING_MONTHS.map((yearMonth) =>
+            mobileMonth(
+              yearMonth,
+              new Map(
+                [...crossingRows()].filter(([date]) => date !== "2027-04-01"),
+              ),
+            ),
+          ),
+        ]),
+    ],
+    [
+      "a first-month table that also lists a second-month day",
+      () =>
+        crossingHtml(
+          crossingBlocks().map((block, index) =>
+            index === 2
+              ? block.replace(
+                  "</table>",
+                  '<tr class="tr"><th class="\' . th type-day type-weekday . \'">1<br />（木）</th><td class="td">〇</td><td class="td">〇</td></tr></table>',
+                )
+              : block,
+          ),
+        ),
+    ],
+    [
+      "an extra calendar table outside the schedule section",
+      () =>
+        `${crossingHtml()}<table class="table type-calendar view-sp"><tr><td>changed</td></tr></table>`,
+    ],
+    [
+      "a footer between the PC and SP months",
+      () => {
+        const [pcMarch, pcApril, spMarch, spApril] = crossingBlocks();
+        return crossingHtml([
+          pcMarch ?? "",
+          pcApril ?? "",
+          '<p class="schedule-footer">※貸切公演が入る場合があります</p>',
+          spMarch ?? "",
+          spApril ?? "",
+        ]);
+      },
+    ],
+  ])("fails closed for %s", (_name, html) => {
+    expect(() => parseCrossing(html())).toThrow(SourceParseFailure);
+  });
+
+  it("fails closed when a closing-time block meets a changed clock in either month", () => {
+    for (const date of ["2027-03-31", "2027-04-20"]) {
+      expect(() =>
+        parseCrossing(
+          crossingHtml(
+            crossingBlocks(crossingRows({ [date]: ["12：30", "〇"] })),
+          ),
+          `${CROSSING_BASE} 【休演・貸切】日程詳細をご確認ください ${CROSSING_END_BLOCK}`,
+        ),
+      ).toThrow(SourceParseFailure);
+    }
+  });
+
+  const UNNAMED_LABELS = ["11：30", "16：30"];
+  const UNNAMED_HEADLINE =
+    "午前11時30分～ 午後4時30分～ 【休演・貸切】日程詳細をご確認ください";
+
+  function unnamedHtml(
+    labels: readonly string[] = UNNAMED_LABELS,
+    rows: CrossingRows = crossingRows(),
+  ): string {
+    return crossingHtml([
+      ...CROSSING_MONTHS.map((yearMonth) =>
+        desktopMonth(yearMonth, rows, labels),
+      ),
+      ...CROSSING_MONTHS.map((yearMonth) =>
+        mobileMonth(yearMonth, rows, labels),
+      ),
+    ]);
+  }
+
+  // This test used to expect SourceParseFailure ("keeps the page's unnamed
+  // two-clock headline held until that grammar is reviewed"). The owner
+  // decided on 2026-12-15 to accept an unnamed headline with several clocks,
+  // pairing its clocks in order with the table's clock column headings, so it
+  // now checks that the page's headline and columns are read.
+  it("reads the page's unnamed two-clock headline against its clock columns", () => {
+    const html = unnamedHtml();
+    expect(html).toContain('<th class="th">11：30</th>');
+    expect(html).toContain('<span class="span">16：30</span>');
+    const onHeadlineParts = vi.fn();
+    const occurrences = parseKabukiDetailedOccurrences(
+      CROSSING_START,
+      CROSSING_END,
+      UNNAMED_HEADLINE,
+      html,
+      undefined,
+      onHeadlineParts,
+    );
+    const startsAt = occurrences.map((item) => item.startsAt);
+    // All 25 days are read (a missing day would fail), giving the same 31
+    // public performances (21 daytime, 10 evening) as the named fixture.
+    expect(startsAt).toHaveLength(31);
+    expect(startsAt).toEqual(expectedCrossingStarts());
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+    expect(new Set(startsAt.map((value) => value.slice(0, 10))).size).toBe(22);
+    expect(startsAt[0]).toBe("2027-03-31T11:30:00+09:00");
+    expect(startsAt[startsAt.length - 1]).toBe("2027-04-24T11:30:00+09:00");
+    expect(occurrences.every((item) => item.endsAt === null)).toBe(true);
+    expect(onHeadlineParts).toHaveBeenCalledWith([
+      { name: "11：30", clock: { hour: 11, minute: 30 } },
+      { name: "16：30", clock: { hour: 16, minute: 30 } },
+    ]);
+  });
+
+  it("reads the unnamed headline with the page's tentative private cell and listed closed days", () => {
+    const rows = crossingRows({ "2027-04-03": ["〇", "貸切予定"] });
+    expect(
+      parseCrossing(unnamedHtml(UNNAMED_LABELS, rows), UNNAMED_HEADLINE).map(
+        (item) => item.startsAt,
+      ),
+    ).toEqual(expectedCrossingStarts());
+    expect(
+      parseCrossing(
+        unnamedHtml(),
+        "午前11時30分～ 午後4時30分～ 【休演】5日（月）、13日（火）、19日（月） 【貸切】日程詳細をご確認ください",
+      ),
+    ).toHaveLength(31);
+  });
+
+  it.each([
+    ["columns in the reverse order", ["16：30", "11：30"], UNNAMED_HEADLINE],
+    ["a column at another clock", ["11：30", "16：00"], UNNAMED_HEADLINE],
+    ["part-name columns", CROSSING_LABELS, UNNAMED_HEADLINE],
+    [
+      "a headline clock without a column",
+      UNNAMED_LABELS,
+      "午前11時30分～ 午後4時30分～ 午後6時～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a headline missing one column's clock",
+      UNNAMED_LABELS,
+      "午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "headline clocks in descending order",
+      ["16：30", "11：30"],
+      "午後4時30分～ 午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a repeated headline clock",
+      ["11：30", "11：30"],
+      "午前11時30分～ 午前11時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a headline naming only one of the clocks",
+      UNNAMED_LABELS,
+      "昼の部 午前11時30分～ 午後4時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "extra text between the clocks",
+      UNNAMED_LABELS,
+      "午前11時30分～ または 午後4時30分～ 【休演・貸切】日程詳細をご確認ください",
+    ],
+    [
+      "a part-named closing-time block",
+      UNNAMED_LABELS,
+      `${UNNAMED_HEADLINE} ${CROSSING_END_BLOCK}`,
+    ],
+  ])(
+    "fails closed for an unnamed two-clock headline with %s",
+    (_name, labels, headline) => {
+      expect(() => parseCrossing(unnamedHtml(labels), headline)).toThrow(
+        SourceParseFailure,
+      );
+    },
+  );
+
+  // This test used to expect SourceParseFailure ("keeps a tentative private
+  // cell held until its meaning is reviewed"). The owner decided on
+  // 2026-12-15 that "貸切予定" means no public performance, like "貸切", so
+  // it now checks that the page's tentative cell is read as private.
+  it("reads the page's tentative private cell as private, like 貸切", () => {
+    const rows = crossingRows({ "2027-04-03": ["〇", "貸切予定"] });
+    const html = crossingHtml(crossingBlocks(rows));
+    expect(html).toContain("貸切予定");
+    const startsAt = parseCrossing(html).map((item) => item.startsAt);
+    // All 25 days are read (a missing day would fail), giving the same 31
+    // public performances as the fixture that writes the cell as "貸切".
+    expect(startsAt).toHaveLength(31);
+    expect(startsAt).toEqual(expectedCrossingStarts());
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+    expect(startsAt).toContain("2027-04-03T11:30:00+09:00");
+    expect(startsAt).not.toContain("2027-04-03T16:30:00+09:00");
+    expect(new Set(startsAt.map((value) => value.slice(0, 10))).size).toBe(22);
+  });
+
+  it("keeps the tentative private cell private under the other verified notes", () => {
+    const html = crossingHtml(
+      crossingBlocks(crossingRows({ "2027-04-03": ["〇", "貸切予定"] })),
+    );
+    const listedClosedDays = parseCrossing(
+      html,
+      `${CROSSING_BASE} 【休演】5日（月）、13日（火）、19日（月） 【貸切】日程詳細をご確認ください`,
+    ).map((item) => item.startsAt);
+    expect(listedClosedDays).toEqual(expectedCrossingStarts());
+    const closing = parseCrossing(
+      html,
+      `${CROSSING_BASE} 【休演・貸切】日程詳細をご確認ください ${CROSSING_END_BLOCK}`,
+    );
+    expect(closing).toHaveLength(31);
+    expect(
+      closing.some((item) => item.startsAt === "2027-04-03T16:30:00+09:00"),
+    ).toBe(false);
+  });
+
+  it("fails closed when only one view marks the boundary-month day as tentative private", () => {
+    expect(() =>
+      parseCrossing(
+        crossingHtml(
+          crossingBlocks(
+            crossingRows({ "2027-04-03": ["〇", "貸切予定"] }),
+            crossingRows({ "2027-04-03": ["〇", "〇"] }),
+          ),
+        ),
+      ),
+    ).toThrow(SourceParseFailure);
   });
 });

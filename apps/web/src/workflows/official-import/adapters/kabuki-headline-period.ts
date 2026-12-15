@@ -104,6 +104,45 @@ export function parseKabukiBaseTimes(base: string): readonly Part[] {
   return parts;
 }
 
+/** Full-width "HH：MM" label a verified calendar uses as an unnamed column. */
+export function kabukiClockLabel(clock: Clock): string {
+  return `${String(clock.hour).padStart(2, "0")}：${String(clock.minute).padStart(2, "0")}`;
+}
+
+/**
+ * Calendar-path only: two or more opening clocks with no part names, such as
+ * "午前11時30分～ 午後4時30分～" (owner decision, 2026-12-15). Each clock is
+ * named by its "HH：MM" label, so the verified calendar accepts it only when
+ * its table column headings are exactly those clocks in the same order. The
+ * clocks must be strictly ascending. Returns null for any other base text so
+ * the caller can fall back to the existing grammar; the headline-only path
+ * never uses this, because without a table nothing confirms the mapping.
+ */
+export function parseKabukiUnnamedCalendarClocks(
+  base: string,
+): readonly Part[] | null {
+  const clock = /(?:午前|午後)\s*\d{1,2}時(?:\s*\d{1,2}分)?\s*[～〜]/gu;
+  const text = base.trim();
+  const matches = [...text.matchAll(clock)];
+  if (matches.length < 2 || text.replace(clock, "").replace(/\s/gu, "") !== "")
+    return null;
+  const parts = matches.map((match) => {
+    const parsed = parseStrictJapaneseClock(match[0].replace(/[～〜]$/u, ""));
+    return { name: kabukiClockLabel(parsed), clock: parsed };
+  });
+  for (let index = 1; index < parts.length; index += 1) {
+    const previous = parts[index - 1]?.clock;
+    const current = parts[index]?.clock;
+    if (
+      previous === undefined ||
+      current === undefined ||
+      current.hour * 60 + current.minute <= previous.hour * 60 + previous.minute
+    )
+      throw new SourceParseFailure();
+  }
+  return parts;
+}
+
 export function validateApproximateClosingTimes(
   note: string,
   parts: readonly Part[],
