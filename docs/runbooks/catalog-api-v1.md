@@ -131,4 +131,25 @@ unset CATALOG_TOKEN
 2. Production DB で `alter role catalog_api_reader with password '<NEW_PASSWORD>';` を実行します。
 3. Vercel Production の `STAGE_TRACKER_CATALOG_API_DATABASE_URL` を新パスワードの接続文字列へ更新し、Production を再デプロイします。
 4. スモークチェックで `200` を確認します。
-5. API の DB 接続を即時遮断したい場合は `alter role catalog_api_reader nologin;` を実行します。
+5. API の DB 接続を即時遮断したい場合は、Production DB の管理接続（Supabase Dashboard の SQL Editor 等。`catalog_api_reader` 以外のロール）で次の順に実行します。`NOLOGIN` は新規ログインを止めるだけで既存セッションは切断されず、接続プールに残ったセッションが再利用され続けるため、既存セッションの終了まで行わないと即時遮断になりません。
+   1. 新規ログインを禁止します。
+
+      ```sql
+      alter role catalog_api_reader nologin;
+      ```
+
+   2. `catalog_api_reader` の既存セッションをすべて終了します（各行の `terminated` が `true` であること）。
+
+      ```sql
+      select pid, pg_terminate_backend(pid) as terminated
+      from pg_stat_activity
+      where usename = 'catalog_api_reader';
+      ```
+
+   3. 既存セッションが残っていないことを確認します（`0` であること。`0` にならない場合は手順 2 を再実行します）。
+
+      ```sql
+      select count(*) from pg_stat_activity where usename = 'catalog_api_reader';
+      ```
+
+   4. 正しいトークンで `GET /api/v1/catalog/ticket-deadlines` を呼び出し（初回セットアップ「3. 疎通・拒否確認」の 3) と同じ方法）、`200` ではなく `500`（`{"error":"query_failed"}`）で読み取りが拒否されることを確認します。
