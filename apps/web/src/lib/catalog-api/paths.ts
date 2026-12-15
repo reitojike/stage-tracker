@@ -18,3 +18,15 @@ export function isCatalogApiV1Path(pathname: string): boolean {
     CATALOG_API_OCCURRENCE_DETAIL_PATTERN.test(pathname)
   );
 }
+
+export const CATALOG_MCP_PATH = "/api/mcp";
+
+/**
+ * Exact matcher for the Catalog Read API MCP endpoint (Issue #1035). Like the
+ * REST v1 paths, it bypasses the browser-session redirect in `src/proxy.ts`
+ * and the route handler enforces Production-only and the same fixed Bearer
+ * token itself. Sibling or descendant paths stay behind user authentication.
+ */
+export function isCatalogMcpPath(pathname: string): boolean {
+  return pathname === CATALOG_MCP_PATH;
+}
