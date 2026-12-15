@@ -1,3 +1,4 @@
+import { tokyoCalendarDateSchema } from "@stage-tracker/domain";
 import { z } from "zod";
 import { ProviderUnavailableFailure, SourceParseFailure } from "../acquisition";
 
@@ -5,7 +6,12 @@ const FIRECRAWL_PARSE_ENDPOINT = "https://api.firecrawl.dev/v2/parse";
 const FIRECRAWL_TIMEOUT_MS = 90_000;
 const MAX_RESPONSE_BYTES = 2_000_000;
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/u)
+  .refine((value) => tokyoCalendarDateSchema.safeParse(value).success, {
+    message: "Must be a real calendar date",
+  });
 const clockTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 
 const opportunitySchema = z
@@ -61,7 +67,7 @@ const productionSchema = z
   });
 
 const extractionSchema = z
-  .object({ productions: z.array(productionSchema).max(200) })
+  .object({ productions: z.array(productionSchema).min(1).max(200) })
   .strict();
 
 export type TakarazukaFriendsExtraction = z.infer<typeof extractionSchema>;
@@ -79,6 +85,7 @@ const outputJsonSchema = {
   properties: {
     productions: {
       type: "array",
+      minItems: 1,
       maxItems: 200,
       items: {
         type: "object",

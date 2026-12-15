@@ -1,5 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { ProviderUnavailableFailure, SourceParseFailure } from "../acquisition";
+import {
+  ProviderUnavailableFailure,
+  SourceParseFailure,
+  type OfficialImportCandidatePlanner,
+} from "../acquisition";
+import {
+  executeOfficialImportShadowRun,
+  type OfficialImportStagingRepository,
+  type RunFailureClassification,
+} from "../shadow-execution";
 import { getOfficialSource } from "../source-registry";
 import {
   createFirecrawlPdfProvider,
@@ -205,5 +214,341 @@ describe("Takarazuka Friends PDF adapter", () => {
         new Uint8Array(),
       ),
     ).rejects.toBeInstanceOf(ProviderUnavailableFailure);
+  });
+
+  it("rejects non-existent calendar dates while accepting real leap days", () => {
+    const baseProduction = extraction.productions[0];
+    const baseOpportunity = baseProduction?.opportunities[0];
+    if (baseProduction === undefined || baseOpportunity === undefined) {
+      throw new Error("test fixture missing");
+    }
+    const document = {
+      url: source.canonicalUrl,
+      observedAt: "2026-09-22T00:00:00.000Z",
+      contentHash: "a".repeat(64),
+      etag: null,
+      lastModified: null,
+    };
+
+    for (const invalidDate of [
+      "2026-02-30",
+      "2026-02-29",
+      "2026-04-31",
+      "2026-13-01",
+    ]) {
+      const withInvalidOpportunityDate = {
+        productions: [
+          {
+            ...baseProduction,
+            opportunities: [
+              {
+                ...baseOpportunity,
+                applicationStartDate: invalidDate,
+                applicationStartTime: null,
+              },
+            ],
+          },
+        ],
+      };
+      expect(() =>
+        parseFirecrawlTakarazukaResponse({
+          success: true,
+          data: { json: withInvalidOpportunityDate },
+        }),
+      ).toThrow(SourceParseFailure);
+      expect(() =>
+        takarazukaFriendsDrafts(withInvalidOpportunityDate, document),
+      ).toThrow(SourceParseFailure);
+
+      const withInvalidProductionDate = {
+        productions: [{ ...baseProduction, startsOn: invalidDate }],
+      };
+      expect(() =>
+        parseFirecrawlTakarazukaResponse({
+          success: true,
+          data: { json: withInvalidProductionDate },
+        }),
+      ).toThrow(SourceParseFailure);
+      expect(() =>
+        takarazukaFriendsDrafts(withInvalidProductionDate, document),
+      ).toThrow(SourceParseFailure);
+    }
+
+    const withInvalidDateTime = {
+      productions: [
+        {
+          ...baseProduction,
+          opportunities: [
+            {
+              ...baseOpportunity,
+              applicationStartDate: "2026-02-30",
+              applicationStartTime: "10:00",
+            },
+          ],
+        },
+      ],
+    };
+    expect(() =>
+      parseFirecrawlTakarazukaResponse({
+        success: true,
+        data: { json: withInvalidDateTime },
+      }),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      takarazukaFriendsDrafts(withInvalidDateTime, document),
+    ).toThrow(SourceParseFailure);
+
+    const leapDayExtraction = {
+      productions: [
+        {
+          ...baseProduction,
+          startsOn: "2028-02-29",
+          endsOn: "2028-03-31",
+          opportunities: [
+            {
+              ...baseOpportunity,
+              applicationStartDate: "2028-02-29",
+              applicationStartTime: "10:00",
+              applicationEndDate: "2028-03-02",
+              applicationEndTime: "23:00",
+            },
+          ],
+        },
+      ],
+    };
+    const parsedLeap = parseFirecrawlTakarazukaResponse({
+      success: true,
+      data: { json: leapDayExtraction },
+    });
+    const leapDrafts = takarazukaFriendsDrafts(parsedLeap, document);
+    expect(leapDrafts).toHaveLength(1);
+    expect(leapDrafts[0]?.proposal.milestones?.[0]).toEqual({
+      type: "application_open",
+      precision: "datetime",
+      at: "2028-02-29T10:00:00+09:00",
+    });
+  });
+
+  it("fails closed on empty extractions instead of succeeding with zero drafts", async () => {
+    const document = {
+      url: source.canonicalUrl,
+      observedAt: "2026-09-22T00:00:00.000Z",
+      contentHash: "a".repeat(64),
+      etag: null,
+      lastModified: null,
+    };
+
+    expect(() =>
+      parseFirecrawlTakarazukaResponse({
+        success: true,
+        data: { json: { productions: [] } },
+      }),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      takarazukaFriendsDrafts({ productions: [] }, document),
+    ).toThrow(SourceParseFailure);
+
+    const adapter = createTakarazukaFriendsAdapter(
+      {
+        async extractTakarazukaFriends() {
+          return { productions: [] };
+        },
+      },
+      async (_source, url) => ({
+        url,
+        body: new TextEncoder().encode("%PDF-1.7"),
+        observedAt: document.observedAt,
+        contentHash: document.contentHash,
+        etag: null,
+        lastModified: null,
+      }),
+    );
+
+    await expect(adapter.acquire(source)).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      canonicalUrl: source.canonicalUrl,
+    });
+  });
+
+  it("re-evaluates the previous six synthetic boundary cases", () => {
+    const opportunity = {
+      phase: "lottery1" as const,
+      displayName: "第1抽選方式",
+      applicationStartDate: null,
+      applicationStartTime: null,
+      applicationEndDate: null,
+      applicationEndTime: null,
+      resultAnnouncementDate: null,
+      resultAnnouncementTime: null,
+      saleStartDate: null,
+      saleStartTime: null,
+      evidencePageNumber: 2,
+    };
+    const production = {
+      title: "Example",
+      venue: "宝塚大劇場",
+      startsOn: "2026-10-01",
+      endsOn: "2026-11-10",
+      opportunities: [opportunity],
+    };
+    const document = {
+      url: "https://example.com",
+      observedAt: "",
+      contentHash: "a".repeat(64),
+      etag: null,
+      lastModified: null,
+    };
+
+    const run = (productions: unknown) =>
+      takarazukaFriendsDrafts(
+        parseFirecrawlTakarazukaResponse({
+          success: true,
+          data: { json: { productions } },
+        }),
+        document,
+      );
+
+    expect(() => run([])).toThrow(SourceParseFailure);
+    expect(() =>
+      run([
+        {
+          ...production,
+          opportunities: [{ ...opportunity, phase: "first_come" }],
+        },
+      ]),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      run([
+        {
+          ...production,
+          opportunities: [
+            { ...opportunity, applicationStartDate: "2026-02-30" },
+          ],
+        },
+      ]),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      run([
+        {
+          ...production,
+          opportunities: [{ ...opportunity, applicationStartTime: "10:00" }],
+        },
+      ]),
+    ).toThrow(SourceParseFailure);
+    expect(() =>
+      run([{ ...production, opportunities: [opportunity, opportunity] }]),
+    ).toThrow(SourceParseFailure);
+
+    const allNullDrafts = run([production]);
+    expect(allNullDrafts).toHaveLength(1);
+    expect(allNullDrafts[0]?.proposal.milestones).toEqual([]);
+    expect(allNullDrafts[0]?.evidenceLocator?.pdfPageNumber).toBe(2);
+  });
+
+  it("fails the shadow run as source_parse on empty or invalid-date PDF responses", async () => {
+    const unusedPlanner: OfficialImportCandidatePlanner = {
+      async planEvent() {
+        throw new Error("not used");
+      },
+      async planTicketOpportunity() {
+        throw new Error("not used");
+      },
+    };
+    const baseProduction = extraction.productions[0];
+    const baseOpportunity = baseProduction?.opportunities[0];
+    if (baseProduction === undefined || baseOpportunity === undefined) {
+      throw new Error("test fixture missing");
+    }
+
+    const payloads = [
+      { productions: [] },
+      {
+        productions: [
+          {
+            ...baseProduction,
+            opportunities: [
+              {
+                ...baseOpportunity,
+                applicationStartDate: "2026-02-30",
+                applicationStartTime: null,
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const [index, json] of payloads.entries()) {
+        let recordedFailure: RunFailureClassification | null = null;
+        const commitCandidates = vi.fn<
+          OfficialImportStagingRepository["commitCandidates"]
+        >(async () => 0);
+        const failRun = vi.fn<OfficialImportStagingRepository["failRun"]>(
+          async (_runId, _sourceId, _attemptToken, classification) => {
+            recordedFailure = classification;
+            return "failed";
+          },
+        );
+        const repository: OfficialImportStagingRepository = {
+          prepareRun: vi.fn(async () =>
+            recordedFailure === null
+              ? { status: "ready" as const }
+              : {
+                  status: "failed" as const,
+                  failureClassification: recordedFailure,
+                },
+          ),
+          commitCandidates,
+          releaseRun: vi.fn(async () => "released" as const),
+          failRun,
+        };
+        const provider = createFirecrawlPdfProvider("secret", async () => {
+          return new Response(
+            JSON.stringify({ success: true, data: { json } }),
+            { status: 200 },
+          );
+        });
+        const adapter = createTakarazukaFriendsAdapter(
+          provider,
+          async (_source, url) => ({
+            url,
+            body: new TextEncoder().encode("%PDF-1.7"),
+            observedAt: "2026-09-27T00:00:00.000Z",
+            contentHash: "a".repeat(64),
+            etag: null,
+            lastModified: null,
+          }),
+        );
+
+        const result = await executeOfficialImportShadowRun(
+          `00000000-0000-4000-8000-00000000000${index + 1}`,
+          "b".repeat(64),
+          source,
+          adapter,
+          unusedPlanner,
+          repository,
+        );
+
+        expect(result).toEqual({
+          status: "failed",
+          runId: `00000000-0000-4000-8000-00000000000${index + 1}`,
+          sourceId: source.id,
+          candidateCount: 0,
+          failureClassification: "source_parse",
+        });
+        expect(commitCandidates).not.toHaveBeenCalled();
+        expect(failRun).toHaveBeenCalledWith(
+          `00000000-0000-4000-8000-00000000000${index + 1}`,
+          source.id,
+          "b".repeat(64),
+          "source_parse",
+          { phase: "acquisition", reason: "unsupported_format", url: null },
+        );
+      }
+    } finally {
+      errorLog.mockRestore();
+    }
   });
 });

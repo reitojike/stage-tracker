@@ -18,10 +18,11 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, and Shochiku Ticket sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
+      "event.meme-tokyo.calendar",
       "ticket.shochiku.schedule",
     ]);
     expect(
@@ -30,6 +31,7 @@ describe("official source registry", () => {
           (source) =>
             source.id !== "event.kabuki-bito.schedule" &&
             source.id !== "event.takarazuka.revue" &&
+            source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "ticket.shochiku.schedule",
         )
         .every((source) => !source.scheduledEnabled),
@@ -176,22 +178,30 @@ describe("official source registry", () => {
     ).toThrow(OfficialSourceRegistryError);
   });
 
-  it("enables approved SKIYAKI calendars for shadow imports without scheduling them", () => {
-    for (const id of [
-      "event.meme-tokyo.calendar",
-      "event.arcana-project.calendar",
-    ]) {
-      const source = requireEnabledShadowSource(id);
-      expect(source).toMatchObject({
-        id,
-        enabled: true,
-        shadow: true,
-        scheduledEnabled: false,
-        policyState: "approved",
-        extractor: "skiyaki_calendar",
-      });
-      expect(isScheduledShadowSource(source)).toBe(false);
-    }
+  it("schedules the MEME TOKYO SKIYAKI calendar weekly while keeping ARCANA PROJECT manual-only", () => {
+    const meme = requireEnabledShadowSource("event.meme-tokyo.calendar");
+    expect(meme).toMatchObject({
+      id: "event.meme-tokyo.calendar",
+      enabled: true,
+      shadow: true,
+      scheduledEnabled: true,
+      policyState: "approved",
+      extractor: "skiyaki_calendar",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(meme)).toBe(true);
+
+    const arcana = requireEnabledShadowSource("event.arcana-project.calendar");
+    expect(arcana).toMatchObject({
+      id: "event.arcana-project.calendar",
+      enabled: true,
+      shadow: true,
+      scheduledEnabled: false,
+      policyState: "approved",
+      extractor: "skiyaki_calendar",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(arcana)).toBe(false);
   });
 
   it("allowlists only the known Shochiku schedule pages", () => {

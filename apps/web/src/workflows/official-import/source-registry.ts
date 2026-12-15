@@ -89,7 +89,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     extractor: "skiyaki_calendar",
     domainKind: "event",
     enabled: true,
-    scheduledEnabled: false,
+    scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "weekly",
