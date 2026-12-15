@@ -67,11 +67,9 @@ describe("official source registry", () => {
         policyState: "planned",
       }),
     ).toBe(false);
-    const held = getOfficialSource("event.meme-tokyo.calendar");
-    if (held === null) throw new Error("test source missing");
-    expect(isScheduledShadowSource({ ...held, scheduledEnabled: true })).toBe(
-      false,
-    );
+    expect(
+      isScheduledShadowSource({ ...approved, scheduledEnabled: false }),
+    ).toBe(false);
   });
 
   it("rejects arbitrary ids and policy-held sources", () => {
@@ -147,19 +145,21 @@ describe("official source registry", () => {
     }
   });
 
-  it("keeps new SKIYAKI sources disabled pending source-specific rollout gates", () => {
+  it("enables approved SKIYAKI calendars for shadow imports without scheduling them", () => {
     for (const id of [
       "event.meme-tokyo.calendar",
       "event.arcana-project.calendar",
     ]) {
-      expect(getOfficialSource(id)).toMatchObject({
-        enabled: false,
-        policyState: "planned",
+      const source = requireEnabledShadowSource(id);
+      expect(source).toMatchObject({
+        id,
+        enabled: true,
+        shadow: true,
+        scheduledEnabled: false,
+        policyState: "approved",
         extractor: "skiyaki_calendar",
       });
-      expect(() => requireEnabledShadowSource(id)).toThrow(
-        OfficialSourceRegistryError,
-      );
+      expect(isScheduledShadowSource(source)).toBe(false);
     }
   });
 

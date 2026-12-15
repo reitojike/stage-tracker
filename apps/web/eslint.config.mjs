@@ -13,6 +13,7 @@ import {
   projectTypeScriptTypeAssertionRestrictions,
 } from "../../eslint.quality.config.mjs";
 import { officialIngestionBoundaryPlugin } from "./eslint/official-ingestion-boundary.mjs";
+import { googleCalendarBoundaryPlugin } from "./eslint/google-calendar-boundary.mjs";
 
 const eslintConfig = defineConfig([
   {
@@ -37,6 +38,14 @@ const eslintConfig = defineConfig([
     plugins: { "official-ingestion-boundary": officialIngestionBoundaryPlugin },
     rules: {
       "official-ingestion-boundary/no-privileged-import": "error",
+    },
+  },
+  {
+    name: "stage-tracker:google-calendar-boundary",
+    files: ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    plugins: { "google-calendar-boundary": googleCalendarBoundaryPlugin },
+    rules: {
+      "google-calendar-boundary/no-privileged-access": "error",
     },
   },
   {
