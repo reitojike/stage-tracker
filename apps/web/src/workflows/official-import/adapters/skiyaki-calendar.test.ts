@@ -262,6 +262,191 @@ describe("SKIYAKI calendar parser", () => {
     expect(peak).toBeLessThanOrEqual(2);
   });
 
+  describe("unchanged rescans (#634 gate 3)", () => {
+    // SKIYAKI embeds a fresh csrf-token in every response, observed on the
+    // CYNHN index and detail pages on 2026-12-15.
+    const scan = async (token: string, start = "START 17:00") => {
+      const csrf = `<meta content="${token}" name="csrf-token" />`;
+      const adapter = createSkiyakiCalendarAdapter(async (_source, url) => {
+        const body =
+          url === source.canonicalUrl
+            ? `${csrf}<ul>${dayRow("2026-12-07", entry("1122506", "tag-live", "Live A"))}${dayRow("2026-12-08", entry("1115676", "tag-live", "Live B"))}${dayRow("2026-12-09", entry("1115676", "tag-live", "Live B"))}</ul>`
+            : `${csrf}<meta property="og:description" content="会場：Test Hall 時間：OPEN 16:30 / ${start}">`;
+        // The raw-body hash differs on every fetch, as in production.
+        return { ...document(url, body), contentHash: token.repeat(64) };
+      });
+      return (await adapter.acquire(source)).map((draft) => {
+        if (draft.candidateKind !== "event") throw new Error("event expected");
+        return {
+          officialExternalId: draft.officialExternalId,
+          sourceKey: draft.proposal.sourceKey,
+          contentHash: draft.contentHash,
+          proposal: draft.proposal,
+        };
+      });
+    };
+
+    it("keeps identity, hash, and candidate count stable across fetches", async () => {
+      const first = await scan("a");
+      const second = await scan("b");
+      expect(first).toHaveLength(2);
+      expect(second).toEqual(first);
+      expect(first.map(({ sourceKey }) => sourceKey)).toEqual([
+        "skiyaki:cynhn.com:1122506",
+        "skiyaki:cynhn.com:1115676",
+      ]);
+    });
+
+    it("changes the hash only for the entry whose facts changed", async () => {
+      const before = await scan("a");
+      const after = await scan("b", "START 18:00");
+      expect(after.map(({ sourceKey }) => sourceKey)).toEqual(
+        before.map(({ sourceKey }) => sourceKey),
+      );
+      // The single-day entry gains a different start; the multi-day entry
+      // carries no Occurrence, so its facts and hash are unchanged.
+      expect(after[0]?.contentHash).not.toBe(before[0]?.contentHash);
+      expect(after[1]?.contentHash).toBe(before[1]?.contentHash);
+    });
+  });
+
+  // Flattened og:description shapes observed on CYNHN detail pages on
+  // 2026-12-15 (addresses and long credits shortened).
+  it.each([
+    {
+      shape: "English labels after the venue",
+      description:
+        "「MUD PARTY」 日程：2026年12月7日(月) 会場：Spotify O-WEST 時間：OPEN 16:30 / START 17:00 料金：¥3,500",
+      venue: "Spotify O-WEST",
+      doors: "16:30",
+      start: "17:00",
+    },
+    {
+      shape: "clock-first Japanese labels after a performer list",
+      description:
+        "「まとフェス2026」 日：2026年12月8日（火） 会場：浅草花劇場 出演：A / B / CYNHN 時間：17:45開場 / 18:30開演 チケット...",
+      venue: "浅草花劇場",
+      doors: "17:45",
+      start: "18:30",
+    },
+    {
+      shape: "label-first Japanese clocks without a venue label",
+      description:
+        "「定期イベント」 日：2026年12月16日（水） 時間：開場19:00 / 開演19:30 チケット：¥2,800",
+      venue: null,
+      doors: "19:00",
+      start: "19:30",
+    },
+    {
+      shape: "a closing time after the start",
+      description:
+        "「大忘年会」 日：2026年12月26日(土) 会場：大阪•心斎橋SUNHALL 時間：開場10:30/開演11:00/閉館21:30頃 チケット価格：前売3500円",
+      venue: "大阪•心斎橋SUNHALL",
+      doors: "10:30",
+      start: "11:00",
+    },
+    {
+      shape: "a postal address after the venue",
+      description:
+        "LEGEND SONGS 開催日：2026年12月29日(火) 会場：KANDA SQUARE HALL （〒101-0054 東京都千代田区） 時間：開場 14:00 / 開演 15:00 出演者： A",
+      venue: "KANDA SQUARE HALL",
+      doors: "14:00",
+      start: "15:00",
+    },
+    {
+      shape: "■ labels and an unlabelled time range",
+      description:
+        "たむちゃんず ■日時：2026年12月10日(木) ■時間：19:30〜21:30（1部制） ■場所：gallery&amp;barくらげ(東京都新宿区) ■料金：¥5,000",
+      venue: "gallery&barくらげ(東京都新宿区)",
+      doors: null,
+      start: null,
+    },
+    {
+      shape: "a venue list cut by the description truncation",
+      description:
+        "「年末感謝祭」 日程：2026年12月27日(日) 会場：Spotify O-EAST / Spotify O-WEST / duo MUSIC EXCHANGE / cl...",
+      venue: null,
+      doors: null,
+      start: null,
+    },
+    {
+      shape: "label-first 時・分 clocks",
+      description: "会場：Test Hall 時間：開場18時00分 / 開演19時30分",
+      venue: "Test Hall",
+      doors: "18:00",
+      start: "19:30",
+    },
+    {
+      shape: "a 午後 start clock without minutes",
+      description: "会場：Test Hall 開演：午後7時",
+      venue: "Test Hall",
+      doors: null,
+      start: "19:00",
+    },
+    {
+      shape: "label-first parenthesised clocks",
+      description: "会場：Test Hall 時間：開場（18:00） / 開演（19:30）",
+      venue: "Test Hall",
+      doors: "18:00",
+      start: "19:30",
+    },
+    {
+      shape: "a label-first half-width parenthesised clock",
+      description: "会場：Test Hall 開演(19:30)",
+      venue: "Test Hall",
+      doors: null,
+      start: "19:30",
+    },
+    {
+      shape: "clock-first 時・分 and 午後 clocks",
+      description: "会場：Test Hall 時間：午後5時30分開場 / 18時開演",
+      venue: "Test Hall",
+      doors: "17:30",
+      start: "18:00",
+    },
+    {
+      shape: "a 午後 doors clock that must not double as the start",
+      description: "会場：Test Hall 時間：開場午後6時開演 未定",
+      venue: "Test Hall",
+      doors: null,
+      start: null,
+    },
+    {
+      shape: "a doors clock that must not double as the start",
+      description: "会場：Test Hall 時間：開場18:00開演 未定",
+      venue: "Test Hall",
+      doors: null,
+      start: null,
+    },
+  ])(
+    "reads only explicit detail facts for $shape",
+    async ({ description, venue, doors, start }) => {
+      const adapter = createSkiyakiCalendarAdapter(async (_source, url) =>
+        document(
+          url,
+          url === source.canonicalUrl
+            ? `<ul>${dayRow("2026-12-07", entry("701", "tag-live", "Live"))}</ul>`
+            : `<meta property="og:description" content="${description}">`,
+        ),
+      );
+      const [draft] = await adapter.acquire(source);
+      if (draft?.candidateKind !== "event")
+        throw new Error("event draft missing");
+      expect(draft.proposal.venue).toBe(venue);
+      expect(draft.proposal.occurrences).toEqual(
+        start === null
+          ? []
+          : [
+              {
+                doorsAt: doors === null ? null : `2026-12-07T${doors}:00+09:00`,
+                startsAt: `2026-12-07T${start}:00+09:00`,
+                endsAt: null,
+              },
+            ],
+      );
+    },
+  );
+
   it("fails closed when calendar rows exist but required identity facts are malformed", () => {
     expect(() =>
       parseSkiyakiCalendar(

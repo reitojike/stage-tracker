@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   SourceParseFailure,
   withSourceParsePage,
@@ -17,11 +18,7 @@ import {
   parseHtml,
   type HtmlNode,
 } from "./html";
-import {
-  type OfficialHtmlFetcher,
-  fetchOfficialHtml,
-  hashOfficialDocuments,
-} from "./http";
+import { type OfficialHtmlFetcher, fetchOfficialHtml } from "./http";
 import {
   calendarDate,
   parseJapaneseClock,
@@ -182,6 +179,52 @@ function metaContent(html: string, property: string): string | null {
   return node === undefined ? null : attribute(node, "content");
 }
 
+/**
+ * og:description flattens the detail page into one line, e.g.
+ * `会場：Spotify O-WEST 時間：OPEN 16:30 / START 17:00 料金：…`, so the venue
+ * ends where the next `label：` (or OPEN/START, ■, a postal address) begins.
+ */
+const VENUE_PATTERN =
+  /(?:会場|場所|VENUE)\s*[：:]\s*(.+?)(?=\s+■|\s+[^\s：:]{1,12}[：:]|\s+(?:OPEN|START)(?![a-z])|\s*[（(]〒|\s*[／|]|$)/iu;
+/** SKIYAKI truncates long og:description values with a trailing ellipsis. */
+const TRUNCATED_DESCRIPTION = /(?:\.\.\.|…)$/u;
+
+function venueOf(description: string): string | null {
+  const match = VENUE_PATTERN.exec(description);
+  const venue = match?.[1]?.trim() ?? "";
+  if (match === null || venue === "") return null;
+  // A venue running into the truncation point may be cut mid-name.
+  const reachesEnd = match.index + match[0].length >= description.length;
+  return reachesEnd && TRUNCATED_DESCRIPTION.test(description) ? null : venue;
+}
+
+/**
+ * Clock notations understood by `parseJapaneseClock`: `18:30`, `18時30分`,
+ * `19時`, and `午後7時`.
+ */
+const CLOCK =
+  "\\d{1,2}\\s*[:：]\\s*\\d{2}|(?:(?:午前|午後)\\s*)?\\d{1,2}時(?:\\s*\\d{1,2}分)?";
+
+/**
+ * Reads `START 17:00` / `開演：17:00` / `開演19時30分` / `開演：午後7時` /
+ * `開演（19:30）` and, only when no label-first form is present, the adjacent
+ * clock-first form `18:30開演` / `18時30分開演`. A clock that already belongs
+ * to another label (`開場18:00開演`) is never reused.
+ */
+function labelledClock(description: string, labels: "doors" | "start"): string {
+  const label = labels === "doors" ? "(?:OPEN|開場)" : "(?:START|開演)";
+  const labelFirst = new RegExp(
+    `${label}\\s*[：:]?\\s*[（(]?\\s*(${CLOCK})`,
+    "iu",
+  ).exec(description)?.[1];
+  if (labelFirst !== undefined) return labelFirst;
+  const clockFirst = new RegExp(
+    `(?<!\\d|午前|午後)(?<!(?:OPEN|START|開場|開演)\\s*[：:]?\\s*)(${CLOCK})${label}`,
+    "iu",
+  ).exec(description)?.[1];
+  return clockFirst ?? "";
+}
+
 function parseDetail(
   html: string,
   date: string,
@@ -194,13 +237,9 @@ function parseDetail(
   }[];
 } {
   const description = metaContent(html, "og:description") ?? "";
-  const venue =
-    description.match(/(?:会場|VENUE)\s*[：:]\s*([^\n／|]+)/iu)?.[1]?.trim() ??
-    null;
-  const startText =
-    description.match(/(?:START|開演)\s*[：:]?\s*([^\s／|]+)/iu)?.[1] ?? "";
-  const doorsText =
-    description.match(/(?:OPEN|開場)\s*[：:]?\s*([^\s／|]+)/iu)?.[1] ?? "";
+  const venue = venueOf(description);
+  const startText = labelledClock(description, "start");
+  const doorsText = labelledClock(description, "doors");
   const startClock = parseJapaneseClock(startText);
   if (startClock === null) return { venue, occurrences: [] };
   const doorsClock = parseJapaneseClock(doorsText);
@@ -261,12 +300,28 @@ export function createSkiyakiCalendarAdapter(
                 parseDetail(detail.body, fact.startsOn),
               );
               const singleDay = fact.startsOn === fact.endsOn;
+              const proposal = {
+                sourceKey: `skiyaki:${new URL(source.canonicalUrl).hostname}:${fact.officialId}`,
+                title: fact.title,
+                venue: parsed.venue,
+                sourceUrl: detail.url,
+                startsOn: fact.startsOn,
+                endsOn: fact.endsOn,
+                // A single summary time is not projected onto every day.
+                occurrences: singleDay ? [...parsed.occurrences] : [],
+                ...(groups === undefined ? {} : { groups }),
+              };
               return {
                 candidateKind: "event",
                 canonicalUrl: detail.url,
                 officialExternalId: fact.officialId,
                 observedAt: detail.observedAt,
-                contentHash: hashOfficialDocuments([index, detail]),
+                // SKIYAKI pages embed a per-request csrf-token, so a raw-body
+                // hash changes on every fetch and would defeat unchanged-scan
+                // suppression. Hash the normalized facts instead.
+                contentHash: createHash("sha256")
+                  .update(JSON.stringify(proposal))
+                  .digest("hex"),
                 etag: detail.etag,
                 lastModified: detail.lastModified,
                 evidenceLocator: {
@@ -275,17 +330,7 @@ export function createSkiyakiCalendarAdapter(
                     : `${fact.startsOn}/${fact.endsOn}`,
                   fragmentId: fact.officialId,
                 },
-                proposal: {
-                  sourceKey: `skiyaki:${new URL(source.canonicalUrl).hostname}:${fact.officialId}`,
-                  title: fact.title,
-                  venue: parsed.venue,
-                  sourceUrl: detail.url,
-                  startsOn: fact.startsOn,
-                  endsOn: fact.endsOn,
-                  // A single summary time is not projected onto every day.
-                  occurrences: singleDay ? [...parsed.occurrences] : [],
-                  ...(groups === undefined ? {} : { groups }),
-                },
+                proposal,
               };
             }),
         );
