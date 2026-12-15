@@ -206,16 +206,17 @@ const CLOCK =
   "\\d{1,2}\\s*[:：]\\s*\\d{2}|(?:(?:午前|午後)\\s*)?\\d{1,2}時(?:\\s*\\d{1,2}分)?";
 
 /**
- * Reads `START 17:00` / `開演：17:00` / `開演19時30分` / `開演：午後7時` and,
- * only when no label-first form is present, the adjacent clock-first form
- * `18:30開演` / `18時30分開演`. A clock that already belongs to another label
- * (`開場18:00開演`) is never reused.
+ * Reads `START 17:00` / `開演：17:00` / `開演19時30分` / `開演：午後7時` /
+ * `開演（19:30）` and, only when no label-first form is present, the adjacent
+ * clock-first form `18:30開演` / `18時30分開演`. A clock that already belongs
+ * to another label (`開場18:00開演`) is never reused.
  */
 function labelledClock(description: string, labels: "doors" | "start"): string {
   const label = labels === "doors" ? "(?:OPEN|開場)" : "(?:START|開演)";
-  const labelFirst = new RegExp(`${label}\\s*[：:]?\\s*(${CLOCK})`, "iu").exec(
-    description,
-  )?.[1];
+  const labelFirst = new RegExp(
+    `${label}\\s*[：:]?\\s*[（(]?\\s*(${CLOCK})`,
+    "iu",
+  ).exec(description)?.[1];
   if (labelFirst !== undefined) return labelFirst;
   const clockFirst = new RegExp(
     `(?<!\\d|午前|午後)(?<!(?:OPEN|START|開場|開演)\\s*[：:]?\\s*)(${CLOCK})${label}`,

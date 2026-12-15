@@ -384,6 +384,20 @@ describe("SKIYAKI calendar parser", () => {
       start: "19:00",
     },
     {
+      shape: "label-first parenthesised clocks",
+      description: "会場：Test Hall 時間：開場（18:00） / 開演（19:30）",
+      venue: "Test Hall",
+      doors: "18:00",
+      start: "19:30",
+    },
+    {
+      shape: "a label-first half-width parenthesised clock",
+      description: "会場：Test Hall 開演(19:30)",
+      venue: "Test Hall",
+      doors: null,
+      start: "19:30",
+    },
+    {
       shape: "clock-first 時・分 and 午後 clocks",
       description: "会場：Test Hall 時間：午後5時30分開場 / 18時開演",
       venue: "Test Hall",
