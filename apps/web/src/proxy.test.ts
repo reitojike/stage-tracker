@@ -5,13 +5,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(async () => ({ data: { user: null } })),
   start: vi.fn(),
-  secret: { CRON_SECRET: "s".repeat(32) },
+  secret: {
+    CRON_SECRET: "s".repeat(32),
+    STAGE_TRACKER_CATALOG_API_TOKEN: "t".repeat(43),
+    STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS: undefined,
+  },
 }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({ auth: { getUser: mocks.getUser } }),
 }));
 vi.mock("@/env", () => ({ env: mocks.secret }));
+vi.mock("@/lib/catalog-api/db", () => ({
+  getCatalogApiQueryRunner: () => null,
+}));
 vi.mock("workflow/api", () => ({ start: mocks.start }));
 vi.mock("@/workflows/official-import/source-registry", () => ({
   listScheduledShadowSources: () => [],
@@ -22,6 +30,8 @@ vi.mock("@/workflows/official-import/scheduled-shadow-workflow", () => ({
 
 const { config, proxy } = await import("./proxy");
 const { GET } = await import("./app/api/official-import/cron/route");
+const { GET: getCatalogTicketDeadlines } =
+  await import("./app/api/v1/catalog/ticket-deadlines/route");
 
 describe("Workflow reserved proxy matcher boundary", () => {
   it.each([
@@ -116,6 +126,11 @@ describe("proxy and official-import Cron request boundary", () => {
     "/api/official-import/shadow",
     "/api/official-import/cron/child",
     "/api/other",
+    "/api/v1/catalog",
+    "/api/v1/catalog/other",
+    "/api/v1/catalog/events/00000000-0000-4000-8000-000000000001/extra",
+    "/api/v1/catalog/occurrences",
+    "/api/v1/catalog/occurrences/00000000-0000-4000-8000-000000000101/extra",
   ])("keeps %s behind user authentication", async (pathname) => {
     const response = await proxy(request(pathname));
 
@@ -123,5 +138,53 @@ describe("proxy and official-import Cron request boundary", () => {
       "https://stage-tracker.com/sign-in",
     );
     expect(mocks.getUser).toHaveBeenCalledOnce();
+  });
+});
+
+describe("proxy and Catalog Read API v1 request boundary", () => {
+  beforeEach(() => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    mocks.getUser.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    "/api/v1/catalog/events",
+    "/api/v1/catalog/events/00000000-0000-4000-8000-000000000001",
+    "/api/v1/catalog/occurrences/00000000-0000-4000-8000-000000000101",
+    "/api/v1/catalog/ticket-deadlines",
+  ])(
+    "passes exact Catalog API v1 path %s to route-level bearer enforcement without browser session lookup",
+    async (pathname) => {
+      const response = await proxy(request(pathname));
+
+      expect(response.headers.get("location")).toBeNull();
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(mocks.getUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("delivers sessionless Catalog API v1 requests to empty-body 401 and non-production 404", async () => {
+    const unauthReq = request("/api/v1/catalog/ticket-deadlines");
+    expect((await proxy(unauthReq)).headers.get("x-middleware-next")).toBe("1");
+    const unauthRes = await getCatalogTicketDeadlines(unauthReq);
+    expect(unauthRes.status).toBe(401);
+    expect(await unauthRes.text()).toBe("");
+
+    vi.stubEnv("VERCEL_ENV", "preview");
+    const previewReq = request(
+      "/api/v1/catalog/ticket-deadlines",
+      `Bearer ${mocks.secret.STAGE_TRACKER_CATALOG_API_TOKEN}`,
+    );
+    expect((await proxy(previewReq)).headers.get("x-middleware-next")).toBe(
+      "1",
+    );
+    const previewRes = await getCatalogTicketDeadlines(previewReq);
+    expect(previewRes.status).toBe(404);
+    expect(await previewRes.text()).toBe("");
+    expect(mocks.getUser).not.toHaveBeenCalled();
   });
 });
