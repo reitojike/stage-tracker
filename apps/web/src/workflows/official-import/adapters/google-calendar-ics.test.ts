@@ -219,7 +219,10 @@ describe("Google Calendar ICS adapter", () => {
     ["a START offset without a clock", "※START30分前より入場"],
     ["an out-of-range START", "START 25:00"],
     ["a tentative OPEN", "OPEN 18:00(予定)/START 18:30"],
-    ["a tentative OPEN in full-width brackets", "OPEN 18:00（予定）\\nSTART 18:30"],
+    [
+      "a tentative OPEN in full-width brackets",
+      "OPEN 18:00（予定）\\nSTART 18:30",
+    ],
     ["a tentative Japanese 開場", "開場18:00 予定/開演18:30"],
     ["a tentative OPEN in a clock pair", "OPEN/START 18:00(予定)/18:30"],
     ["a tentative START in a clock pair", "OPEN/START 18:00/18:30(予定)"],
