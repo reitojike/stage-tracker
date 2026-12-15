@@ -153,6 +153,128 @@ describe("verified Kabuki headline period", () => {
     ).toThrow(SourceParseFailure);
   });
 
+  // Observed on play/997 (歌舞伎座, 2027-01-02～26) after normalizedText().
+  const kimonoDayTimetable =
+    "昼の部 午前11時～ 夜の部 午後4時30分～ 【休演】8日（金）、18日（月） ※24日（日）昼・夜の部は「歌舞伎座 着物の日」です。皆様ぜひ、お着物でご観劇ください 終演予定時間： 昼の部 午後3時35分頃／夜の部 午後9時5分頃 ※終演予定時間は変更になる可能性があります";
+
+  it("skips a verified kimono-day notice after the rest-day list", () => {
+    const occurrences = parseKabukiDetailedOccurrences(
+      "2027-01-02",
+      "2027-01-26",
+      kimonoDayTimetable,
+    );
+    expect(occurrences).toHaveLength(46);
+    const starts = occurrences.map((item) => item.startsAt);
+    expect(starts).not.toContain("2027-01-08T11:00:00+09:00");
+    expect(starts).not.toContain("2027-01-18T16:30:00+09:00");
+    expect(occurrences).toContainEqual({
+      startsAt: "2027-01-24T16:30:00+09:00",
+      endsAt: "2027-01-24T21:05:00+09:00",
+    });
+  });
+
+  // Observed on play/1002 (日生劇場, 2027-04-07～25) after normalizedText().
+  const tentativeTimetable =
+    "昼の部 午前11時30分～ 夜の部 午後4時～ 【休演】15日（木） ※夜の部の開演時間は予定です";
+
+  it("skips a tentative opening-time notice for a parsed part", () => {
+    const occurrences = parseKabukiDetailedOccurrences(
+      "2027-04-07",
+      "2027-04-25",
+      tentativeTimetable,
+    );
+    expect(occurrences).toHaveLength(36);
+    const starts = occurrences.map((item) => item.startsAt);
+    expect(starts).not.toContain("2027-04-15T11:30:00+09:00");
+    expect(starts).toContain("2027-04-25T16:00:00+09:00");
+  });
+
+  it.each([
+    [
+      "notice date is a rest day",
+      kimonoDayTimetable.replace("※24日（日）", "※18日（月）"),
+    ],
+    [
+      "notice date is outside the period",
+      kimonoDayTimetable.replace("※24日（日）", "※28日（木）"),
+    ],
+    [
+      "notice weekday is wrong",
+      kimonoDayTimetable.replace("※24日（日）", "※24日（月）"),
+    ],
+    [
+      "notice date has no weekday",
+      kimonoDayTimetable.replace("※24日（日）", "※24日"),
+    ],
+    [
+      "notice names an unknown part",
+      kimonoDayTimetable.replace("昼・夜の部は", "昼・朝の部は"),
+    ],
+    [
+      "notice repeats a part",
+      kimonoDayTimetable.replace("昼・夜の部は", "昼・昼の部は"),
+    ],
+    ["notice names no part", kimonoDayTimetable.replace("昼・夜の部は", "は")],
+    [
+      "notice event is not a kimono day",
+      kimonoDayTimetable.replace("「歌舞伎座 着物の日」", "「休演」"),
+    ],
+    [
+      "notice asks for something else",
+      kimonoDayTimetable.replace("お着物でご観劇ください", "ご来場ください"),
+    ],
+    [
+      "notice has trailing text",
+      kimonoDayTimetable.replace(
+        "お着物でご観劇ください",
+        "お着物でご観劇ください ※昼の部は中止",
+      ),
+    ],
+    [
+      "notice duplicated",
+      kimonoDayTimetable.replace(
+        "※24日（日）",
+        "※24日（日）昼・夜の部は「歌舞伎座 着物の日」です。皆様ぜひ、お着物でご観劇ください ※24日（日）",
+      ),
+    ],
+  ])("fails closed for an unverified kimono-day notice: %s", (_, text) => {
+    expect(() =>
+      parseKabukiDetailedOccurrences("2027-01-02", "2027-01-26", text),
+    ).toThrow(SourceParseFailure);
+  });
+
+  it("fails closed when the kimono day is private for a named part", () => {
+    expect(() =>
+      parseKabukiHeadlinePeriod(
+        "2027-01-02",
+        "2027-01-26",
+        "昼の部 午前11時～ 夜の部 午後4時30分～ 【休演】8日（金） 【貸切】夜の部：24日（日） ※24日（日）昼・夜の部は「歌舞伎座 着物の日」です。皆様ぜひ、お着物でご観劇ください",
+      ),
+    ).toThrow(SourceParseFailure);
+  });
+
+  it.each([
+    ["unknown part", tentativeTimetable.replace("※夜の部", "※朝の部")],
+    [
+      "different wording",
+      tentativeTimetable.replace("開演時間は予定です", "開演時間は未定です"),
+    ],
+    ["trailing text", `${tentativeTimetable} ※15日は中止`],
+    [
+      "notice before the rest-day list",
+      "昼の部 午前11時30分～ 夜の部 午後4時～ ※夜の部の開演時間は予定です 【休演】15日（木）",
+    ],
+    ["duplicated notice", `${tentativeTimetable} ※夜の部の開演時間は予定です`],
+    [
+      "notice on a single unlabeled time",
+      "午後1時～ ※夜の部の開演時間は予定です",
+    ],
+  ])("fails closed for an unverified tentative-time notice: %s", (_, text) => {
+    expect(() =>
+      parseKabukiDetailedOccurrences("2027-04-07", "2027-04-25", text),
+    ).toThrow(SourceParseFailure);
+  });
+
   it("does not turn a table-bearing page into a standard-time period", () => {
     expect(() =>
       parseKabukiDetailedOccurrences(
