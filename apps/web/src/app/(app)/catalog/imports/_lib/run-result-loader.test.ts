@@ -49,6 +49,8 @@ describe("latest official import run result", () => {
     "ticket.shochiku.schedule",
     "event.takarazuka.revue",
     "ticket.takarazuka.revue-general-sale",
+    "event.meme-tokyo.calendar",
+    "event.arcana-project.calendar",
   ] as const)(
     "reads the latest %s run with candidate and held-page counts",
     async (sourceId) => {
