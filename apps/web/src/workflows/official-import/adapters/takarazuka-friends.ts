@@ -1,3 +1,4 @@
+import { tokyoCalendarDateSchema } from "@stage-tracker/domain";
 import {
   SourceParseFailure,
   withSourceParsePage,
@@ -31,12 +32,19 @@ type TicketMilestone =
       readonly at: string;
     };
 
+function assertCalendarDate(date: string): void {
+  if (!tokyoCalendarDateSchema.safeParse(date).success) {
+    throw new SourceParseFailure();
+  }
+}
+
 function milestone(
   type: TicketMilestone["type"],
   date: string | null,
   time: string | null,
 ): TicketMilestone | null {
   if (date === null) return null;
+  assertCalendarDate(date);
   if (time === null) return { type, precision: "date", date };
   const [hour, minute] = time.split(":").map(Number);
   if (hour === undefined || minute === undefined)
@@ -85,9 +93,18 @@ export function takarazukaFriendsDrafts(
     readonly lastModified: string | null;
   },
 ): readonly TicketOpportunityAcquisitionDraft[] {
+  if (extraction.productions.length === 0) throw new SourceParseFailure();
   const seen = new Set<string>();
   const drafts: TicketOpportunityAcquisitionDraft[] = [];
   for (const production of extraction.productions) {
+    assertCalendarDate(production.startsOn);
+    assertCalendarDate(production.endsOn);
+    if (
+      production.startsOn > production.endsOn ||
+      production.opportunities.length === 0
+    ) {
+      throw new SourceParseFailure();
+    }
     const year = production.startsOn.slice(0, 4);
     const productionSlug = slug(production.title);
     const venueSlug = slug(production.venue);
