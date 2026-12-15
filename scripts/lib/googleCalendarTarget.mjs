@@ -27,7 +27,11 @@ export function isDedicatedCalendarId(value) {
  *   | { ok: true, email: string, remote: boolean, action: 'remove' }
  *   | { ok: false, message: string }}
  */
-export function parseRegisterGoogleCalendarTargetArgs(argv) {
+export function parseRegisterGoogleCalendarTargetArgs(rawArgv) {
+  // `pnpm run calendar:register-target -- <email> ...`（runbook の呼び出し形式）
+  // では、引数区切りの `--` がそのまま script に渡る。区切り自体は意味を持たない
+  // ため取り除き、その前後の引数を同じ規則で解析する。
+  const argv = rawArgv.filter((arg) => arg !== '--');
   const remote = argv.includes('--remote');
   const remove = argv.includes('--remove');
   const unknownFlags = argv.filter(

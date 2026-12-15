@@ -41,6 +41,9 @@ const IMPORT_SOURCES = [
   'export * from "../../lib/google-calendar/privileged/service-account";',
   'export { parseGoogleCalendarServiceAccountKey } from "@/lib/google-calendar/privileged/service-account";',
   'void import("@/lib/google-calendar/privileged/service-account");',
+  // 補間のない固定テンプレート文字列も、引用符と同じ specifier として扱う。
+  'void import(`@/lib/google-calendar/privileged/service-account`);',
+  'void import(`../../lib/google-calendar/privileged`);',
 ];
 
 describe('privileged Google Calendar import boundary', () => {
@@ -84,10 +87,25 @@ describe('privileged Google Calendar import boundary', () => {
     );
   });
 
+  test('does not resolve a template literal with interpolation as a fixed specifier', () => {
+    // 補間を含む specifier は静的に解決できないため、この rule の対象外（固定文字列のみ検査）。
+    assert.deepEqual(
+      lint('const name = "x"; void import(`@/lib/${name}`);', 'src/app/example/route.ts'),
+      [],
+    );
+  });
+
   test('ignores unrelated imports', () => {
     assert.deepEqual(
       lint(
         'import { createPrivilegedIngestionClient } from "@/workflows/official-import/privileged/supabase";',
+        'src/app/example/route.ts',
+      ),
+      [],
+    );
+    assert.deepEqual(
+      lint(
+        'void import(`@/workflows/official-import/privileged/supabase`);',
         'src/app/example/route.ts',
       ),
       [],
@@ -102,6 +120,17 @@ describe('Google Calendar service account env boundary', () => {
     `export const key = process.env.${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV};`,
     `export const key = process.env["${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV}"];`,
     `import { env } from "@/env"; const { ${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV}: key } = env; export { key };`,
+    // 補間のない固定テンプレート文字列でのブラケット参照。
+    `export const key = process.env[\`${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV}\`];`,
+  ];
+
+  // キーを静的に決められない process.env のブラケット参照。鍵の名前が
+  // ソース上に現れなくても、変数・補間経由で鍵へ届きうる。
+  const DYNAMIC_ENV_SOURCES = [
+    'export function read(name) { return process.env[name]; }',
+    'const prefix = "STAGE_TRACKER_GOOGLE_CALENDAR"; export const key = process.env[`${prefix}_SERVICE_ACCOUNT_KEY`];',
+    'export const read = (name) => process.env?.[name];',
+    'export const key = process["env"][["STAGE_TRACKER", "GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY"].join("_")];',
   ];
 
   test('rejects reading the service account key outside the privileged module', () => {
@@ -116,6 +145,44 @@ describe('Google Calendar service account env boundary', () => {
     }
   });
 
+  test('rejects process.env bracket access with a computed key outside the privileged module', () => {
+    for (const filename of ['src/app/example/route.ts', 'src/lib/google-calendar/register.ts']) {
+      for (const source of DYNAMIC_ENV_SOURCES) {
+        assertSingleViolation(source, filename, /src\/lib\/google-calendar\/privileged/);
+      }
+    }
+  });
+
+  test('rejects both the key name and the computed access when the key goes through a variable', () => {
+    for (const source of [
+      `const name = "${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV}"; export const key = process.env[name];`,
+      `const name = \`${GOOGLE_CALENDAR_SERVICE_ACCOUNT_ENV}\`; export const key = process.env[name];`,
+    ]) {
+      const messages = lint(source, 'src/app/example/route.ts');
+      assert.equal(messages.length, 2, source);
+      for (const message of messages) {
+        assert.equal(message.ruleId, 'boundary/no-privileged-access');
+        assert.match(message.message, /src\/lib\/google-calendar\/privileged/);
+      }
+      assert.match(
+        messages[0].message,
+        /^STAGE_TRACKER_GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY may only/,
+      );
+      assert.match(messages[1].message, /^process\.env with a computed key/);
+    }
+  });
+
+  test('allows fixed-name process.env bracket access to unrelated variables', () => {
+    for (const source of [
+      'export const url = process.env["NEXT_PUBLIC_SUPABASE_URL"];',
+      'export const url = process.env[`NEXT_PUBLIC_SUPABASE_URL`];',
+      'export const mode = process.env.NODE_ENV;',
+      'const config = {}; const name = "a"; export const value = config[name];',
+    ]) {
+      assert.deepEqual(lint(source, 'src/app/example/route.ts'), [], source);
+    }
+  });
+
   test('allows the privileged module and the env schema to name the variable', () => {
     for (const filename of [
       'src/lib/google-calendar/privileged/service-account.ts',
@@ -123,7 +190,7 @@ describe('Google Calendar service account env boundary', () => {
       'src/env.ts',
       `${WEB_ROOT}/src/env.ts`,
     ]) {
-      for (const source of ENV_SOURCES) {
+      for (const source of [...ENV_SOURCES, ...DYNAMIC_ENV_SOURCES]) {
         assert.deepEqual(lint(source, filename), [], `${filename}: ${source}`);
       }
     }

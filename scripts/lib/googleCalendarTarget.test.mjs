@@ -43,6 +43,45 @@ describe('parseRegisterGoogleCalendarTargetArgs', () => {
     );
   });
 
+  test('accepts the runbook form that passes the `--` separator through pnpm run', () => {
+    assert.deepEqual(
+      parseRegisterGoogleCalendarTargetArgs(['--', 'user@example.com', CALENDAR_ID, '--remote']),
+      {
+        ok: true,
+        email: 'user@example.com',
+        remote: true,
+        action: 'register',
+        calendarId: CALENDAR_ID,
+      },
+    );
+    assert.deepEqual(
+      parseRegisterGoogleCalendarTargetArgs(['--', 'user@example.com', '--remove', '--remote']),
+      { ok: true, email: 'user@example.com', remote: true, action: 'remove' },
+    );
+    assert.deepEqual(
+      parseRegisterGoogleCalendarTargetArgs(['--', 'user@example.com', CALENDAR_ID]),
+      {
+        ok: true,
+        email: 'user@example.com',
+        remote: false,
+        action: 'register',
+        calendarId: CALENDAR_ID,
+      },
+    );
+  });
+
+  test('still rejects unknown options and missing arguments after the `--` separator', () => {
+    for (const argv of [
+      ['--'],
+      ['--', 'user@example.com'],
+      ['--', 'user@example.com', CALENDAR_ID, '--force'],
+      ['--', 'user@example.com', CALENDAR_ID, '--remove'],
+      ['--', '--remove'],
+    ]) {
+      assert.equal(parseRegisterGoogleCalendarTargetArgs(argv).ok, false, argv.join(' '));
+    }
+  });
+
   test('rejects missing, extra, and unknown arguments', () => {
     for (const argv of [
       [],
