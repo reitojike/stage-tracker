@@ -426,6 +426,26 @@ function validateCalendarNotes(
     return `★${(markedDetail[1] ?? "").slice(1)}`;
   }
 
+  // Mixed form: closed days are listed explicitly while private parts are
+  // published only in the day table. The listed closed days must be exactly
+  // the all-"-" rows; private cells are taken from the table as authoritative.
+  const closedWithDetail = remainder.match(
+    /^[【〖]休演[】〗](.+?)\s*[【〖]貸切[】〗]日程詳細をご確認ください$/u,
+  );
+  if (closedWithDetail !== null) {
+    if (marked.length !== 0) throw new SourceParseFailure();
+    const closed = parseKabukiDaySet(
+      closedWithDetail[1] ?? "",
+      startsOn,
+      endsOn,
+    );
+    for (const [date, cells] of rows) {
+      if (closed.has(date) !== cells.every((cell) => cell === "-"))
+        throw new SourceParseFailure();
+    }
+    return null;
+  }
+
   const explicit = remainder.match(
     /^[【〖]休演[】〗](.+?)[【〖]貸切[】〗]※幕見席は営業\s*(.+)$/u,
   );
