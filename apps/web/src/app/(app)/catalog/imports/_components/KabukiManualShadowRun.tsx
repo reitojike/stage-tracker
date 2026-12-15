@@ -440,3 +440,16 @@ export function ArcanaProjectManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function SayonaraStayTuneManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.sayostay.schedule"
+      headingId="sayostay-run-heading"
+      heading="さよならステイチューンの公演情報の手動取得"
+      label="さよならステイチューンの公演情報を手動取得"
+      description="さよならステイチューン公式サイトのスケジュール（Bitfan）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+    />
+  );
+}
