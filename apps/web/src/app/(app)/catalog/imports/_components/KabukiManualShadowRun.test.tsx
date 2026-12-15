@@ -5,7 +5,9 @@ import type {
   OfficialImportRunResultState,
 } from "../_lib/run-result-types";
 import {
+  ArcanaProjectManualShadowRun,
   KabukiManualShadowRun,
+  MemeTokyoManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
   RUN_RESULT_POLL_LIMIT,
   ShochikuTicketManualShadowRun,
@@ -195,6 +197,59 @@ describe("Takarazuka manual shadow runs", () => {
     if (sourceId === "ticket.takarazuka.revue-general-sale") {
       expect(screen.getByText(/変更なしの再取得を確認/u)).toBeInTheDocument();
     }
+  });
+});
+
+describe("SKIYAKI calendar manual shadow runs", () => {
+  it.each([
+    [
+      MemeTokyoManualShadowRun,
+      "MEME TOKYO.の公演情報を手動取得",
+      "event.meme-tokyo.calendar",
+    ],
+    [
+      ArcanaProjectManualShadowRun,
+      "ARCANA PROJECTの公演情報を手動取得",
+      "event.arcana-project.calendar",
+    ],
+  ])(
+    "starts only its own source and leaves review/apply manual",
+    async (Component, label, sourceId) => {
+      const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
+      vi.stubGlobal("fetch", fetchMock);
+      render(<Component {...defaultProps} />);
+
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        "/api/official-import/shadow",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sourceId }),
+        },
+      );
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        "取得を開始しました",
+      );
+      expect(screen.getByText(/SKIYAKI/u)).toHaveTextContent(
+        "自動承認・反映はしません",
+      );
+    },
+  );
+
+  it("reports a start that the source does not accept yet", async () => {
+    // Until the source is enabled, the shadow route answers 404.
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 404 }));
+    render(<MemeTokyoManualShadowRun {...defaultProps} />);
+
+    const button = screen.getByRole("button", {
+      name: "MEME TOKYO.の公演情報を手動取得",
+    });
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "取得を開始できませんでした",
+    );
+    expect(button).toBeEnabled();
   });
 });
 

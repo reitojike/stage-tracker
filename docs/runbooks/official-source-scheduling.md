@@ -6,7 +6,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 
 ## 現在のrollout状態
 
-- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、Shochiku Ticketです。他のsourceはすべてunscheduledです。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。3 sourceとも既存の日次Cronのうち月曜00:00 UTC（09時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
+- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、Shochiku Ticketです。他のsourceはすべてunscheduledです。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。3 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
 - `ticket.shochiku.schedule`は週次のshadow取得です。そのadapterは、まず公開されているKabuki-bitoのplay detailにあるticket開始時刻を
   general saleの暫定evidenceとして読み、その後Shochiku東西のsale rowを読みます。同じEventのgeneral saleは1つのsource/run内でreconcileします。
   Shochikuの日付が後から変われば暫定日付を置き換えますが、同じ日のShochiku date-only rowによってKabuki-bitoが明示した時刻を消すことは
@@ -26,11 +26,11 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
   同じCronがEventを先に取得し、そのWorkflow stepが完了してからTicketを取得するため、合計のaccess量も確認します。Eventのstepが失敗してもTicketは試行し、失敗したsourceはrun結果に残します。追加のCronやsecretは不要です。
 - Production専用machine-auth routeは正確に`/api/official-import/cron`です。proxyによりSupabase user sessionがなくてもこのpathからroute handlerへ
   到達できますが、handlerは引き続き`CRON_SECRET` bearerを要求します。この例外は`/api/official-import/shadow`や他のapplication/API pathには
-  適用されません。`apps/web/vercel.json`には毎日00:00 UTCのCron callが1つ登録されています。月曜JSTだけKabuki Event、Takarazuka Event、Shochiku Ticketの順にdue sourceを逐次取得し、Eventの取得完了後にTicketの取得を開始します。他の曜日と他sourceはdueになりません。Cronは
+  適用されません。`apps/web/vercel.json`には毎日22:00 UTC（07:00 JST）のCron callが1つ登録されています。土曜JSTだけKabuki Event、Takarazuka Event、Shochiku Ticketの順にdue sourceを逐次取得し、Eventの取得完了後にTicketの取得を開始します。他の曜日と他sourceはdueになりません。Cronは
   sourceをapproveもapplyもしません。
 - このrouteには32文字以上のProduction `CRON_SECRET`とVercelの`Authorization: Bearer <secret>` headerが必要です。設定がなければfail closedと
   なります。値をrepository、PR、logに保存または表示してはなりません。
-- daily Cron slotはAsia/Tokyoの日付を使います。weekly sourceのdue日はAsia/Tokyoの月曜日だけです。同じslotが重複配信されても同じdurable run
+- daily Cron slotはAsia/Tokyoの日付を使います。weekly sourceのdue日はAsia/Tokyoの土曜日だけです。全source（既存のscheduled sourceおよび今後追加する新規sourceの既定）は週次・土曜日07:00 JST（`fetchCadenceHint: "weekly"`、Cron時刻22:00 UTC）に統一します。同じslotが重複配信されても同じdurable run
   identityを使います。databaseはsourceごとに稼働中のattempt leaseを1つだけ許可し、完了runから変化のないcandidateを抑止します。activeなWorkflow
   stepはacquiringとplanningの間、自身のleaseを更新します。candidate commit、failure、releaseの前に更新を停止して完了させ、遅れて届いた更新が
   release済みattemptを取り戻せないようにします。更新に失敗したら追加heartbeatを止め、まだ所有中のleaseを条件付きでreleaseしてからretryします。
@@ -126,11 +126,13 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`を開き、**歌舞伎を手動取得**を1回選択できます。
 これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
-手動取得のある4 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
-`ticket.takarazuka.revue-general-sale`）は、各手動取得欄に**直近の実行結果**（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+手動取得のある6 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
+`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`）は、各手動取得欄に**直近の実行結果**（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
 完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
 自動更新します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
+MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の手動取得欄は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで
+shadow routeは開始を拒否し、欄には「取得を開始できませんでした」と表示されます。欄の追加はsourceの有効化や定期取得の許可を意味しません。
 
 Event identityがblockedされたTicketOpportunityについて、sourceがその情報を提供する場合、`/catalog/imports`は同じvenue・yearの候補Eventを最大5件
 表示します。これはsuggestionであり、自動matchではありません。選択前にofficial pageのtitleと期間をEventと比較します。適切な候補がなければ、既存の
@@ -149,8 +151,9 @@ databaseに残ります。close操作でcatalog dataを削除したり、失敗�
 1. [#682](https://github.com/reitojike/stage-tracker/issues/682)の、pathを限定したCron machine-auth/proxy実装を検証します。sessionless Cron requestは
    routeへ到達し、その他のprotected routeは引き続きdefault-denyでなければなりません。Vercel projectのProduction environment variableとして
    `CRON_SECRET`を登録します。これはingestion用Supabase secret keyとは別です。値ではなくvariable名と存在だけを確認してください。
-2. source固有PRで、clear済みsourceの`scheduledEnabled`だけを`true`にします。最初のsourceでは、`apps/web/vercel.json`に
-   `/api/official-import/cron`の日次UTC Cron登録を追加します。後続sourceは同じrouteとcodeで管理される日次/週次cadenceを使います。overlap/rate
+2. source固有PRで、clear済みsourceの`scheduledEnabled`だけを`true`にします。新規追加・昇格するsourceの既定スケジュールは週次・土曜日07:00 JST
+   （`fetchCadenceHint: "weekly"`）です。`apps/web/vercel.json`には`/api/official-import/cron`の毎日22:00 UTC（07:00 JST）の日次UTC Cron登録が
+   1つあり、後続sourceも同じrouteとcodeで管理される日次/週次cadenceを使います。overlap/rate
    evidenceを再確認せず、sourceごとに別jobを登録してはなりません。
 3. repositoryのpre-PR gateとpost-PR convergenceを実行します。merge後、Cronを有効と扱う前にProduction deploymentの成功を確認します。
 4. 最初のdue slotを2回以上観測します: `official_import_runs`の件数とstatus、candidate/review/applyの結果、変更なしrunでcandidateが0件となるbehavior、
