@@ -24,6 +24,7 @@ import {
 } from "./_components/KabukiHeldPageReport";
 import {
   ArcanaProjectManualShadowRun,
+  SayonaraStayTuneManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
   ShochikuTicketManualShadowRun,
@@ -89,6 +90,7 @@ export default async function OfficialImportReviewPage() {
     takarazukaTicketRunResult,
     memeTokyoRunResult,
     arcanaProjectRunResult,
+    sayonaraStayTuneRunResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
@@ -100,6 +102,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "ticket.takarazuka.revue-general-sale"),
     loadRunResultState(supabase, "event.meme-tokyo.calendar"),
     loadRunResultState(supabase, "event.arcana-project.calendar"),
+    loadRunResultState(supabase, "event.sayostay.schedule"),
   ]);
   return (
     <div className="flex flex-col gap-section">
@@ -132,6 +135,10 @@ export default async function OfficialImportReviewPage() {
       />
       <ArcanaProjectManualShadowRun
         initialResult={arcanaProjectRunResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      />
+      <SayonaraStayTuneManualShadowRun
+        initialResult={sayonaraStayTuneRunResult}
         runResultAction={checkOfficialImportRunResultAction}
       />
       <KabukiHeldPageReport
