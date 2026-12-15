@@ -3,6 +3,8 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
   "ticket.shochiku.schedule",
   "event.takarazuka.revue",
   "ticket.takarazuka.revue-general-sale",
+  "event.meme-tokyo.calendar",
+  "event.arcana-project.calendar",
 ] as const;
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
