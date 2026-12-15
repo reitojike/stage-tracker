@@ -6,6 +6,7 @@ import type {
 } from "../_lib/run-result-types";
 import {
   ArcanaProjectManualShadowRun,
+  SayonaraStayTuneManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
@@ -200,7 +201,7 @@ describe("Takarazuka manual shadow runs", () => {
   });
 });
 
-describe("SKIYAKI calendar manual shadow runs", () => {
+describe("Schedule manual shadow runs", () => {
   it.each([
     [
       MemeTokyoManualShadowRun,
@@ -211,6 +212,11 @@ describe("SKIYAKI calendar manual shadow runs", () => {
       ArcanaProjectManualShadowRun,
       "ARCANA PROJECTの公演情報を手動取得",
       "event.arcana-project.calendar",
+    ],
+    [
+      SayonaraStayTuneManualShadowRun,
+      "さよならステイチューンの公演情報を手動取得",
+      "event.sayostay.schedule",
     ],
   ])(
     "starts only its own source and leaves review/apply manual",
@@ -231,9 +237,13 @@ describe("SKIYAKI calendar manual shadow runs", () => {
       expect(await screen.findByRole("status")).toHaveTextContent(
         "取得を開始しました",
       );
-      expect(screen.getByText(/SKIYAKI/u)).toHaveTextContent(
-        "自動承認・反映はしません",
-      );
+      expect(
+        screen.getByText(
+          sourceId === "event.sayostay.schedule"
+            ? /スケジュール（Bitfan）/u
+            : /SKIYAKI/u,
+        ),
+      ).toHaveTextContent("自動承認・反映はしません");
     },
   );
 
