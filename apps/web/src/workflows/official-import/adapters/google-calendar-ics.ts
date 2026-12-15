@@ -323,7 +323,13 @@ const PLANNED_LIVE_SUMMARY = /ライブ予定/u;
 const START_CLOCK =
   /(?<![A-Za-z])(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const DOORS_CLOCK =
-  /(?<![A-Za-z])(?:開場|OPEN)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})/giu;
+  /(?<![A-Za-z])(?:開場|OPEN)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+/**
+ * `OPEN/START 18:00/18:30` (or `開場/開演 …`) pairs the two labels with two
+ * clocks in order, so the first clock is the OPEN and the second the START.
+ */
+const PAIRED_CLOCKS =
+  /(?<![A-Za-z])(?:開場|OPEN)\s*[/／]\s*(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?\s*[/／]\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const PART_PREFIX =
   /^(?:昼[〜~]夕|昼|夜|夕方|夕|朝|深夜|終日)(?:予定)?(?:\s+|$)/u;
 
@@ -358,12 +364,57 @@ function verifiedVenue(
   return pin[0] === venueKey(summaryVenue) ? pin[1] : null;
 }
 
-function clocks(pattern: RegExp, text: string) {
+interface Clock {
+  readonly hour: number;
+  readonly minute: number;
+  readonly tentative: boolean;
+}
+
+function clocks(pattern: RegExp, text: string): Clock[] {
   return [...text.matchAll(pattern)].map((match) => ({
     hour: Number(match[1]),
     minute: Number(match[2]),
     tentative: match[3] !== undefined,
   }));
+}
+
+/**
+ * Paired clocks are read first and removed, so the single-label patterns do
+ * not mistake the pair's OPEN clock for a START.
+ */
+function performanceClocks(text: string): {
+  readonly doors: readonly Clock[];
+  readonly starts: readonly Clock[];
+} {
+  const doors: Clock[] = [];
+  const starts: Clock[] = [];
+  const rest = text.replace(
+    PAIRED_CLOCKS,
+    (
+      _match,
+      doorsHour: string,
+      doorsMinute: string,
+      doorsTentative: string | undefined,
+      startHour: string,
+      startMinute: string,
+      startTentative: string | undefined,
+    ) => {
+      doors.push({
+        hour: Number(doorsHour),
+        minute: Number(doorsMinute),
+        tentative: doorsTentative !== undefined,
+      });
+      starts.push({
+        hour: Number(startHour),
+        minute: Number(startMinute),
+        tentative: startTentative !== undefined,
+      });
+      return "\n";
+    },
+  );
+  doors.push(...clocks(DOORS_CLOCK, rest));
+  starts.push(...clocks(START_CLOCK, rest));
+  return { doors, starts };
 }
 
 function distinctClock(
@@ -383,15 +434,16 @@ function distinctClock(
 
 /**
  * Explicit published times only: one distinct non-tentative START and, when
- * also unambiguous, OPEN. Missing, multiple, or tentative times stay Event-only.
+ * also unambiguous, OPEN. Missing, multiple, or tentative times stay
+ * Event-only; a tentative OPEN marks the published schedule as unsettled, so
+ * it also keeps the entry Event-only rather than keeping only the START.
  */
 function occurrencesFor(date: string, lines: readonly string[]) {
-  const text = lines.join("\n");
-  const starts = clocks(START_CLOCK, text);
-  if (starts.some((clock) => clock.tentative)) return [];
+  const { doors: doorClocks, starts } = performanceClocks(lines.join("\n"));
+  if ([...starts, ...doorClocks].some((clock) => clock.tentative)) return [];
   const start = distinctClock(starts);
   if (start === null) return [];
-  const doors = distinctClock(clocks(DOORS_CLOCK, text));
+  const doors = distinctClock(doorClocks);
   const doorsUsable =
     doors !== null &&
     doors.hour * 60 + doors.minute <= start.hour * 60 + start.minute;
@@ -429,9 +481,9 @@ export function classifyCalendarEvent(
   const hasLiveWord =
     PLANNED_LIVE_SUMMARY.test(normalized) ||
     (LIVE_SUMMARY.test(normalized) && !PLACEHOLDER_SUMMARY.test(normalized));
+  const performance = performanceClocks(text);
   const hasPerformanceTime =
-    clocks(START_CLOCK, text).length > 0 ||
-    clocks(DOORS_CLOCK, text).length > 0;
+    performance.starts.length > 0 || performance.doors.length > 0;
   if (!hasLiveWord && !hasPerformanceTime && venue === null)
     return { live: false };
   return { live: true, title, venue, lines };

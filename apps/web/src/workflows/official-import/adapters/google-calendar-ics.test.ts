@@ -182,6 +182,20 @@ describe("Google Calendar ICS adapter", () => {
     ["Japanese labels", "開場18:30/開演19:00", "18:30", "19:00"],
     ["a combined OPEN/START", "OPEN/START 18:00", null, "18:00"],
     ["a START without OPEN", "START 17:00", null, "17:00"],
+    ["an OPEN/START clock pair", "OPEN/START 18:00/18:30", "18:00", "18:30"],
+    [
+      "a spaced full-width OPEN/START pair",
+      "OPEN ／ START 18:00 ／ 18:30",
+      "18:00",
+      "18:30",
+    ],
+    ["a Japanese 開場/開演 pair", "開場/開演 17:30/18:00", "17:30", "18:00"],
+    [
+      "an OPEN/START pair with a stated START",
+      "OPEN/START 18:00/18:30\\n開演18:30",
+      "18:00",
+      "18:30",
+    ],
   ])("reads %s", async (_label, line, doors, start) => {
     const [draft] = await eventDrafts(
       ics([{ ...allDayLive, description: `📍テストホールＢ\\n${line}` }]),
@@ -204,6 +218,15 @@ describe("Google Calendar ICS adapter", () => {
     ["an OPEN time only", "OPEN 18:00"],
     ["a START offset without a clock", "※START30分前より入場"],
     ["an out-of-range START", "START 25:00"],
+    ["a tentative OPEN", "OPEN 18:00(予定)/START 18:30"],
+    ["a tentative OPEN in full-width brackets", "OPEN 18:00（予定）\\nSTART 18:30"],
+    ["a tentative Japanese 開場", "開場18:00 予定/開演18:30"],
+    ["a tentative OPEN in a clock pair", "OPEN/START 18:00(予定)/18:30"],
+    ["a tentative START in a clock pair", "OPEN/START 18:00/18:30(予定)"],
+    [
+      "a clock pair conflicting with a single START",
+      "OPEN/START 18:00/18:30\\nSTART 19:00",
+    ],
   ])("keeps the Event-only shape for %s", async (_label, line) => {
     const [draft] = await eventDrafts(
       ics([{ ...allDayLive, description: `📍テストホールＢ\\n${line}` }]),
