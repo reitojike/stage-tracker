@@ -387,7 +387,11 @@ describe("Google Calendar ICS adapter", () => {
 
   it.each([
     ["a bare planned live", "ライブ予定", undefined],
-    ["a planned live with a part and trip note", "昼 ライブ予定(遠征)", undefined],
+    [
+      "a planned live with a part and trip note",
+      "昼 ライブ予定(遠征)",
+      undefined,
+    ],
     ["a planned live with prose only", "【主催】ライブ予定", "詳細は後日"],
   ])(
     "includes %s as a date-only Event without time or venue",
