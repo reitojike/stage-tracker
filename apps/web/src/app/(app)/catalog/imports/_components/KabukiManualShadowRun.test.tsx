@@ -6,11 +6,12 @@ import type {
 } from "../_lib/run-result-types";
 import {
   ArcanaProjectManualShadowRun,
-  SayonaraStayTuneManualShadowRun,
+  CynhnManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
   RUN_RESULT_POLL_LIMIT,
+  SayonaraStayTuneManualShadowRun,
   ShochikuTicketManualShadowRun,
   TakarazukaEventManualShadowRun,
   TakarazukaTicketManualShadowRun,
@@ -235,6 +236,7 @@ describe("Schedule manual shadow runs", () => {
       "さよならステイチューンをいま取得",
       "event.sayostay.schedule",
     ],
+    [CynhnManualShadowRun, "CYNHNをいま取得", "event.cynhn.calendar"],
   ])(
     "starts only its own source and leaves review/apply manual",
     async (Component, label, sourceId) => {

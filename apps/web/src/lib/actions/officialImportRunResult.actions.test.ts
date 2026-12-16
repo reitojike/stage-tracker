@@ -58,6 +58,7 @@ describe("checkOfficialImportRunResultAction", () => {
     "event.meme-tokyo.calendar",
     "event.arcana-project.calendar",
     "event.sayostay.schedule",
+    "event.cynhn.calendar",
   ] as const)("accepts the manual import source %s", async (sourceId) => {
     mockLoad.mockResolvedValue({ ok: true, value: null });
 
