@@ -18,10 +18,11 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, Sayonara Stay Tune Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, and Shochiku Ticket sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
+      "event.cynhn.calendar",
       "event.meme-tokyo.calendar",
       "event.sayostay.schedule",
       "ticket.shochiku.schedule",
@@ -32,6 +33,7 @@ describe("official source registry", () => {
           (source) =>
             source.id !== "event.kabuki-bito.schedule" &&
             source.id !== "event.takarazuka.revue" &&
+            source.id !== "event.cynhn.calendar" &&
             source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "event.sayostay.schedule" &&
             source.id !== "ticket.shochiku.schedule",
@@ -180,7 +182,19 @@ describe("official source registry", () => {
     ).toThrow(OfficialSourceRegistryError);
   });
 
-  it("schedules the MEME TOKYO SKIYAKI calendar weekly while keeping ARCANA PROJECT manual-only", () => {
+  it("schedules the CYNHN and MEME TOKYO SKIYAKI calendars weekly while keeping ARCANA PROJECT manual-only", () => {
+    const cynhn = requireEnabledShadowSource("event.cynhn.calendar");
+    expect(cynhn).toMatchObject({
+      id: "event.cynhn.calendar",
+      enabled: true,
+      shadow: true,
+      scheduledEnabled: true,
+      policyState: "approved",
+      extractor: "skiyaki_calendar",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(cynhn)).toBe(true);
+
     const meme = requireEnabledShadowSource("event.meme-tokyo.calendar");
     expect(meme).toMatchObject({
       id: "event.meme-tokyo.calendar",

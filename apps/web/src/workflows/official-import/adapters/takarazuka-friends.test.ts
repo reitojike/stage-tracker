@@ -1,6 +1,8 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  ProviderUnavailableFailure,
   SourceParseFailure,
   type OfficialImportCandidatePlanner,
 } from "../acquisition";
@@ -10,15 +12,20 @@ import {
   type RunFailureClassification,
 } from "../shadow-execution";
 import { getOfficialSource } from "../source-registry";
+import { takarazukaPdfProvider } from "./takarazuka-pdf";
 import {
-  createFirecrawlPdfProvider,
-  parseFirecrawlTakarazukaResponse,
-} from "./firecrawl-pdf";
+  validateTakarazukaExtraction,
+  parseTakarazukaSchedulePageTexts,
+} from "./takarazuka-text-parse";
 import {
   createTakarazukaFriendsAdapter,
   takarazukaFriendsDrafts,
 } from "./takarazuka-friends";
 
+const fixtures = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "__fixtures__",
+);
 const source = getOfficialSource("ticket.takarazuka-friends.schedule-pdf");
 if (source === null) throw new Error("test source missing");
 
@@ -128,92 +135,68 @@ describe("Takarazuka Friends PDF adapter", () => {
   });
 
   it("accepts only strict schema-shaped provider output", () => {
-    expect(
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: { json: extraction },
-      }),
-    ).toEqual(extraction);
+    expect(validateTakarazukaExtraction(extraction)).toEqual(extraction);
     expect(() =>
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: {
-          json: {
-            ...extraction,
-            productions: [
-              { ...extraction.productions[0], inventedTime: "10:00" },
-            ],
-          },
-        },
+      validateTakarazukaExtraction({
+        ...extraction,
+        productions: [{ ...extraction.productions[0], inventedTime: "10:00" }],
       }),
     ).toThrow(SourceParseFailure);
     expect(() =>
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: {
-          json: {
-            productions: [
+      validateTakarazukaExtraction({
+        productions: [
+          {
+            ...extraction.productions[0],
+            opportunities: [
               {
-                ...extraction.productions[0],
-                opportunities: [
-                  {
-                    ...extraction.productions[0]?.opportunities[0],
-                    evidencePageNumber: 51,
-                  },
-                ],
+                ...extraction.productions[0]?.opportunities[0],
+                evidencePageNumber: 51,
               },
             ],
           },
-        },
+        ],
       }),
     ).toThrow(SourceParseFailure);
     expect(() =>
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: {
-          json: {
-            productions: [
-              {
-                ...extraction.productions[0],
-                startsOn: "2027-12-19",
-                endsOn: "2027-02-07",
-              },
-            ],
+      validateTakarazukaExtraction({
+        productions: [
+          {
+            ...extraction.productions[0],
+            startsOn: "2027-12-19",
+            endsOn: "2027-02-07",
           },
-        },
+        ],
       }),
     ).toThrow(SourceParseFailure);
   });
 
-  it("bounds Firecrawl v2 parse and fails closed without a credential", async () => {
-    const transport = vi.fn(
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        expect(init?.headers).toEqual({ Authorization: "Bearer secret" });
-        if (!(init?.body instanceof FormData)) throw new Error("missing form");
-        const options = init.body.get("options");
-        expect(typeof options).toBe("string");
-        if (typeof options !== "string") throw new Error("missing options");
-        expect(JSON.parse(options)).toMatchObject({
-          formats: [{ type: "json" }],
-          parsers: [{ type: "pdf", maxPages: 50, pages: true, blocks: true }],
-        });
-        return new Response(
-          JSON.stringify({ success: true, data: { json: extraction } }),
-          { status: 200 },
-        );
-      },
+  it("reads the synthetic schedule directly from PDF bytes", async () => {
+    const fixture = path.join(fixtures, "takarazuka-synthetic");
+    const result = await takarazukaPdfProvider.extractTakarazukaFriends(
+      readFileSync(path.join(fixture, "schedule.pdf")),
     );
-    await expect(
-      createFirecrawlPdfProvider("secret", transport).extractTakarazukaFriends(
-        new TextEncoder().encode("synthetic"),
+    expect(result).toEqual(
+      parseTakarazukaSchedulePageTexts(
+        Array.from({ length: 14 }, (_, i) =>
+          readFileSync(path.join(fixture, `p${i + 1}.txt`), "utf8"),
+        ),
       ),
-    ).resolves.toEqual(extraction);
-    expect(transport).toHaveBeenCalledOnce();
+    );
+  });
+
+  it("rejects unreadable PDF bytes", async () => {
     await expect(
-      createFirecrawlPdfProvider(undefined).extractTakarazukaFriends(
-        new Uint8Array(),
+      takarazukaPdfProvider.extractTakarazukaFriends(
+        new TextEncoder().encode("%PDF-1.7 broken"),
       ),
-    ).rejects.toBeInstanceOf(ProviderUnavailableFailure);
+    ).rejects.toBeInstanceOf(SourceParseFailure);
+  });
+
+  it("rejects a valid page with no extractable text", async () => {
+    const blank = readFileSync(path.join(fixtures, "blank.pdf"));
+    await expect(
+      takarazukaPdfProvider.extractTakarazukaFriends(blank),
+    ).rejects.toBeInstanceOf(SourceParseFailure);
   });
 
   it("rejects non-existent calendar dates while accepting real leap days", () => {
@@ -251,10 +234,7 @@ describe("Takarazuka Friends PDF adapter", () => {
         ],
       };
       expect(() =>
-        parseFirecrawlTakarazukaResponse({
-          success: true,
-          data: { json: withInvalidOpportunityDate },
-        }),
+        validateTakarazukaExtraction(withInvalidOpportunityDate),
       ).toThrow(SourceParseFailure);
       expect(() =>
         takarazukaFriendsDrafts(withInvalidOpportunityDate, document),
@@ -264,10 +244,7 @@ describe("Takarazuka Friends PDF adapter", () => {
         productions: [{ ...baseProduction, startsOn: invalidDate }],
       };
       expect(() =>
-        parseFirecrawlTakarazukaResponse({
-          success: true,
-          data: { json: withInvalidProductionDate },
-        }),
+        validateTakarazukaExtraction(withInvalidProductionDate),
       ).toThrow(SourceParseFailure);
       expect(() =>
         takarazukaFriendsDrafts(withInvalidProductionDate, document),
@@ -288,12 +265,9 @@ describe("Takarazuka Friends PDF adapter", () => {
         },
       ],
     };
-    expect(() =>
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: { json: withInvalidDateTime },
-      }),
-    ).toThrow(SourceParseFailure);
+    expect(() => validateTakarazukaExtraction(withInvalidDateTime)).toThrow(
+      SourceParseFailure,
+    );
     expect(() =>
       takarazukaFriendsDrafts(withInvalidDateTime, document),
     ).toThrow(SourceParseFailure);
@@ -316,10 +290,7 @@ describe("Takarazuka Friends PDF adapter", () => {
         },
       ],
     };
-    const parsedLeap = parseFirecrawlTakarazukaResponse({
-      success: true,
-      data: { json: leapDayExtraction },
-    });
+    const parsedLeap = validateTakarazukaExtraction(leapDayExtraction);
     const leapDrafts = takarazukaFriendsDrafts(parsedLeap, document);
     expect(leapDrafts).toHaveLength(1);
     expect(leapDrafts[0]?.proposal.milestones?.[0]).toEqual({
@@ -338,12 +309,9 @@ describe("Takarazuka Friends PDF adapter", () => {
       lastModified: null,
     };
 
-    expect(() =>
-      parseFirecrawlTakarazukaResponse({
-        success: true,
-        data: { json: { productions: [] } },
-      }),
-    ).toThrow(SourceParseFailure);
+    expect(() => validateTakarazukaExtraction({ productions: [] })).toThrow(
+      SourceParseFailure,
+    );
     expect(() =>
       takarazukaFriendsDrafts({ productions: [] }, document),
     ).toThrow(SourceParseFailure);
@@ -401,10 +369,7 @@ describe("Takarazuka Friends PDF adapter", () => {
 
     const run = (productions: unknown) =>
       takarazukaFriendsDrafts(
-        parseFirecrawlTakarazukaResponse({
-          success: true,
-          data: { json: { productions } },
-        }),
+        validateTakarazukaExtraction({ productions }),
         document,
       );
 
@@ -504,12 +469,11 @@ describe("Takarazuka Friends PDF adapter", () => {
           releaseRun: vi.fn(async () => "released" as const),
           failRun,
         };
-        const provider = createFirecrawlPdfProvider("secret", async () => {
-          return new Response(
-            JSON.stringify({ success: true, data: { json } }),
-            { status: 200 },
-          );
-        });
+        const provider = {
+          async extractTakarazukaFriends() {
+            return validateTakarazukaExtraction(json);
+          },
+        };
         const adapter = createTakarazukaFriendsAdapter(
           provider,
           async (_source, url) => ({

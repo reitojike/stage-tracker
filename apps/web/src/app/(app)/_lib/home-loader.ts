@@ -61,6 +61,7 @@ const HOME_UPCOMING_SCHEDULE_LIMIT = 5;
 export interface HomeTicketDeadlineRow {
   readonly row: TicketOpportunityTimelineRow;
   readonly eventTitle: string;
+  readonly eventVenue: string | null;
   readonly isEffectivelyCanceled: boolean;
   readonly targetScope: TicketOpportunityTargetScope;
 }
@@ -147,6 +148,7 @@ export async function loadHomeTicketDeadlines(
         return {
           row,
           eventTitle: detail.eventTitle,
+          eventVenue: detail.eventVenue,
           isEffectivelyCanceled: detail.isEffectivelyCanceled,
           targetScope: detail.opportunityWithTargets.opportunity.targetScope,
         };
