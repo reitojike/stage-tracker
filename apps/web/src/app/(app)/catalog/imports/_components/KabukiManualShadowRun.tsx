@@ -443,3 +443,14 @@ export function SayonaraStayTuneManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function CynhnManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.cynhn.calendar"
+      headingId="cynhn-run-heading"
+      name="CYNHN"
+    />
+  );
+}

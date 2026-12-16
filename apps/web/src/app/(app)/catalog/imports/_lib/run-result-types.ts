@@ -6,6 +6,7 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
   "event.meme-tokyo.calendar",
   "event.arcana-project.calendar",
   "event.sayostay.schedule",
+  "event.cynhn.calendar",
 ] as const;
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];

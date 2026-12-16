@@ -10,6 +10,7 @@ import { actionableCandidates } from "../_lib/review-display";
 import { ImportTabs, type ImportTabKey } from "./ImportTabs";
 import {
   ArcanaProjectManualShadowRun,
+  CynhnManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
   SayonaraStayTuneManualShadowRun,
@@ -200,6 +201,7 @@ function Screen({ initialTab }: { initialTab: ImportTabKey }) {
     completed("event.meme-tokyo.calendar", "2026-12-15T21:07:00.000Z"),
     completed("event.arcana-project.calendar", "2026-12-15T21:08:00.000Z"),
     completed("event.sayostay.schedule", "2026-12-15T21:09:00.000Z"),
+    completed("event.cynhn.calendar", "2026-12-15T21:10:00.000Z"),
   ] as const;
   return (
     <div className="mx-auto flex w-full max-w-[390px] flex-col gap-compact bg-background px-md pt-xs pb-[84px] text-foreground">
@@ -271,6 +273,10 @@ function Screen({ initialTab }: { initialTab: ImportTabKey }) {
               initialResult={runResults[6]}
               runResultAction={runResultAction}
             />
+            <CynhnManualShadowRun
+              initialResult={runResults[7]}
+              runResultAction={runResultAction}
+            />
           </>
         }
       />
@@ -319,7 +325,7 @@ export const SourcesTab: Story = {
     const canvas = within(canvasElement);
     await expect(
       canvas.getAllByRole("button", { name: /をいま取得$/u }),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
     await expect(canvas.getByRole("alert")).toHaveTextContent(
       "取得できませんでした",
     );
