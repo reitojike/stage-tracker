@@ -31,15 +31,19 @@ Google カレンダー側で完結させる方針であり、「参加する」�
 
 廃止は、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
 画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue（#1036〜#1039 等）で段階的に行い、
-各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）と、第2段階の
-「ICS 書き出しによる移行手段の提供」（Issue #1037）を実施した状態です。
+各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）、第2段階の
+「ICS 書き出しによる移行手段の提供」（Issue #1037）に続き、第3段階の「画面の削除」
+（Issue #1038）を実施した状態です。残るのは第4段階の「テーブル・RLS・RPC の削除」です。
 
-- 新しい共有の付与は受け付けません。owner の予定画面には共有を追加する導線を出さず、
-  「予定の共有は Google カレンダーへ」の趣旨の案内を表示します。画面を経由しない共有要求もサーバー側で拒否します。
-- 既存の共有は、この段階では従来どおり閲覧、owner による個別解除、recipient の自己離脱ができます。
-- 個人予定の ICS 書き出し（[Spec 007](../007-personal-schedule-lifecycle/spec.md) の移行手段）は共有を
-  引き継ぎません。書き出し画面では、共有を Google カレンダーの共有へ切り替える案内を表示します（Scenario 7）。
-- 以下の Scenario と Requirements は、既存の共有が持つ意味と、既存の共有に対して維持される操作を定義します。
+- 新しい共有の付与は受け付けません。画面を経由しない共有要求もサーバー側で拒否します。
+- 個人予定まわりの画面（予定の詳細・編集、共有相手の管理）は削除されました。既存の共有は
+  製品の画面からは閲覧できず、owner による個別解除、recipient の自己離脱の操作も画面からは行えません。
+  Home / Calendar にも共有された予定は表示されません。
+- 個人予定の ICS 書き出しは第2段階で提供を終了しました。書き出し画面の共有切り替え案内も
+  表示されません。
+- 共有のデータ自体は第4段階で削除されるまで残りますが、製品のいずれの画面からも到達できません。
+- 以下の Scenario と Requirements は、既存の共有が持つ意味（grant の semantics）と、
+  画面削除後の到達可能性を定義します。
 
 ## User Scenarios & Testing
 
@@ -52,8 +56,8 @@ Google カレンダー側で完結させる方針であり、「参加する」�
 
 共有を通じた閲覧には、予定ごとの明示共有に加え、その共有に対応する現在の有効な登録関係と、
 owner・recipient 双方の有効なaccount が必要です。共有の存在だけでは閲覧できません。
-owner自身の予定本体の閲覧は登録関係の有無に左右されません。
-owner による個別解除とrecipient の自己離脱は維持します。既存共有から相互承認を自動生成せず、
+第3段階の画面削除以降は、予定の画面自体が存在しないため、共有を通じた閲覧も含め、
+個人予定は製品の画面から閲覧できません。既存共有から相互承認を自動生成せず、
 登録解除後の再登録で過去の共有を復活させません。
 
 ### Scenario 1: private entry を特定の recipient と共有する
@@ -79,29 +83,23 @@ Invitation、pending acceptance state machine はありません。登録だけ�
 同じ entry と recipient の active share は一つです。duplicate grant や share-history event は
 ありません。新しい共有と再共有は受け付けません（PSH-023）。
 
-### Scenario 3: owner が recipient を確認・revoke する
+### Scenario 3: owner が recipient を確認・revoke する（画面からは行えない）
 
-owner は自分が管理する entry について、existing shared recipients を bounded に確認でき、
-recipient email を識別できます。この projection は対象 entry の existing share relation
-だけに限定され、global user directory、whole-account list、arbitrary email lookup では
-ありません。
+第3段階の画面削除以前は、owner は自分が管理する entry について、existing shared recipients を
+bounded に確認でき、recipient を revoke できました。revoke は対象 recipient の visibility
+だけを解除し、entry 本体、owner、他の recipient には影響しない操作でした。
 
-owner は recipient を revoke できます。revoke は対象 recipient の visibility だけを解除し、
-entry 本体、owner、他の recipient には影響しません。revoke は entry deletion ではありません。
+画面削除以降、entry の画面自体が存在しないため、owner は画面から recipient を確認・
+revoke できません。残存する share relation は第4段階でデータごと取り除かれます。
 
-### Scenario 4: recipient は read と self-leave だけを行う
+### Scenario 4: recipient は read と self-leave だけを行う（画面からは行えない）
 
-recipient は shared entry の current content を read できますが、entry content の edit、
-entry lifecycle の変更、recipient の追加、他 recipient の revoke はできません。
+第3段階の画面削除以前は、recipient は shared entry の current content を read でき、
+自分自身の share relation だけを self-leave できました。entry content の edit、
+entry lifecycle の変更、recipient の追加、他 recipient の revoke はできませんでした。
 
-recipient は自分自身の share relation だけを self-leave のために resolve / read できます。
-他 recipient の relation を enumerate したり、owner 向けの recipient email projection を
-利用したり、arbitrary share relation を選択して管理したりはできません。
-
-self-leave は自分の visibility と share relation だけを外す operation です。entry の
-delete ではなく、owner や他 recipient に影響しません。durable な rejection、decline、
-opt-out、share-history は作りません。新しい共有の追加が停止しているため、自己離脱後に
-同じ entry が再び共有されることはありません。
+画面削除以降、recipient は画面から shared entry を read できず、self-leave の操作も
+行えません。
 
 ### Scenario 5: recipient が読む内容と privacy boundary
 
@@ -121,25 +119,18 @@ source entry より長く存続しません。recipient はその entry を見�
 その sharing consequence を定義しますが、削除の FK や share-row cleanup の mechanics は
 定義しません。
 
-### Scenario 6: 新しい共有を追加しようとすると Google カレンダーへ案内される
+### Scenario 6: 新しい共有は追加できない
 
-owner は自分の entry に新しい recipient を追加できません。owner の予定画面には共有を追加する導線を
-出さず、新しい共有の追加が終了したこと、予定の共有は Google カレンダーで行うこと、既存の共有は
-確認・解除できることを案内します。画面を経由しない共有要求も、共有を作らずに拒否します。
-既存共有の確認、owner の個別解除、recipient の閲覧と自己離脱は、この停止の影響を受けません。
+owner は自分の entry に新しい recipient を追加できません。予定の画面自体が削除されて
+いるため共有を追加する導線は存在せず、画面を経由しない共有要求も、共有を作らずに
+拒否します。予定の共有は Google カレンダー側で完結させる方針です。
 
-### Scenario 7: 書き出しへ移行するときに共有の切り替えを案内される
+### Scenario 7: 書き出しへ移行するときの共有の切り替え案内（提供終了）
 
-個人予定の ICS 書き出しには、書き出す本人が owner の entry だけが含まれ、共有された entry は
-含まれません。書き出したファイルを取り込んでも、share は Google カレンダー側の共有へ引き継がれません。
-そのため書き出し画面では、次の2つの案内を表示します。
+第2段階では、個人予定の ICS 書き出しは share を引き継がず、書き出し画面で共有を
+Google カレンダーの共有へ切り替える案内を表示していました。
 
-- owner に対して: 共有していた相手に引き続き見せたい場合は、取り込み先の Google カレンダーを
-  Google カレンダーの共有機能で相手と共有する。
-- recipient に対して: 共有を受けていた entry は自分の書き出しに含まれないため、引き続き見たい場合は
-  その entry を登録した owner に、Google カレンダーの共有へ切り替えてもらうよう依頼する。
-
-この案内は既存の share の閲覧、owner の個別解除、recipient の自己離脱を変更しません。
+第3段階の画面削除により書き出し画面は削除され、この案内も表示されません。
 stage-tracker は Google カレンダーの共有を代行・自動設定しません。
 
 ## Requirements
@@ -165,19 +156,20 @@ stage-tracker は Google カレンダーの共有を代行・自動設定しま�
   登録時の相手本人の承認は必要であり、登録だけでは予定を公開しない。
 - **PSH-008**: active share は entry と recipient の組ごとに一つであり、duplicate grant /
   share-history event を持たない。
-- **PSH-009**: owner は自分の entry の existing recipients を bounded な email projection
-  で確認できる。この projection は対象 entry の existing share relation に限られる。
+- **PSH-009**: （到達可能性は第3段階で終了）owner の existing recipients の bounded な email projection
+  は対象 entry の existing share relation に限られる、という境界自体は維持されるが、
+  画面削除以降は製品の画面から確認できない。
 - **PSH-010**: owner の revoke は対象 recipient の visibility だけを解除し、entry、owner、
-  他 recipient を変更しない。
+  他 recipient を変更しない。画面削除以降、revoke の操作自体は画面から行えない。
 
 ### Recipient capability
 
-- **PSH-011**: recipient は shared entry の current content を read できるが、entry content
-  を edit したり entry lifecycle を変更したりできない。
+- **PSH-011**: recipient の capability は shared entry の read までに限られ、entry content
+  の edit や entry lifecycle の変更はできない。画面削除以降、read 自体も製品の画面からは行えない。
 - **PSH-012**: recipient は recipient を追加したり、他 recipient を revoke したりできない。
 - **PSH-013**: recipient は self-leave に必要な自分自身の share relation だけを resolve / read
   でき、他 recipient の relation、owner の email projection、arbitrary share relation を
-  enumerate / manage できない。
+  enumerate / manage できない。画面削除以降、self-leave の操作は画面から行えない。
 - **PSH-014**: self-leave は自分の share relation と visibility だけを解除して登録関係を維持し、entry delete、
   owner・他 recipientへの影響、durable rejection / decline / opt-out history を導入しない。
 
@@ -192,11 +184,10 @@ stage-tracker は Google カレンダーの共有を代行・自動設定しま�
 - **PSH-018**: owner hard-delete の後は source entry が存在しないため、share visibility grant
   が recipient に残ってその entry を見せ続けることはない。
 - **PSH-019**: 共有相手登録の利用可否にかかわらず画面から新しい共有を追加しない（PSH-023）。
-  既存共有の確認・個別解除・閲覧・自己離脱は維持する。新しい共有を従来の email 入力へ fallback しない。
-- **PSH-020**: Home・Calendar・共有された予定の詳細へ履歴で戻る場合やタブを再表示する場合、
-  共有予定は新しい認証付き読取結果を確認してから表示する。確認中、低速応答、通信断、読取失敗では
-  過去の共有予定を再表示しない。自分の予定と入力中の状態は維持し、共有予定の件数・帯・補助ラベルも
-  同じ確認結果に従う。共有失効後の詳細と存在しない詳細は区別させない。
+  新しい共有を従来の email 入力へ fallback しない。第3段階の画面削除以降は、既存共有の
+  確認・個別解除・閲覧・自己離脱も画面からは行えない。
+- **PSH-020**: （廃止）Home・Calendar・共有された予定の詳細は第3段階で削除され、共有予定は
+  いずれの画面にも表示されない。再表示時の認証付き読取確認は、表示面の消滅により対象を失った。
 - **PSH-021**: 登録解除はSpec 013 に従い二者間の両方向の既存共有を失効させる。
   予定本体と第三者共有は維持し、再登録で過去の共有を復活させない。
 - **PSH-022**: すべての共有の閲覧に、当該共有と同じ現在の有効な登録関係と双方の有効なaccount を要求する。
@@ -205,16 +196,16 @@ stage-tracker は Google カレンダーの共有を代行・自動設定しま�
 
 ### Share creation stop
 
-- **PSH-023**: 新しい共有の付与（再共有を含む）は受け付けない。owner の予定画面に共有を追加する導線を
-  提供せず、Google カレンダーへの案内を表示する。画面を経由しない共有要求も共有を作らずに拒否する。
-  この停止は既存共有の閲覧、owner の個別解除、recipient の自己離脱、登録解除による失効を変えない。
+- **PSH-023**: 新しい共有の付与（再共有を含む）は受け付けない。予定の画面自体が削除されて
+  いるため共有を追加する導線は存在しない。画面を経由しない共有要求も共有を作らずに拒否する。
+  登録解除による既存共有の失効（PSH-021）は変わらない。
 
 ### Migration to Google Calendar sharing
 
-- **PSH-024**: 個人予定の ICS 書き出しは share を引き継がず、共有された entry を recipient の書き出しに
-  含めない。書き出し画面は、owner には Google カレンダーの共有機能で相手と共有すること、recipient には
-  登録した owner に Google カレンダーの共有へ切り替えてもらうことを案内する。製品は Google カレンダーの
-  共有を代行・自動設定せず、この案内は既存共有の閲覧・個別解除・自己離脱を変えない。
+- **PSH-024**: （提供終了）個人予定の ICS 書き出しは share を引き継がず、共有された entry を
+  recipient の書き出しに含めない、という性質は第2段階の書き出しの記録として残る。第3段階の
+  画面削除により書き出し画面と共有切り替え案内は表示されない。製品は Google カレンダーの
+  共有を代行・自動設定しない。
 
 ## Cross-domain Boundary
 
@@ -268,10 +259,9 @@ product authority ではありません。
   authority boundary が混線していない。
 - **SC-007**: future semantics や implementation mechanics が current product behavior として
   昇格していない。
-- **SC-008**: 新しい共有の付与が画面とサーバー側の両方で受け付けられず、Google カレンダーへの
-  案内が表示され、既存共有の閲覧・個別解除・自己離脱が維持されることを検証できる。
-- **SC-009**: 個人予定の書き出しに共有された entry が含まれず、書き出し画面に Google カレンダーの共有への
-  切り替え案内が表示されることを検証できる。
+- **SC-008**: 新しい共有の付与がサーバー側で受け付けられず、個人予定まわりの画面が存在せず、
+  既存共有が Home / Calendar を含むいずれの画面にも表示されないことを検証できる。
+- **SC-009**: （終了）ICS 書き出しと共有切り替え案内は第2段階で提供され、第3段階で提供を終了した。
 
 ## Assumptions
 

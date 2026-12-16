@@ -7,7 +7,7 @@ import {
   loadHomeTicketDeadlines,
   loadHomeUpcomingSchedule,
 } from "./_lib/home-loader";
-import { SharedScheduleHome } from "./_components/SharedScheduleHome";
+import { HomeView } from "./_components/HomeView";
 
 /**
  * `/` home. Read-only - no Server Action/mutation on this screen (this
@@ -36,13 +36,11 @@ export default async function HomePage() {
   const now = resolveScreenNow();
   const [ticketState, scheduleState] = await Promise.all([
     loadHomeTicketDeadlines(supabase, userResult.value, now),
-    loadHomeUpcomingSchedule(supabase, userResult.value, now, true),
+    loadHomeUpcomingSchedule(supabase, userResult.value, now),
   ]);
 
   return (
-    <SharedScheduleHome
-      actorId={userResult.value}
-      now={now}
+    <HomeView
       ticketState={ticketState}
       scheduleState={scheduleState}
       today={now.todayTokyoDate}

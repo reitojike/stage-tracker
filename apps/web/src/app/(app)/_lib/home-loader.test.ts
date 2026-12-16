@@ -605,7 +605,7 @@ describe("loadHomeTicketDeadlines", () => {
 });
 
 describe("loadHomeUpcomingSchedule", () => {
-  it("is populated when both participations and personal schedule succeed", async () => {
+  it("is populated when the participations read succeeds", async () => {
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json(
@@ -624,9 +624,6 @@ describe("loadHomeUpcomingSchedule", () => {
           { headers: { "content-range": "0-0/1" } },
         ),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json([], { headers: { "content-range": "0-0/0" } }),
-      ),
     );
 
     const state = await loadHomeUpcomingSchedule(
@@ -642,85 +639,19 @@ describe("loadHomeUpcomingSchedule", () => {
     }
   });
 
-  it("reports partial (not populated, not empty) with personal schedule's real data when the participations read fails (P4 read-level degradation)", async () => {
-    // PR #381 review finding 1: this test's own name previously asserted
-    // the opposite of what it verified (`variant` was checked as
-    // `"unavailable"`, i.e. the whole block hidden). `classifyMergedListBlock2`
-    // fixes that: `listMyParticipations` failing alone must not hide the
-    // items `listVisiblePersonalSchedule` still returns - the fixture below
-    // uses a real (non-empty), not-yet-past schedule entry so this actually
-    // exercises the "surviving read's data is kept" path, not just an empty
-    // coincidence.
-    //
-    // PR #381 P4 follow-up review finding 1: the result is `"partial"`, not
-    // `"populated"` - `populated`/`empty` are reserved for "both reads
-    // actually succeeded"; a failed sibling read must remain visible via the
-    // `a`/`b` `PartState`s even while the surviving data renders.
+  it("does not include personal schedule entries even when they exist", async () => {
+    // Issue #1038: Home no longer composes personal schedule entries into
+    // 直近の予定. The loader must not read `personal_schedule_entries` at
+    // all - the counter below proves the request is never made.
+    let scheduleReads = 0;
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          { message: "denied", details: "", hint: "", code: "42501" },
-          { status: 403 },
-        ),
-      ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "77777777-7777-4777-8777-777777777777",
-              owner_id: USER_ID,
-              memo: null,
-              is_all_day: true,
-              starts_on: "2026-03-05",
-              ends_on: "2026-03-06",
-              starts_at: null,
-              ends_at: null,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              title: "旅行",
-              blocking: true,
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.variant).toBe("partial");
-    if (state.variant === "partial") {
-      expect(state.data).toHaveLength(1);
-      expect(state.data[0]?.kind).toBe("schedule");
-      if (state.data[0]?.kind === "schedule") {
-        expect(state.data[0].entry.title).toBe("旅行");
-      }
-      expect(state.a).toEqual({ ok: false, variant: "unavailable" });
-      expect(state.b).toEqual({ ok: true });
-    }
-  });
-
-  /**
-   * PR #381 P4 follow-up review finding 1 (this Task's core fix): "1 read
-   * fails + the surviving read succeeds with 0 rows" must not be reported as
-   * `"empty"` - that would be indistinguishable from "both reads genuinely
-   * returned 0 rows", silently hiding a real, unresolved failure.
-   */
-  it("is partial, never empty, when participations fails and personal schedule alone succeeds with 0 rows", async () => {
-    server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          { message: "denied", details: "", hint: "", code: "42501" },
-          { status: 403 },
-        ),
-      ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
         HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
+      http.get(`${REST_URL}/personal_schedule_entries`, () => {
+        scheduleReads += 1;
+        return HttpResponse.json([], { headers: { "content-range": "*/0" } });
+      }),
     );
 
     const state = await loadHomeUpcomingSchedule(
@@ -729,16 +660,11 @@ describe("loadHomeUpcomingSchedule", () => {
       NOW,
     );
 
-    expect(state.variant).not.toBe("empty");
-    expect(state).toEqual({
-      variant: "partial",
-      data: [],
-      a: { ok: false, variant: "unavailable" },
-      b: { ok: true },
-    });
+    expect(state).toEqual({ variant: "empty" });
+    expect(scheduleReads).toBe(0);
   });
 
-  it("is unavailable when both participations and personal schedule fail", async () => {
+  it("is unavailable when the participations read is permission-denied", async () => {
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json(
@@ -746,7 +672,20 @@ describe("loadHomeUpcomingSchedule", () => {
           { status: 403 },
         ),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
+    );
+
+    const state = await loadHomeUpcomingSchedule(
+      createTestClient(),
+      USER_ID,
+      NOW,
+    );
+
+    expect(state.variant).toBe("unavailable");
+  });
+
+  it("is error when the participations read fails", async () => {
+    server.use(
+      http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json(
           { message: "boom", details: "", hint: "", code: "XX000" },
           { status: 500 },
@@ -760,7 +699,7 @@ describe("loadHomeUpcomingSchedule", () => {
       NOW,
     );
 
-    expect(state.variant).toBe("unavailable");
+    expect(state.variant).toBe("error");
   });
 
   it("excludes an occurrence whose relevant end has already passed", async () => {
@@ -787,9 +726,6 @@ describe("loadHomeUpcomingSchedule", () => {
           ],
           { headers: { "content-range": "0-0/1" } },
         ),
-      ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
     );
 
@@ -827,9 +763,6 @@ describe("loadHomeUpcomingSchedule", () => {
           { headers: { "content-range": "0-0/1" } },
         ),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
-      ),
     );
 
     const state = await loadHomeUpcomingSchedule(
@@ -858,7 +791,7 @@ describe("home's 2 blocks are independent (P4)", () => {
       http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
         HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
-      // 直近の予定 block: both of its reads succeed with real data.
+      // 直近の予定 block: its read succeeds with real data.
       http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json(
           [
@@ -875,9 +808,6 @@ describe("home's 2 blocks are independent (P4)", () => {
           ],
           { headers: { "content-range": "0-0/1" } },
         ),
-      ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
     );
 

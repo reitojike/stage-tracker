@@ -1,7 +1,3 @@
-import {
-  scheduleEntrySortInstant,
-  isUpcomingScheduleEntry,
-} from "../schedule/_lib/shared-schedule-projection";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/data/database.types";
 import {
@@ -15,7 +11,6 @@ import {
   type Instant,
   type Occurrence,
   type Participation,
-  type PersonalScheduleEntry,
   type TicketOpportunityTimelineRow,
   type TicketOpportunityTargetScope,
   type UserId,
@@ -25,13 +20,12 @@ import {
   listMyParticipations,
   listMyTicketOpportunityStates,
   listTicketOpportunities,
-  listVisiblePersonalSchedule,
   type ParticipationWithOccurrence,
 } from "@/lib/data";
 import {
+  classifyBlock1,
   classifyBlock2Optional,
-  classifyMergedListBlock2,
-  type MergedListBlockState,
+  type BlockState,
   type OptionalPartBlockState,
 } from "@/app/_lib/read-state";
 import type { ScreenNow } from "@/app/_lib/now";
@@ -46,14 +40,14 @@ import type { ScreenNow } from "@/app/_lib/now";
  * block below is its own exported function returning its own `BlockState`,
  * rather than one function returning a single combined page state.
  *
- * P4 also applies *within* each block, at read granularity (PR #381 review
- * finding 1): both blocks below are themselves backed by 2 independent
- * reads, and neither uses a strict "both must succeed" combinator anymore -
- * see `loadHomeTicketDeadlines`'s `classifyBlock2Optional` (shared catalog
- * is required, personal state is optional) and
- * `loadHomeUpcomingSchedule`'s `classifyMergedListBlock2` (both reads are
- * independent list contributors) for how each block's specific shape
- * decides which combinator applies.
+ * P4 also applies *within* the "申し込み期限" block, at read granularity
+ * (PR #381 review finding 1): that block is backed by 2 independent reads
+ * and does not use a strict "both must succeed" combinator - see
+ * `loadHomeTicketDeadlines`'s `classifyBlock2Optional` (shared catalog
+ * is required, personal state is optional). The "直近の予定" block is
+ * backed by a single read (`listMyParticipations`) since the screen
+ * reduction (Issue #1038) removed personal schedule entries from Home,
+ * so it uses `classifyBlock1`.
  */
 
 const HOME_UPCOMING_SCHEDULE_LIMIT = 5;
@@ -158,20 +152,13 @@ export async function loadHomeTicketDeadlines(
   );
 }
 
-export type HomeUpcomingItem =
-  | {
-      readonly kind: "occurrence";
-      readonly sortInstant: Instant;
-      readonly participation: Participation;
-      readonly occurrence: Occurrence;
-      readonly event: Event;
-    }
-  | {
-      readonly kind: "schedule";
-      readonly sortInstant: Instant;
-      readonly entry: PersonalScheduleEntry;
-      readonly isOwner: boolean;
-    };
+export interface HomeUpcomingItem {
+  readonly kind: "occurrence";
+  readonly sortInstant: Instant;
+  readonly participation: Participation;
+  readonly occurrence: Occurrence;
+  readonly event: Event;
+}
 
 function isUpcomingParticipation(
   entry: ParticipationWithOccurrence,
@@ -189,67 +176,38 @@ function compareUpcomingItems(
 }
 
 /**
- * "直近の予定" block: `listMyParticipations` + `listVisiblePersonalSchedule`,
- * merged into one chronological list of not-yet-past items (an occurrence
- * the caller has a Participation for, or a personal schedule entry visible
- * to the caller), capped to `HOME_UPCOMING_SCHEDULE_LIMIT` rows (AGENT
- * decision, see `loadHomeTicketDeadlines`'s docstring for the same kind of
- * decision on the other block).
+ * "直近の予定" block: `listMyParticipations`, reduced to a chronological
+ * list of not-yet-past occurrences the caller has a Participation for,
+ * capped to `HOME_UPCOMING_SCHEDULE_LIMIT` rows (AGENT decision, see
+ * `loadHomeTicketDeadlines`'s docstring for the same kind of decision on
+ * the other block).
  *
- * Unlike `loadHomeTicketDeadlines`, neither read here is "the backbone" of
- * the other - both independently contribute their own items to the merged
- * list. `classifyMergedListBlock2` (PR #381 review finding 1) therefore
- * degrades per-read: if either `listMyParticipations` or
- * `listVisiblePersonalSchedule` fails alone, this still returns a `"partial"`
- * `MergedListBlockState` built from the surviving read's upcoming items
- * rather than hiding the whole block.
- *
- * `"partial"` is reported instead of `"empty"` even when the surviving
- * read's own items happen to be empty (PR #381 P4 follow-up review finding
- * 1) - `../_components/HomeView.tsx` renders that failed side's own "読み込
- * めませんでした" note next to whatever the surviving side produced, instead
- * of the failure disappearing into the same "直近の予定はありません" panel a
- * caller would see with no failure at all.
+ * Personal schedule entries are no longer composed into this block: the
+ * screen reduction (Issue #1038) removed personal/shared schedule display
+ * from Home, so this block is backed by the single participations read
+ * and classified with `classifyBlock1`.
  */
 export async function loadHomeUpcomingSchedule(
   supabase: SupabaseClient<Database>,
   userId: UserId,
   now: ScreenNow,
-  ownedOnly = false,
-): Promise<MergedListBlockState<readonly HomeUpcomingItem[]>> {
-  const [participationsResult, scheduleResult] = await Promise.all([
-    listMyParticipations(supabase, userId),
-    listVisiblePersonalSchedule(supabase),
-  ]);
+): Promise<BlockState<readonly HomeUpcomingItem[]>> {
+  const participationsResult = await listMyParticipations(supabase, userId);
 
-  return classifyMergedListBlock2(
+  return classifyBlock1(
     participationsResult,
-    scheduleResult,
-    (participations, scheduleEntries) => {
-      const occurrenceItems: HomeUpcomingItem[] = participations
+    (participations) =>
+      participations
         .filter((entry) => isUpcomingParticipation(entry, now))
         .map((entry) => ({
-          kind: "occurrence",
+          kind: "occurrence" as const,
           sortInstant: entry.occurrence.startsAt,
           participation: entry.participation,
           occurrence: entry.occurrence,
           event: entry.event,
-        }));
-
-      const scheduleItems: HomeUpcomingItem[] = scheduleEntries
-        .filter((entry) => !ownedOnly || entry.ownerId === userId)
-        .filter((entry) => isUpcomingScheduleEntry(entry, now))
-        .map((entry) => ({
-          kind: "schedule",
-          sortInstant: scheduleEntrySortInstant(entry),
-          entry,
-          isOwner: entry.ownerId === userId,
-        }));
-
-      return [...occurrenceItems, ...scheduleItems]
+        }))
         .sort(compareUpcomingItems)
-        .slice(0, HOME_UPCOMING_SCHEDULE_LIMIT);
-    },
+        .slice(0, HOME_UPCOMING_SCHEDULE_LIMIT),
     (data) => data.length === 0,
   );
 }

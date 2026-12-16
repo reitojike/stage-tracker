@@ -6,24 +6,20 @@ import {
   type Event,
   type Occurrence,
   type Participation,
-  type PersonalScheduleEntry,
   type TokyoCalendarDate,
   type UserId,
 } from "@stage-tracker/domain";
-import { listMyParticipations, listVisiblePersonalSchedule } from "@/lib/data";
+import { listMyParticipations } from "@/lib/data";
 import { classifyBlock1, type BlockState } from "@/app/_lib/read-state";
-import { buildScheduleIndex } from "../../schedule/_lib/shared-schedule-projection";
 
 /**
  * `/calendar` data loading and read-state classification are owned by this
  * module; month-grid cancellation semantics follow Spec 004.
  *
- * The calendar keeps its reads independently degradable instead of collapsing
- * multiple read failures into one generic panel.
- * This is why the 2 reads this screen needs (`listMyParticipations`,
- * `listVisiblePersonalSchedule`) are 2 separate exported loaders below, each
- * with its own `BlockState`, rather than one function that combines them -
- * same shape as `../../_lib/home-loader.ts`'s 2 blocks.
+ * Since the screen reduction (Issue #1038), My Calendar composes only the
+ * caller's participations - personal schedule entries are no longer read
+ * or displayed here - so this screen has a single loader with its own
+ * `BlockState`.
  */
 
 export interface TokyoDateIndex<T> {
@@ -88,38 +84,6 @@ export async function loadCalendarOccurrences(
         instantToTokyoCalendarDate(item.occurrence.startsAt),
       ]);
     },
-    (index) => index.items.length === 0,
-  );
-}
-
-export interface CalendarScheduleItem {
-  readonly entry: PersonalScheduleEntry;
-}
-
-/**
- * "個人の予定" block: personal schedule entries visible to the caller
- * (owner or shared-with), indexed by every Asia/Tokyo calendar date the
- * entry touches within `[gridStart, gridEnd]`. Both multi-day all-day and
- * known-end time-bounded entries appear on every touched date; an unknown
- * time-bounded end is limited to the start date.
- */
-export async function loadCalendarSchedule(
-  supabase: SupabaseClient<Database>,
-  gridStart: TokyoCalendarDate,
-  gridEnd: TokyoCalendarDate,
-  ownerId?: UserId,
-): Promise<BlockState<TokyoDateIndex<CalendarScheduleItem>>> {
-  const result = await listVisiblePersonalSchedule(supabase);
-  return classifyBlock1(
-    result,
-    (entries) =>
-      buildScheduleIndex(
-        entries.filter(
-          (entry) => ownerId === undefined || entry.ownerId === ownerId,
-        ),
-        gridStart,
-        gridEnd,
-      ),
     (index) => index.items.length === 0,
   );
 }

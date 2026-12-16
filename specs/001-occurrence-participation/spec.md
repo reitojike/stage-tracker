@@ -29,6 +29,9 @@ accept / decline / attending convergence の直接的な contract に限りま�
 が定めます。登録後は stage-tracker に参加状態も登録の記録も残りません。招待機能も廃止します。
 現行動作の改訂は移行順序に沿って後続 Issue で段階的に行います。
 
+2026-12-17 の画面の縮小（Issue #1038）で、My Calendar と Home から個人予定・共有予定の表示が
+外れました（FR-032 を改訂）。Participation 自体の保持と表示はこの段階では変更していません。
+
 ## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Occurrenceへの参加を選ぶ (Priority: P1)
@@ -183,8 +186,8 @@ Participationの意味に収束してほしい。
 - **FR-029**: Event detailは`attending`を「参加する」、`considering`を「気になる」と表示しなければならない。
 - **FR-030**: Event detailは既存Participationの取り消しを「参加をやめる」と表示しなければならない。
 - **FR-031**: 不在とParticipationの読み取り失敗を区別できなければならない。
-- **FR-032**: My Calendarには呼び出し元自身のParticipation由来Occurrence itemだけを表示し、Personal Scheduleは別のsourceとして
-  維持しなければならない。
+- **FR-032**: My Calendarには呼び出し元自身のParticipation由来Occurrence itemだけを表示しなければならない。
+  Personal Scheduleは My Calendar に表示しない（2026-12-17 の画面の縮小・Issue #1038 で合成を終了）。
 - **FR-033**: Participationが存在しない場合、Participation calendar itemを作成してはならない。
 - **FR-034**: 現行の即時選択型Participation interactionでは、選択成功を反映してSheetを閉じ、単独のsuccess notificationを
   表示しません。これはこのauthority cutoverにおける現行runtime behaviorを記録するもので、global success-notice要件を

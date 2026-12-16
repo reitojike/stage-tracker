@@ -8,11 +8,8 @@ import {
   resolveCalendarMonthAndDate,
   tokyoYearMonthOf,
 } from "@/app/_lib/calendar-grid";
-import {
-  loadCalendarOccurrences,
-  loadCalendarSchedule,
-} from "./_lib/calendar-loader";
-import { SharedScheduleCalendar } from "./_components/SharedScheduleCalendar";
+import { loadCalendarOccurrences } from "./_lib/calendar-loader";
+import { CalendarView } from "./_components/CalendarView";
 
 interface CalendarPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -64,19 +61,19 @@ export default async function CalendarPage({
     );
   }
 
-  const [occurrenceState, scheduleState] = await Promise.all([
-    loadCalendarOccurrences(supabase, userResult.value, gridStart, gridEnd),
-    loadCalendarSchedule(supabase, gridStart, gridEnd, userResult.value),
-  ]);
+  const occurrenceState = await loadCalendarOccurrences(
+    supabase,
+    userResult.value,
+    gridStart,
+    gridEnd,
+  );
 
   return (
-    <SharedScheduleCalendar
+    <CalendarView
       month={month}
       today={now.todayTokyoDate}
       selectedDate={selectedDate}
-      userId={userResult.value}
       occurrenceState={occurrenceState}
-      scheduleState={scheduleState}
     />
   );
 }
