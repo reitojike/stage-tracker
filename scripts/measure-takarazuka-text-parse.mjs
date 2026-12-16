@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PAGES_DIR = path.join(
   REPO_ROOT,
-  'apps/web/src/workflows/official-import/adapters/__fixtures__/takarazuka-2026-12',
+  'apps/web/src/workflows/official-import/adapters/__fixtures__/takarazuka-synthetic',
 );
 
 const OPPORTUNITY_FIELDS = [

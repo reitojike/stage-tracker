@@ -170,8 +170,8 @@ describe("Takarazuka Friends PDF adapter", () => {
     ).toThrow(SourceParseFailure);
   });
 
-  it("reads the December schedule directly from PDF bytes", async () => {
-    const fixture = path.join(fixtures, "takarazuka-2026-12");
+  it("reads the synthetic schedule directly from PDF bytes", async () => {
+    const fixture = path.join(fixtures, "takarazuka-synthetic");
     const result = await takarazukaPdfProvider.extractTakarazukaFriends(
       readFileSync(path.join(fixture, "schedule.pdf")),
     );

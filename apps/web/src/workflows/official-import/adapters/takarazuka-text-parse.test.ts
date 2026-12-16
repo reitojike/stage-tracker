@@ -12,10 +12,10 @@ import {
 
 const FIXTURE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "__fixtures__/takarazuka-2026-12",
+  "__fixtures__/takarazuka-synthetic",
 );
 
-function loadDecember2026FixturePages(): readonly TakarazukaSchedulePage[] {
+function loadSyntheticPages(): readonly TakarazukaSchedulePage[] {
   const files = readdirSync(FIXTURE_DIR)
     .filter((name) => /^p\d+\.txt$/u.test(name))
     .sort((a, b) => {
@@ -46,8 +46,8 @@ function countDatedMilestones(
 }
 
 describe("Takarazuka Friends schedule text parser", () => {
-  it("extracts all 16 productions, 47 opportunities, and 90 dated milestones from the 2026-12 fixture", () => {
-    const pages = loadDecember2026FixturePages();
+  it("extracts all 16 productions, 47 opportunities, and 90 dated milestones from the synthetic schedule", () => {
+    const pages = loadSyntheticPages();
     expect(pages).toHaveLength(14);
 
     const extraction = parseTakarazukaSchedulePages(pages);
@@ -56,22 +56,22 @@ describe("Takarazuka Friends schedule text parser", () => {
     expect(
       extraction.productions.map((p) => `${p.title} @ ${p.venue}`),
     ).toEqual([
-      "『陽炎のごとく』－長州青春譜－『Buena Vista!!』 @ 宝塚大劇場",
-      "『あぶない刑事』『PURE LOVE!!』－清らかなる愛の軌跡－ @ 宝塚大劇場",
-      "『天穹のアルテミス』『Belle Époque』 @ 東京宝塚劇場",
-      "『The London Way』『Ivresse Vague』 @ 東京宝塚劇場",
-      "『大奥』 @ 東京国際フォーラム",
-      "『Ave Mare!』－SEAからの輝き－ @ Kanadevia Hall",
-      "『大奥』 @ 梅田芸術劇場メインホール",
-      "『Ave Mare!』－SEAからの輝き－ @ 梅田芸術劇場メインホール",
-      "『I am Heathcliff』 @ 豊島区立芸術文化劇場",
-      "『I am Heathcliff』 @ 梅田芸術劇場シアター・ドラマシティ",
-      "『にぎたつの海に月出づ』 @ 梅田芸術劇場シアター・ドラマシティ",
-      "『にぎたつの海に月出づ』 @ 日本青年館ホール",
-      "『宝塚音楽学校 第113期生 文化祭』 @ 宝塚バウホール",
-      "『トークスペシャル in 宝塚』月組 @ 宝塚ホテル",
-      "『トークスペシャル in 宝塚』宙組 @ 宝塚ホテル",
-      "『ステージトーク in 東京』花組 @ 日経ホール",
+      "『風の時計』－朝－『Blue Sky』 @ 宝塚大劇場",
+      "『星の坂』『白い帆』－春－ @ 宝塚大劇場",
+      "『小舟』『Moon River』 @ 東京宝塚劇場",
+      "『雪の橋』『銀の森』 @ 東京宝塚劇場",
+      "『金の鍵』 @ 東劇場",
+      "『金の鍵』 @ 西劇場",
+      "『南の灯』－夏－ @ 南劇場",
+      "『南の灯』－夏－ @ 北劇場",
+      "『Green Lake』 @ 豊島区立芸術文化劇場",
+      "『Green Lake』 @ 丘劇場",
+      "『木の実』 @ 海劇場",
+      "『木の実』 @ 空劇場",
+      "『試演会』 @ 宝塚バウホール",
+      "『トークスペシャル 冬』月組 @ 宝塚ホテル",
+      "『トークスペシャル 冬』宙組 @ 宝塚ホテル",
+      "『ステージトーク 春』花組 @ 日経ホール",
     ]);
 
     const allOpportunities = extraction.productions.flatMap(
@@ -126,20 +126,20 @@ describe("Takarazuka Friends schedule text parser", () => {
     }
 
     // Detail page venue spelling overrides summary alias
-    const heathcliffTokyo = extraction.productions.find(
-      (p) => p.title === "『I am Heathcliff』" && p.startsOn === "2027-02-09",
+    const lakeTokyo = extraction.productions.find(
+      (p) => p.title === "『Green Lake』" && p.startsOn === "2027-02-09",
     );
-    expect(heathcliffTokyo?.venue).toBe("豊島区立芸術文化劇場");
-    expect(heathcliffTokyo?.opportunities[0]?.applicationStartDate).toBe(
+    expect(lakeTokyo?.venue).toBe("豊島区立芸術文化劇場");
+    expect(lakeTokyo?.opportunities[0]?.applicationStartDate).toBe(
       "2026-12-19",
     );
-    expect(heathcliffTokyo?.opportunities[2]?.saleStartDate).toBe("2027-01-03");
+    expect(lakeTokyo?.opportunities[2]?.saleStartDate).toBe("2027-01-03");
 
     // Cross-year dates: Nov/Dec -> 2026, Jan+ -> 2027
-    const ohokuTokyo = extraction.productions.find(
-      (p) => p.title === "『大奥』" && p.venue === "東京国際フォーラム",
+    const keyEast = extraction.productions.find(
+      (p) => p.title === "『金の鍵』" && p.venue === "東劇場",
     );
-    expect(ohokuTokyo?.opportunities[0]).toMatchObject({
+    expect(keyEast?.opportunities[0]).toMatchObject({
       phase: "lottery1",
       applicationStartDate: "2026-11-28",
       applicationStartTime: "10:00",
@@ -149,7 +149,7 @@ describe("Takarazuka Friends schedule text parser", () => {
       resultAnnouncementTime: "10:00",
       evidencePageNumber: 9,
     });
-    expect(ohokuTokyo?.opportunities[3]).toMatchObject({
+    expect(keyEast?.opportunities[3]).toMatchObject({
       phase: "general_sale",
       saleStartDate: "2026-12-13",
       saleStartTime: null,
@@ -168,7 +168,7 @@ describe("Takarazuka Friends schedule text parser", () => {
   });
 
   it("produces identical output via parseTakarazukaSchedulePageTexts", () => {
-    const pages = loadDecember2026FixturePages();
+    const pages = loadSyntheticPages();
     const fromPages = parseTakarazukaSchedulePages(pages);
     const fromTexts = parseTakarazukaSchedulePageTexts(
       pages.map((p) => p.text),
@@ -176,10 +176,22 @@ describe("Takarazuka Friends schedule text parser", () => {
     expect(fromTexts).toEqual(fromPages);
   });
 
+  it("rejects an unmatched summary entry when the page 5 advance heading changes", () => {
+    const pages = loadSyntheticPages().map((page) =>
+      page.pageNumber === 5
+        ? { ...page, text: page.text.replace("先行販売", "先行受付") }
+        : page,
+    );
+    expect(pages[4]?.text).toContain("先行受付");
+    expect(() => parseTakarazukaSchedulePages(pages)).toThrow(
+      SourceParseFailure,
+    );
+  });
+
   it("fails closed on empty input, missing summary, missing details, or weekday contradiction", () => {
     expect(() => parseTakarazukaSchedulePages([])).toThrow(SourceParseFailure);
 
-    const pages = loadDecember2026FixturePages();
+    const pages = loadSyntheticPages();
     const summaryOnly = pages.slice(0, 1);
     expect(() => parseTakarazukaSchedulePages(summaryOnly)).toThrow(
       SourceParseFailure,

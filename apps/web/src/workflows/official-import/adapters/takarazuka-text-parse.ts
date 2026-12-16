@@ -1327,6 +1327,10 @@ export function parseTakarazukaSchedulePages(
     });
   }
 
+  if (usedSummaryIndices.size !== summaryEntries.length) {
+    throw new SourceParseFailure();
+  }
+
   const productions = matched
     .sort((a, b) => a.orderIndex - b.orderIndex)
     .map((entry) => entry.production);
