@@ -70,7 +70,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     id: "event.cynhn.calendar",
     canonicalUrl: "https://cynhn.com/vertical_calendar",
     allowedOrigin: "https://cynhn.com",
-    allowedPathPrefixes: ["/vertical_calendar", "/contents/"],
+    // `/vertical_calendar/<year>/<month>` is the next-month page.
+    allowedPathPrefixes: [
+      "/vertical_calendar",
+      "/vertical_calendar/",
+      "/contents/",
+    ],
     adapter: "http_html",
     extractor: "skiyaki_calendar",
     domainKind: "event",

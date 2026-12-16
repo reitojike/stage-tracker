@@ -12,9 +12,12 @@ import {
 } from "./schedule-entry-form";
 import {
   deletePersonalScheduleEntry,
-  insertPersonalScheduleEntry,
   updatePersonalScheduleEntry,
 } from "./schedule-entry-write";
+import {
+  creationStoppedError,
+  PERSONAL_SCHEDULE_CREATION_REJECTED_JA,
+} from "./schedule-creation-stopped";
 import { ActionError } from "@/lib/action-error";
 import {
   affectedReadSurfaces,
@@ -42,18 +45,15 @@ function resolveTemporalOrThrow(
   return result.value;
 }
 
+/**
+ * 個人予定の新規作成は停止済み（Issue #1036、Spec 007）。画面から作成導線を
+ * 外したうえで、画面を経由しない呼び出しも DB に触れずに拒否する。
+ * 既存予定の編集・削除は下の action で従来どおり扱う。
+ */
 export const createScheduleEntryAction = authActionClient
   .inputSchema(scheduleEntryFormSchema)
-  .action(async ({ parsedInput, ctx }) => {
-    const temporal = resolveTemporalOrThrow(parsedInput);
-    await insertPersonalScheduleEntry(ctx.supabase, ctx.userId, {
-      title: parsedInput.title,
-      memo: normalizeMemo(parsedInput.memo),
-      blocking: parsedInput.blocking,
-      temporal,
-    });
-    revalidateReadSurfaces(affectedReadSurfaces.scheduleEntryCreate());
-    redirect(CALENDAR_PATH);
+  .action(async () => {
+    throw creationStoppedError(PERSONAL_SCHEDULE_CREATION_REJECTED_JA);
   });
 
 export const updateScheduleEntryAction = authActionClient

@@ -223,9 +223,9 @@ stage-tracker の役割はカタログ（イベント情報・チケット販売
 | ------------------------------------------------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Spec 001](../001-occurrence-participation/spec.md)          | 参加（Occurrence Participation） | 個人状態としての参加（`attending` / `considering` の保持）は廃止する。既存の参加データは移行せず廃止し、「参加する」は本仕様の一度だけの登録操作へ置き換わる。招待機能も廃止する。 |
 | [Spec 004](../004-calendar-month-grid/spec.md)               | カレンダー月表示                 | アプリ内での予定の閲覧は Google カレンダー側へ移る方向で縮小予定。個人予定・共有予定の表示は後続の画面縮小で外れる。個人状態を持たないため、参加予定の一覧も持たない。             |
-| [Spec 007](../007-personal-schedule-lifecycle/spec.md)       | 個人予定                         | 段階的廃止の予定。新規作成停止 → 既存個人予定の ICS 書き出しによる移行手段提供 → 画面削除 → テーブル・RLS・RPC 削除の順で別 Issue にて段階的に行う。                               |
-| [Spec 012](../012-personal-schedule-sharing-privacy/spec.md) | 個人予定の共有                   | 段階的廃止の予定。Spec 007 / Spec 013 と同じ移行順序に沿って別 Issue で段階的に行う。                                                                                              |
-| [Spec 013](../013-schedule-contact-registration/spec.md)     | 共有相手登録                     | 段階的廃止の予定。Spec 007 / Spec 012 と同じ移行順序に沿って別 Issue で段階的に行う。                                                                                              |
+| [Spec 007](../007-personal-schedule-lifecycle/spec.md)       | 個人予定                         | 段階的廃止中。新規作成停止（Issue #1036 で実施済み）→ 既存個人予定の ICS 書き出しによる移行手段提供 → 画面削除 → テーブル・RLS・RPC 削除の順で別 Issue にて段階的に行う。          |
+| [Spec 012](../012-personal-schedule-sharing-privacy/spec.md) | 個人予定の共有                   | 段階的廃止中。Spec 007 / Spec 013 と同じ移行順序に沿って別 Issue で段階的に行う（新規作成停止は Issue #1036 で実施済み）。                                                         |
+| [Spec 013](../013-schedule-contact-registration/spec.md)     | 共有相手登録                     | 段階的廃止中。Spec 007 / Spec 012 と同じ移行順序に沿って別 Issue で段階的に行う（新規作成停止は Issue #1036 で実施済み）。                                                         |
 
 その他、Event / Occurrence の基本属性と中止の可逆性は [Spec 005](../005-event-occurrence-lifecycle/spec.md)、
 利用者アカウントと認証境界は [Spec 009](../009-authentication-account-access/spec.md) に引き続き従う。

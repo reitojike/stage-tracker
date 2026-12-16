@@ -23,22 +23,29 @@ Share Sheet、recipient list、loading / error / empty state、成功・失敗�
 boundary、migration、RPC、action、component、route、tests は current behavior を裏付ける
 supporting evidence であり、この文書へ mechanics として再定義しません。
 
-## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036）
 
-この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していません。
-個人予定の共有（Personal Schedule sharing）は段階的廃止の予定です。予定の共有は Google カレンダー側で
-完結させる方針であり、「参加する」操作による Google カレンダーへの一度だけの登録は [「参加する」操作による Google カレンダー登録仕様（Spec 014）](../014-attendance-google-calendar-registration/spec.md) に定めています。
+個人予定の共有（Personal Schedule sharing）は 2026-12-14 の決定により段階的に廃止しています。予定の共有は
+Google カレンダー側で完結させる方針であり、「参加する」操作による Google カレンダーへの一度だけの登録は
+[「参加する」操作による Google カレンダー登録仕様（Spec 014）](../014-attendance-google-calendar-registration/spec.md) に定めています。
+
 廃止は、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
 画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue（#1036〜#1039 等）で段階的に行い、
-各段階で本仕様を改訂します。
+各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）を実施した状態です。
+
+- 新しい共有の付与は受け付けません。owner の予定画面には共有を追加する導線を出さず、
+  「予定の共有は Google カレンダーへ」の趣旨の案内を表示します。画面を経由しない共有要求もサーバー側で拒否します。
+- 既存の共有は、この段階では従来どおり閲覧、owner による個別解除、recipient の自己離脱ができます。
+- 以下の Scenario と Requirements は、既存の共有が持つ意味と、既存の共有に対して維持される操作を定義します。
 
 ## User Scenarios & Testing
 
 ### 現在の共有操作と閲覧条件
 
-新しい共有は、owner が登録済みの相手を選んで追加します。共有相手登録の申請・承認・
-呼び名・登録解除は [Spec 013](../013-schedule-contact-registration/spec.md) が所有します。
-利用可能な状態を確認できなければ新操作を止め、旧email入力による共有へ戻しません。
+新しい共有の追加は停止しています（PSH-023）。既存の共有は、停止前に owner が登録済みの相手を
+選んで追加したものです。共有相手登録の申請・承認・呼び名・登録解除は
+[Spec 013](../013-schedule-contact-registration/spec.md) が所有します。
+旧email入力による共有へは戻しません。
 
 共有を通じた閲覧には、予定ごとの明示共有に加え、その共有に対応する現在の有効な登録関係と、
 owner・recipient 双方の有効なaccount が必要です。共有の存在だけでは閲覧できません。
@@ -52,8 +59,8 @@ Personal Schedule entry は private by default です。sharing は entry 単位
 単位の visibility grant であり、share によって entry の owner、identity、時間表現、
 blocking、lifecycle は変わりません。recipient は owner にはなりません。
 
-sharing を開始できるのは entry の owner だけです。新しい共有では、本人が参加する有効な
-登録関係から相手を選択します。メールやraw internal user UUIDを共有先キーとして入力させず、
+sharing を開始できたのは entry の owner だけで、本人が参加する有効な登録関係から相手を
+選択していました。現在は新しい共有を受け付けません。メールやraw internal user UUIDを共有先キーとして入力させず、
 generic directory、全利用者の一覧、partial / fuzzy lookup、generic email-to-user lookup を提供しません。
 初回の登録申請にだけ使う完全一致メールと、その存在推測を抑える受付は Spec 013 の責務です。
 
@@ -62,12 +69,12 @@ share、external email delivery は current behavior ではありません。
 
 ### Scenario 2: share は即時の visibility grant である
 
-登録済みrecipient への successful share は即時に visibility を付与します。
+既存の share は、成立した時点で即時に visibility を付与したものです。
 登録時の相手本人の承認と、予定ごとの明示共有は別です。予定ごとのrecipient approval、
 Invitation、pending acceptance state machine はありません。登録だけでは予定を公開しません。
 
-同じ entry と recipient の active share は一つです。supported な再共有は idempotent で、
-duplicate grant や share-history event を作りません。
+同じ entry と recipient の active share は一つです。duplicate grant や share-history event は
+ありません。新しい共有と再共有は受け付けません（PSH-023）。
 
 ### Scenario 3: owner が recipient を確認・revoke する
 
@@ -90,8 +97,8 @@ recipient は自分自身の share relation だけを self-leave のために re
 
 self-leave は自分の visibility と share relation だけを外す operation です。entry の
 delete ではなく、owner や他 recipient に影響しません。durable な rejection、decline、
-opt-out、share-history は作らず、permanent opt-out でもありません。owner は later に
-同じ entry を、有効な登録関係に基づき再共有できます。
+opt-out、share-history は作りません。新しい共有の追加が停止しているため、自己離脱後に
+同じ entry が再び共有されることはありません。
 
 ### Scenario 5: recipient が読む内容と privacy boundary
 
@@ -111,6 +118,13 @@ source entry より長く存続しません。recipient はその entry を見�
 その sharing consequence を定義しますが、削除の FK や share-row cleanup の mechanics は
 定義しません。
 
+### Scenario 6: 新しい共有を追加しようとすると Google カレンダーへ案内される
+
+owner は自分の entry に新しい recipient を追加できません。owner の予定画面には共有を追加する導線を
+出さず、新しい共有の追加が終了したこと、予定の共有は Google カレンダーで行うこと、既存の共有は
+確認・解除できることを案内します。画面を経由しない共有要求も、共有を作らずに拒否します。
+既存共有の確認、owner の個別解除、recipient の閲覧と自己離脱は、この停止の影響を受けません。
+
 ## Requirements
 
 ### Visibility and targeting
@@ -119,7 +133,8 @@ source entry より長く存続しません。recipient はその entry を見�
   recipient 単位の visibility grant である。
 - **PSH-002**: sharing によって entry の identity、owner、時間表現、blocking、lifecycle は
   変化せず、recipient は owner にならない。
-- **PSH-003**: sharing を開始できるのはowner だけであり、新しい共有は本人が参加する有効な登録関係から相手を選ぶ。
+- **PSH-003**: 既存の共有は owner が本人の参加する有効な登録関係から相手を選んで開始したものであり、
+  owner 以外は共有を開始できない。新しい共有は PSH-023 に従い受け付けない。
 - **PSH-004**: メールやraw internal user UUIDの入力、generic directory、全利用者の一覧、partial /
   fuzzy lookup、generic email-to-user lookup を新規共有先の指定に使わない。
 - **PSH-005**: registered account だけが recipient になり、self-share、pending account、
@@ -129,10 +144,10 @@ source entry より長く存続しません。recipient はその entry を見�
 
 ### Grant and owner management
 
-- **PSH-007**: 登録済み相手へのsuccessful share は予定ごとの追加承認なしに即時visibility grant になる。
+- **PSH-007**: 既存の share は予定ごとの追加承認なしの即時visibility grant である。
   登録時の相手本人の承認は必要であり、登録だけでは予定を公開しない。
-- **PSH-008**: active share は entry と recipient の組ごとに一つであり、supported な再共有は
-  idempotent で duplicate grant / share-history event を作らない。
+- **PSH-008**: active share は entry と recipient の組ごとに一つであり、duplicate grant /
+  share-history event を持たない。
 - **PSH-009**: owner は自分の entry の existing recipients を bounded な email projection
   で確認できる。この projection は対象 entry の existing share relation に限られる。
 - **PSH-010**: owner の revoke は対象 recipient の visibility だけを解除し、entry、owner、
@@ -147,8 +162,7 @@ source entry より長く存続しません。recipient はその entry を見�
   でき、他 recipient の relation、owner の email projection、arbitrary share relation を
   enumerate / manage できない。
 - **PSH-014**: self-leave は自分の share relation と visibility だけを解除して登録関係を維持し、entry delete、
-  owner・他 recipientへの影響、durable rejection / decline / opt-out history、permanent
-  opt-out を導入しない。later re-share を禁止しない。
+  owner・他 recipientへの影響、durable rejection / decline / opt-out history を導入しない。
 
 ### Shared content and read privacy
 
@@ -160,9 +174,8 @@ source entry より長く存続しません。recipient はその entry を見�
   non-owner に区別させない。
 - **PSH-018**: owner hard-delete の後は source entry が存在しないため、share visibility grant
   が recipient に残ってその entry を見せ続けることはない。
-- **PSH-019**: 共有相手登録が利用可能でない場合は画面から新しい共有を追加せず、
-  確認できない状態を利用可能や空の成功として扱わない。既存共有の確認・個別解除・閲覧・
-  自己離脱は維持する。登録済み相手への新しい共有を従来の email 入力へ fallback しない。
+- **PSH-019**: 共有相手登録の利用可否にかかわらず画面から新しい共有を追加しない（PSH-023）。
+  既存共有の確認・個別解除・閲覧・自己離脱は維持する。新しい共有を従来の email 入力へ fallback しない。
 - **PSH-020**: Home・Calendar・共有された予定の詳細へ履歴で戻る場合やタブを再表示する場合、
   共有予定は新しい認証付き読取結果を確認してから表示する。確認中、低速応答、通信断、読取失敗では
   過去の共有予定を再表示しない。自分の予定と入力中の状態は維持し、共有予定の件数・帯・補助ラベルも
@@ -172,6 +185,12 @@ source entry より長く存続しません。recipient はその entry を見�
 - **PSH-022**: すべての共有の閲覧に、当該共有と同じ現在の有効な登録関係と双方の有効なaccount を要求する。
   共有の存在だけや再登録した別の関係では閲覧を許さない。既存共有から相互承認を自動生成せず、
   移行のために未承認共有を自動失効させない。
+
+### Share creation stop
+
+- **PSH-023**: 新しい共有の付与（再共有を含む）は受け付けない。owner の予定画面に共有を追加する導線を
+  提供せず、Google カレンダーへの案内を表示する。画面を経由しない共有要求も共有を作らずに拒否する。
+  この停止は既存共有の閲覧、owner の個別解除、recipient の自己離脱、登録解除による失効を変えない。
 
 ## Cross-domain Boundary
 
@@ -213,10 +232,10 @@ product authority ではありません。
 
 - **SC-001**: private default、entry × recipient grant、owner / recipient の identity と
   lifecycle の分離を説明・検証できる。
-- **SC-002**: owner-onlyの登録済み相手選択、self-share 禁止、registered-only boundary、
-  初回登録のexact-email指定とgeneric lookup 禁止を区別できる。
-- **SC-003**: 登録時の相互承認、予定ごとのimmediate grant と追加承認の不在、entry × recipient の
-  idempotency を区別して検証できる。
+- **SC-002**: 既存共有の owner-only の開始、self-share 禁止、registered-only boundary、
+  generic lookup 禁止を区別できる。
+- **SC-003**: 登録時の相互承認、既存共有の immediate grant と追加承認の不在、entry × recipient の
+  一意性を区別して検証できる。
 - **SC-004**: bounded owner recipient projection、owner revoke、recipient read-only capability、
   self-leave、現在の登録関係を要求する共有read と他 recipient privacy を検証できる。
 - **SC-005**: current full content、blocking override の不在、non-visible / nonexistent の
@@ -225,6 +244,8 @@ product authority ではありません。
   authority boundary が混線していない。
 - **SC-007**: future semantics や implementation mechanics が current product behavior として
   昇格していない。
+- **SC-008**: 新しい共有の付与が画面とサーバー側の両方で受け付けられず、Google カレンダーへの
+  案内が表示され、既存共有の閲覧・個別解除・自己離脱が維持されることを検証できる。
 
 ## Assumptions
 

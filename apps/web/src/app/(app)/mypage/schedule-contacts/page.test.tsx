@@ -9,6 +9,7 @@ import {
   listReceivedScheduleContactRequests,
   listScheduleContacts,
 } from "@/lib/data/reads/scheduleContact";
+import { SCHEDULE_CONTACT_REQUEST_STOPPED_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import Page from "./page";
 const auth = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/server", () => ({
@@ -65,7 +66,15 @@ describe("schedule contact route", () => {
       value: false,
     });
     render(await Page());
-    expect(screen.getByText("共有相手の登録は準備中です")).toBeInTheDocument();
+    expect(
+      screen.getByText("共有相手の登録の受付は終了しました"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${SCHEDULE_CONTACT_REQUEST_STOPPED_JA}既存の予定と共有の確認・解除は引き続き利用できます。`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/準備中|まだ開始していません/)).toBeNull();
     expect(listScheduleContacts).not.toHaveBeenCalled();
     expect(listReceivedScheduleContactRequests).not.toHaveBeenCalled();
     expect(screen.queryByText("request controls")).not.toBeInTheDocument();
@@ -98,6 +107,19 @@ describe("schedule contact route", () => {
     expect(
       screen.getByText(/登録しただけでは予定は共有されません/),
     ).toBeInTheDocument();
+  });
+  it("shows the Google Calendar guidance and offers only request cancellation (Issue #1036)", async () => {
+    render(await Page());
+    expect(
+      screen.getByText(new RegExp(SCHEDULE_CONTACT_REQUEST_STOPPED_JA)),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Google カレンダー/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "送った申請の取り消し" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "登録を申請する" }),
+    ).not.toBeInTheDocument();
   });
   it("does not hide accepted contacts because the independent incoming list failed", async () => {
     vi.mocked(listReceivedScheduleContactRequests).mockResolvedValue({

@@ -12,6 +12,7 @@ import {
 import { toReadErrorVariant } from "@/lib/data/read-result";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
+import { SCHEDULE_CONTACT_REQUEST_STOPPED_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import { RequestContactForm } from "./_components/RequestContactForm";
 import { ReceivedContactRequests } from "./_components/ReceivedContactRequests";
 import { ScheduleContactList } from "./_components/ScheduleContactList";
@@ -56,8 +57,8 @@ export default async function ScheduleContactsPage() {
         {heading}
         <StatePanel
           variant="unavailable"
-          title="共有相手の登録は準備中です"
-          description="登録の受付はまだ開始していません。既存の予定と共有の確認・解除は引き続き利用できます。"
+          title="共有相手の登録の受付は終了しました"
+          description={`${SCHEDULE_CONTACT_REQUEST_STOPPED_JA}既存の予定と共有の確認・解除は引き続き利用できます。`}
         />
       </div>
     );
@@ -69,14 +70,15 @@ export default async function ScheduleContactsPage() {
     <div className="flex flex-col gap-section">
       {heading}
       <p className="text-body-sm text-muted-foreground">
-        相手の承認で登録が完了します。登録しただけでは予定は共有されません。予定ごとに共有する相手を選びます。
+        {SCHEDULE_CONTACT_REQUEST_STOPPED_JA}
+        届いた申請への回答、送った申請の取り消し、登録済みの相手の管理は引き続き利用できます。登録しただけでは予定は共有されません。
       </p>
       <section
         className="flex flex-col gap-sm"
         aria-labelledby="contact-request-heading"
       >
         <SectionHeading id="contact-request-heading">
-          登録を申請する
+          送った申請の取り消し
         </SectionHeading>
         <RequestContactForm />
       </section>

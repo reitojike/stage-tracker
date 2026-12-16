@@ -64,14 +64,24 @@ beforeEach(() => {
 });
 
 describe("contact request controls", () => {
+  it("does not offer a new registration request (Issue #1036)", () => {
+    render(<RequestContactForm />);
+    expect(
+      screen.queryByRole("button", { name: "登録を申請する" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "申請を取り消す" }),
+    ).toBeInTheDocument();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
   it("uses the same acknowledgement for known/unknown emails and has no outgoing list", async () => {
     const user = userEvent.setup();
     render(<RequestContactForm />);
     for (const email of ["known@example.test", "unknown@example.test"]) {
       await user.type(screen.getByRole("textbox"), email);
-      await user.click(screen.getByRole("button", { name: "登録を申請する" }));
+      await user.click(screen.getByRole("button", { name: "申請を取り消す" }));
       expect(await screen.findByRole("status")).toHaveTextContent(
-        "申請を受け付けました。",
+        "取消の操作を受け付けました。",
       );
       expect(screen.getByRole("textbox")).toHaveValue("");
       expect(screen.queryByText(email)).not.toBeInTheDocument();
@@ -79,12 +89,13 @@ describe("contact request controls", () => {
         screen.queryByText(/送信済み|申請中の相手/),
       ).not.toBeInTheDocument();
     }
-    expect(mocks.request).toHaveBeenNthCalledWith(1, {
+    expect(mocks.cancel).toHaveBeenNthCalledWith(1, {
       recipientEmail: "known@example.test",
     });
-    expect(mocks.request).toHaveBeenNthCalledWith(2, {
+    expect(mocks.cancel).toHaveBeenNthCalledWith(2, {
       recipientEmail: "unknown@example.test",
     });
+    expect(mocks.request).not.toHaveBeenCalled();
   });
   it("cancels by the original input email without an existence result", async () => {
     const user = userEvent.setup();
@@ -100,7 +111,7 @@ describe("contact request controls", () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
   it("preserves invalid input on validation error", async () => {
-    mocks.request.mockResolvedValue({
+    mocks.cancel.mockResolvedValue({
       validationErrors: {
         recipientEmail: { _errors: ["入力内容を確認してください。"] },
       },
@@ -108,16 +119,16 @@ describe("contact request controls", () => {
     const user = userEvent.setup();
     render(<RequestContactForm />);
     await user.type(screen.getByRole("textbox"), "bad");
-    await user.click(screen.getByRole("button", { name: "登録を申請する" }));
+    await user.click(screen.getByRole("button", { name: "申請を取り消す" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "メールアドレスを確認してください。",
     );
     expect(screen.getByRole("textbox")).toHaveValue("bad");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
-  it("disables request and cancellation together while a submission is pending", async () => {
+  it("disables the input and cancellation while a submission is pending", async () => {
     let finish: (() => void) | undefined;
-    mocks.request.mockImplementationOnce(
+    mocks.cancel.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finish = () => resolve({ data: { ok: true } });
@@ -126,11 +137,9 @@ describe("contact request controls", () => {
     const user = userEvent.setup();
     render(<RequestContactForm />);
     await user.type(screen.getByRole("textbox"), "a@example.test");
-    await user.click(screen.getByRole("button", { name: "登録を申請する" }));
-    expect(screen.getByRole("button", { name: "申請中…" })).toBeDisabled();
-    expect(
-      screen.getByRole("button", { name: "申請を取り消す" }),
-    ).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "申請を取り消す" }));
+    expect(screen.getByRole("button", { name: "取消中…" })).toBeDisabled();
+    expect(screen.getByRole("textbox")).toBeDisabled();
     await act(async () => {
       finish?.();
     });
