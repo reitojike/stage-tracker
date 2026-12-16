@@ -67,6 +67,40 @@ const candidate: OfficialImportReviewCandidate = {
   blockedReason: null,
 };
 
+function candidateRows() {
+  return within(
+    screen.getByRole("list", { name: "確認待ちの候補" }),
+  ).getAllByRole("listitem");
+}
+
+/** Opens the candidate sheet from its queue row and returns the sheet. */
+async function openCandidate(name: RegExp, index = 0) {
+  const row = within(
+    screen.getByRole("list", { name: "確認待ちの候補" }),
+  ).getAllByRole("button", { name })[index];
+  if (row === undefined) throw new Error("expected a candidate row");
+  fireEvent.click(row);
+  return screen.findByRole("dialog");
+}
+
+async function closeCandidate() {
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "閉じる" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+}
+
+function actionNames(sheet: HTMLElement): string[] {
+  const actions = within(sheet).queryByTestId("candidate-actions");
+  return actions === null
+    ? []
+    : within(actions)
+        .getAllByRole("button")
+        .map((button) => button.textContent ?? "");
+}
+
 describe("OfficialImportReviewQueue", () => {
   beforeEach(() => {
     mockReviewAction.mockReset();
@@ -129,13 +163,13 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(candidateRows()).toHaveLength(2);
     expect(screen.queryByText(/取得時点で変更なし/)).not.toBeInTheDocument();
   });
 
   it.each([null, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] as const)(
     "keeps a marked exact-identity pending no-op visible with hold id %s",
-    (recoveryHoldRunId) => {
+    async (recoveryHoldRunId) => {
       const sourceKey = "kabuki:work:123";
       const markedNoop = {
         ...candidate,
@@ -174,20 +208,21 @@ describe("OfficialImportReviewQueue", () => {
         />,
       );
 
-      expect(screen.getByRole("article")).toBeInTheDocument();
-      expect(screen.getByText(/unchanged/)).toBeInTheDocument();
+      expect(candidateRows()).toHaveLength(1);
+      const sheet = await openCandidate(/Test show|テスト公演/u);
+      expect(within(sheet).getByText(/unchanged/)).toBeInTheDocument();
       expect(
-        screen.getByText("Current Event has no changes"),
+        within(sheet).getByText("Current Event has no changes"),
       ).toBeInTheDocument();
-      expect(screen.getByRole("status")).toHaveTextContent(
+      expect(within(sheet).getByRole("status")).toHaveTextContent(
         "再確認が必要です。",
       );
-      expect(screen.getAllByRole("button")).toHaveLength(2);
+      expect(actionNames(sheet)).toEqual(["承認して反映", "却下"]);
       expect(markedNoop.plan.hasChanges).toBe(false);
     },
   );
 
-  it("keeps an identity-blocked marker blocked and without approval controls", () => {
+  it("keeps an identity-blocked marker blocked and without approval controls", async () => {
     const blocked = {
       ...candidate,
       sourceId: "event.kabuki-bito.schedule",
@@ -204,11 +239,20 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
       "identity remains blocked",
     );
-    expect(screen.getByRole("status")).toHaveTextContent("再確認が必要です。");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(within(sheet).getByRole("status")).toHaveTextContent(
+      "再確認が必要です。",
+    );
+    expect(
+      within(sheet)
+        .getAllByRole("button")
+        .map(
+          (button) => button.getAttribute("aria-label") ?? button.textContent,
+        ),
+    ).toEqual(["閉じる"]);
   });
 
   it.each([
@@ -229,7 +273,7 @@ describe("OfficialImportReviewQueue", () => {
     },
   ])(
     "preserves existing apply controls for marked $applyStatus candidates",
-    (state) => {
+    async (state) => {
       const candidateWithStatus = {
         ...candidate,
         sourceId: "event.kabuki-bito.schedule",
@@ -258,22 +302,25 @@ describe("OfficialImportReviewQueue", () => {
         />,
       );
 
-      const cards = screen.getAllByRole("article");
-      const baseline = cards[0];
-      const marked = cards[1];
+      expect(candidateRows()).toHaveLength(2);
       const expectedChange = candidateWithStatus.plan.changes[0];
-      if (!baseline || !marked || !expectedChange) {
-        throw new Error("Expected both cards and a planned change.");
+      if (!expectedChange) {
+        throw new Error("Expected a planned change.");
       }
+      const baseline = await openCandidate(/テスト公演/u, 0);
+      const baselineActions = actionNames(baseline);
+      expect(
+        within(baseline).queryByText("再確認が必要です。"),
+      ).not.toBeInTheDocument();
+      await closeCandidate();
+      const marked = await openCandidate(/テスト公演/u, 1);
       expect(
         within(marked).getByText("再確認が必要です。"),
       ).toBeInTheDocument();
       expect(within(marked).getByText(/create/)).toBeInTheDocument();
       expect(within(marked).getByText(expectedChange)).toBeInTheDocument();
       expect(candidateWithStatus.plan.hasChanges).toBe(true);
-      expect(marked.querySelectorAll("button")).toHaveLength(
-        baseline.querySelectorAll("button").length,
-      );
+      expect(actionNames(marked)).toEqual(baselineActions);
     },
   );
 
@@ -317,10 +364,12 @@ describe("OfficialImportReviewQueue", () => {
     expect(
       screen.getByText("確認が必要な候補はありません"),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "確認待ちの候補" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("does not collapse a matching plan when the catalog source identity differs", () => {
+  it("does not collapse a matching plan when the catalog source identity differs", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -354,12 +403,14 @@ describe("OfficialImportReviewQueue", () => {
     expect(
       screen.queryByText(/取得時点で変更なし 1件/),
     ).not.toBeInTheDocument();
+    expect(candidateRows()).toHaveLength(1);
+    const sheet = await openCandidate(/テスト公演/u);
     expect(
-      screen.getByRole("heading", { name: "テスト公演" }),
+      within(sheet).getByRole("heading", { name: "テスト公演" }),
     ).toBeInTheDocument();
   });
 
-  it("presents source, proposal, diff, evidence, match and Jev as supporting evidence", () => {
+  it("presents source, proposal, diff, evidence, match and Jev as supporting evidence", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -387,24 +438,30 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getByText("テスト公演")).toBeInTheDocument();
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).getByText("テスト公演")).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "公式情報を開く" }),
+      within(sheet).getByRole("link", { name: "公式情報を開く" }),
     ).toHaveAttribute("href", candidate.canonicalUrl);
-    expect(screen.getByText("新しいイベントを作成")).toBeInTheDocument();
-    expect(screen.getByText(/2026年10月 \/ テスト公演/)).toBeInTheDocument();
+    expect(within(sheet).getByText("新しいイベントを作成")).toBeInTheDocument();
     expect(
-      screen.getByText("Jev参考情報（判定の根拠ではありません）"),
+      within(sheet).getByText(/2026年10月 \/ テスト公演/),
     ).toBeInTheDocument();
-    expect(screen.getByText("信頼度 82%")).toBeInTheDocument();
     expect(
-      screen.getByText("現在の対象: なし（新規候補）"),
+      within(sheet).getByText("Jev参考情報（判定の根拠ではありません）"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/開演.*10:00.*開場.*9:30/)).toBeInTheDocument();
+    expect(within(sheet).getByText("信頼度 82%")).toBeInTheDocument();
+    expect(
+      within(sheet).getByText("現在の対象: なし（新規候補）"),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(/開演.*10:00.*開場.*9:30/),
+    ).toBeInTheDocument();
   });
 
-  it("uses the narrow review action and reports approval", async () => {
+  it("approves with the narrow review action, then starts apply with candidate ID only", async () => {
     mockReviewAction.mockResolvedValue({ data: { reviewStatus: "approved" } });
+    mockApplyAction.mockResolvedValue({ data: { workflowRunId: "run-1" } });
     render(
       <OfficialImportReviewQueue
         state={{ variant: "populated", data: [candidate] }}
@@ -413,17 +470,110 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "承認" }));
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "承認して反映" }),
+    );
     await waitFor(() =>
       expect(mockReviewAction).toHaveBeenCalledWith({
         candidateId: candidate.id,
         decision: "approved",
       }),
     );
-    expect(await screen.findByText("承認しました。")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockApplyAction).toHaveBeenCalledWith({
+        candidateId: candidate.id,
+      }),
+    );
+    expect(mockReviewAction).toHaveBeenCalledOnce();
+    expect(mockApplyAction).toHaveBeenCalledOnce();
+    const [reviewOrder] = mockReviewAction.mock.invocationCallOrder;
+    const [applyOrder] = mockApplyAction.mock.invocationCallOrder;
+    expect(reviewOrder).toBeLessThan(applyOrder ?? 0);
+    expect(
+      await within(sheet).findByText("承認しました。反映処理を開始しました。"),
+    ).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledOnce();
   });
 
-  it("shows bounded current target data for an update candidate", () => {
+  it("does not start apply when approval fails", async () => {
+    mockReviewAction.mockResolvedValue({
+      serverError: { message: "承認できませんでした。" },
+    });
+    render(
+      <OfficialImportReviewQueue
+        state={{ variant: "populated", data: [candidate] }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "承認して反映" }),
+    );
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "承認できませんでした。",
+    );
+    expect(mockApplyAction).not.toHaveBeenCalled();
+    expect(mockRefresh).not.toHaveBeenCalled();
+    expect(
+      within(sheet).getByRole("button", { name: "承認して反映" }),
+    ).toBeEnabled();
+  });
+
+  it("reports a failed apply start after a successful approval", async () => {
+    mockReviewAction.mockResolvedValue({ data: { reviewStatus: "approved" } });
+    mockApplyAction.mockResolvedValue({
+      serverError: { message: "反映を開始できませんでした。" },
+    });
+    render(
+      <OfficialImportReviewQueue
+        state={{ variant: "populated", data: [candidate] }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "承認して反映" }),
+    );
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "反映を開始できませんでした。",
+    );
+    expect(within(sheet).getByText("承認しました。")).toBeInTheDocument();
+    expect(mockReviewAction).toHaveBeenCalledOnce();
+    expect(mockApplyAction).toHaveBeenCalledOnce();
+    // The refreshed approved candidate offers the existing apply retry.
+    expect(mockRefresh).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a pending candidate with the narrow review action", async () => {
+    mockReviewAction.mockResolvedValue({ data: { reviewStatus: "rejected" } });
+    render(
+      <OfficialImportReviewQueue
+        state={{ variant: "populated", data: [candidate] }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(within(sheet).getByRole("button", { name: "却下" }));
+    await waitFor(() =>
+      expect(mockReviewAction).toHaveBeenCalledWith({
+        candidateId: candidate.id,
+        decision: "rejected",
+      }),
+    );
+    expect(
+      await within(sheet).findByText("却下しました。"),
+    ).toBeInTheDocument();
+    expect(mockApplyAction).not.toHaveBeenCalled();
+  });
+
+  it("shows bounded current target data for an update candidate", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -462,14 +612,19 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getByText("現在の公演名")).toBeInTheDocument();
-    expect(screen.getByText("catalog:event-123")).toBeInTheDocument();
-    expect(screen.getByText("現在の会場")).toBeInTheDocument();
-    expect(screen.getByText("2026-09-30〜2026-10-01")).toBeInTheDocument();
-    expect(screen.getByText(/開演.*9:00.*終演.*11:30/)).toBeInTheDocument();
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).getByText("現在の公演名")).toBeInTheDocument();
+    expect(within(sheet).getByText("catalog:event-123")).toBeInTheDocument();
+    expect(within(sheet).getByText("現在の会場")).toBeInTheDocument();
+    expect(
+      within(sheet).getByText("2026-09-30〜2026-10-01"),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(/開演.*9:00.*終演.*11:30/),
+    ).toBeInTheDocument();
   });
 
-  it("shows proposed and current selected occurrence locators for a ticket update", () => {
+  it("shows proposed and current selected occurrence locators for a ticket update", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -541,23 +696,32 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getByText(/2026-10-01T10:00:00\+09:00/)).toBeInTheDocument();
-    expect(screen.getByText(/2026-10-02T11:00:00\+09:00/)).toBeInTheDocument();
+    const sheet = await openCandidate(/提案先公演/u);
     expect(
-      screen.getByText(/application_close: 2026-09-19/),
+      within(sheet).getByText(/2026-10-01T10:00:00\+09:00/),
     ).toBeInTheDocument();
-    expect(screen.getByText("提案先公演")).toBeInTheDocument();
-    expect(screen.getByText(/現在の対象公演/)).toHaveTextContent(
+    expect(
+      within(sheet).getByText(/2026-10-02T11:00:00\+09:00/),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(/application_close: 2026-09-19/),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        within(sheet).getByRole("region", { name: "現在の対象" }),
+      ).getByText("提案先公演"),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText(/現在の対象公演/)).toHaveTextContent(
       "cynhn:old-event",
     );
     expect(
-      screen.getByText("https://example.test/proposed-ticket"),
+      within(sheet).getByText("https://example.test/proposed-ticket"),
     ).toBeInTheDocument();
-    expect(screen.getByText("提案メモ")).toBeInTheDocument();
+    expect(within(sheet).getByText("提案メモ")).toBeInTheDocument();
     expect(
-      screen.getByText("https://example.test/current-ticket"),
+      within(sheet).getByText("https://example.test/current-ticket"),
     ).toBeInTheDocument();
-    expect(screen.getByText("現在メモ")).toBeInTheDocument();
+    expect(within(sheet).getByText("現在メモ")).toBeInTheDocument();
   });
 
   it("starts the approved candidate apply workflow with candidate ID only", async () => {
@@ -583,14 +747,17 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "カタログへ反映" }));
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "カタログへ反映" }),
+    );
     await waitFor(() =>
       expect(mockApplyAction).toHaveBeenCalledWith({
         candidateId: candidate.id,
       }),
     );
     expect(
-      await screen.findByText("反映処理を開始しました。"),
+      await within(sheet).findByText("反映処理を開始しました。"),
     ).toBeInTheDocument();
     expect(mockReviewAction).not.toHaveBeenCalled();
   });
@@ -613,11 +780,17 @@ describe("OfficialImportReviewQueue", () => {
       );
     }
 
-    async function startApply() {
-      fireEvent.click(screen.getByRole("button", { name: "カタログへ反映" }));
+    // Starts the apply from the candidate sheet, then closes the sheet so the
+    // queue-level result checks are reachable again.
+    async function startApply(index = 0) {
+      const sheet = await openCandidate(/テスト公演/u, index);
+      fireEvent.click(
+        within(sheet).getByRole("button", { name: "カタログへ反映" }),
+      );
       expect(
-        await screen.findByText("反映処理を開始しました。"),
+        await within(sheet).findByText("反映処理を開始しました。"),
       ).toBeInTheDocument();
+      await closeCandidate();
     }
 
     it("reports start separately and checks the run only on manual request", async () => {
@@ -778,7 +951,13 @@ describe("OfficialImportReviewQueue", () => {
         />,
       );
 
-      await startApply();
+      const sheet = await openCandidate(/テスト公演/u);
+      fireEvent.click(
+        within(sheet).getByRole("button", { name: "カタログへ反映" }),
+      );
+      expect(
+        await within(sheet).findByText("反映処理を開始しました。"),
+      ).toBeInTheDocument();
       // The refreshed loader no longer returns the quickly applied candidate.
       rerender(
         <OfficialImportReviewQueue
@@ -788,7 +967,16 @@ describe("OfficialImportReviewQueue", () => {
           applyResultAction={mockApplyResultAction}
         />,
       );
-      expect(screen.queryByRole("article")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("list", { name: "確認待ちの候補" }),
+      ).not.toBeInTheDocument();
+      // The open sheet keeps the last copy of the candidate and its notice.
+      expect(
+        within(screen.getByRole("dialog")).getByText(
+          "反映処理を開始しました。",
+        ),
+      ).toBeInTheDocument();
+      await closeCandidate();
       expect(
         screen.getAllByRole("button", { name: "反映結果を確認" }),
       ).toHaveLength(1);
@@ -824,18 +1012,13 @@ describe("OfficialImportReviewQueue", () => {
         />,
       );
 
-      const [firstStart, secondStart] = screen.getAllByRole("button", {
-        name: "カタログへ反映",
-      });
-      if (firstStart === undefined || secondStart === undefined)
-        throw new Error("expected two start buttons");
-      fireEvent.click(firstStart);
+      await startApply(0);
       await waitFor(() =>
         expect(
           screen.getAllByRole("button", { name: "反映結果を確認" }),
         ).toHaveLength(1),
       );
-      fireEvent.click(secondStart);
+      await startApply(1);
       await waitFor(() =>
         expect(
           screen.getAllByRole("button", { name: "反映結果を確認" }),
@@ -893,7 +1076,7 @@ describe("OfficialImportReviewQueue", () => {
     });
   });
 
-  it("requires a fresh candidate after material review-to-apply drift", () => {
+  it("requires a fresh candidate after material review-to-apply drift", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -913,14 +1096,15 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
       "新しい候補を取り込み、再確認してください",
     );
     expect(
-      screen.queryByRole("button", { name: "反映を再試行" }),
+      within(sheet).queryByRole("button", { name: "反映を再試行" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "対応不要として閉じる" }),
+      within(sheet).getByRole("button", { name: "対応不要として閉じる" }),
     ).toBeInTheDocument();
   });
 
@@ -945,8 +1129,9 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
+    const sheet = await openCandidate(/テスト公演/u);
     fireEvent.click(
-      screen.getByRole("button", { name: "対応不要として閉じる" }),
+      within(sheet).getByRole("button", { name: "対応不要として閉じる" }),
     );
     await waitFor(() =>
       expect(mockDismissAction).toHaveBeenCalledWith({
@@ -958,7 +1143,7 @@ describe("OfficialImportReviewQueue", () => {
     expect(mockReviewAction).not.toHaveBeenCalled();
   });
 
-  it("does not offer dismissal before an apply has failed", () => {
+  it("does not offer dismissal before an apply has failed", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -970,8 +1155,12 @@ describe("OfficialImportReviewQueue", () => {
         dismissAction={mockDismissAction}
       />,
     );
+    const sheet = await openCandidate(/テスト公演/u);
     expect(
-      screen.queryByRole("button", { name: "対応不要として閉じる" }),
+      within(sheet).getByRole("button", { name: "カタログへ反映" }),
+    ).toBeInTheDocument();
+    expect(
+      within(sheet).queryByRole("button", { name: "対応不要として閉じる" }),
     ).not.toBeInTheDocument();
   });
 
@@ -995,7 +1184,10 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "反映を再試行" }));
+    const sheet = await openCandidate(/テスト公演/u);
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "反映を再試行" }),
+    );
     await waitFor(() =>
       expect(mockApplyAction).toHaveBeenCalledWith({
         candidateId: candidate.id,
@@ -1003,7 +1195,7 @@ describe("OfficialImportReviewQueue", () => {
     );
   });
 
-  it("does not offer approval for an identity-blocked candidate", () => {
+  it("does not offer approval for an identity-blocked candidate", async () => {
     render(
       <OfficialImportReviewQueue
         state={{
@@ -1022,14 +1214,19 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
+    // The row names why the candidate cannot be approved.
+    expect(candidateRows()[0]).toHaveTextContent(
+      "手動登録イベントとの同一性を確定できないため、承認できません。",
+    );
+    const sheet = await openCandidate(/テスト公演/u);
     expect(
-      screen.queryByRole("button", { name: "承認" }),
+      within(sheet).queryByRole("button", { name: "承認して反映" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "取り込み不要として却下" }),
+      within(sheet).queryByRole("button", { name: "取り込み不要として却下" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText(
+      within(sheet).getByText(
         "手動登録イベントとの同一性を確定できないため、承認できません。",
       ),
     ).toBeInTheDocument();
@@ -1066,11 +1263,12 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
+    const sheet = await openCandidate(/一般販売/u);
     expect(
-      screen.queryByRole("button", { name: "承認" }),
+      within(sheet).queryByRole("button", { name: "承認して反映" }),
     ).not.toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "取り込み不要として却下" }),
+      within(sheet).getByRole("button", { name: "取り込み不要として却下" }),
     );
     await waitFor(() =>
       expect(mockReviewAction).toHaveBeenCalledWith({
@@ -1078,7 +1276,9 @@ describe("OfficialImportReviewQueue", () => {
         decision: "rejected",
       }),
     );
-    expect(await screen.findByText("却下しました。")).toBeInTheDocument();
+    expect(
+      await within(sheet).findByText("却下しました。"),
+    ).toBeInTheDocument();
     expect(mockRefresh).toHaveBeenCalled();
   });
 
@@ -1136,6 +1336,7 @@ describe("OfficialImportReviewQueue", () => {
         lookupEventAction={lookupEventAction}
       />,
     );
+    await openCandidate(/一般販売/u);
     expect(screen.getByText("もしかしてこのEvent？")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Event URL または ID"), {
       target: {
@@ -1180,7 +1381,10 @@ describe("OfficialImportReviewQueue", () => {
         />,
       );
       expect(
-        screen.queryByRole("button", { name: "承認" }),
+        screen.queryByRole("list", { name: "確認待ちの候補" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "承認して反映" }),
       ).not.toBeInTheDocument();
     },
   );

@@ -1,10 +1,12 @@
-import { SectionHeading, StatePanel } from "@stage-tracker/ui";
+import { StatePanel } from "@stage-tracker/ui";
 import type { ReadState } from "@/lib/data/read-result";
 import type {
   KabukiHeldPageReport as Report,
   LatestTicketRun,
 } from "../_lib/held-page-loader";
 
+// 要確認ページの置き場所は Issue #1061 で未決。現行の対応関係を保ち、取得元の
+// 行（取得の状況タブ）の中に置いている。最終判断は PR の見た目確認で行う。
 function HeldPageReport({
   state,
   headingId,
@@ -19,10 +21,15 @@ function HeldPageReport({
   readonly emptyHistory: string;
 }) {
   return (
-    <section className="flex flex-col gap-sm" aria-labelledby={headingId}>
+    <section
+      className="flex flex-col gap-xs pb-compact"
+      aria-labelledby={headingId}
+    >
       <div className="flex flex-col gap-2xs">
-        <SectionHeading id={headingId}>{heading}</SectionHeading>
-        <p className="text-body-sm text-muted-foreground">{description}</p>
+        <h3 id={headingId} className="text-label font-bold">
+          {heading}
+        </h3>
+        <p className="text-label text-muted-foreground">{description}</p>
       </div>
       {state.variant === "unavailable" ? (
         <StatePanel variant="unavailable" title="保留ページを表示できません" />

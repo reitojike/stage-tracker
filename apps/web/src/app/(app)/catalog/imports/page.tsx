@@ -17,6 +17,7 @@ import {
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
 import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
+import { ImportTabs } from "./_components/ImportTabs";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
   KabukiHeldPageReport,
@@ -37,11 +38,20 @@ import {
   loadLatestShochikuTicketRun,
 } from "./_lib/held-page-loader";
 import { loadOfficialImportReviewQueue } from "./_lib/review-loader";
+import { actionableCandidates } from "./_lib/review-display";
 import { loadLatestOfficialImportRunResult } from "./_lib/run-result-loader";
 import type {
   ManualImportSourceId,
   OfficialImportRunResultState,
 } from "./_lib/run-result-types";
+
+function countFailedRuns(
+  states: readonly OfficialImportRunResultState[],
+): number {
+  return states.filter(
+    (state) => state.kind === "loaded" && state.run?.status === "failed",
+  ).length;
+}
 
 async function loadRunResultState(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
@@ -104,70 +114,95 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "event.arcana-project.calendar"),
     loadRunResultState(supabase, "event.sayostay.schedule"),
   ]);
+  const queueState = classifyListReadResult(queue);
+  const runResults = [
+    kabukiRunResult,
+    shochikuTicketRunResult,
+    takarazukaEventRunResult,
+    takarazukaTicketRunResult,
+    memeTokyoRunResult,
+    arcanaProjectRunResult,
+    sayonaraStayTuneRunResult,
+  ];
   return (
-    <div className="flex flex-col gap-section">
-      <div className="flex flex-col gap-sm">
-        <BackLink href="/mypage">マイページへ戻る</BackLink>
-        <PageHeading>公式情報の確認</PageHeading>
-        <p className="text-body-sm text-muted-foreground">
-          公式情報から生成された候補を確認します。承認後に反映を開始すると、最新のカタログ状態で再計画してからEventまたはTicketOpportunityへ反映します。
-        </p>
-      </div>
-      <KabukiManualShadowRun
-        initialResult={kabukiRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <ShochikuTicketManualShadowRun
-        initialResult={shochikuTicketRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <TakarazukaEventManualShadowRun
-        initialResult={takarazukaEventRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <TakarazukaTicketManualShadowRun
-        initialResult={takarazukaTicketRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <MemeTokyoManualShadowRun
-        initialResult={memeTokyoRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <ArcanaProjectManualShadowRun
-        initialResult={arcanaProjectRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <SayonaraStayTuneManualShadowRun
-        initialResult={sayonaraStayTuneRunResult}
-        runResultAction={checkOfficialImportRunResultAction}
-      />
-      <KabukiHeldPageReport
-        state={classifyReadResult(
-          heldPages,
-          (report) => report,
-          (report) => report === null,
-        )}
-      />
-      <ShochikuTicketHeldPageReport
-        state={classifyReadResult(
-          ticketHeldPages,
-          (report) => report,
-          (report) => report === null,
-        )}
-        latestRun={classifyReadResult(
-          latestTicketRun,
-          (run) => run,
-          (run) => run === null,
-        )}
-      />
-      <OfficialImportReviewQueue
-        state={classifyListReadResult(queue)}
-        reviewAction={reviewOfficialImportCandidateAction}
-        applyAction={startOfficialImportApplyAction}
-        dismissAction={dismissFailedOfficialImportCandidateAction}
-        bindAction={bindOfficialImportTicketCandidateAction}
-        lookupEventAction={lookupOfficialImportBindingEventAction}
-        applyResultAction={checkOfficialImportApplyResultAction}
+    <div className="flex flex-col gap-compact">
+      <BackLink href="/mypage">マイページ</BackLink>
+      <PageHeading className="-mt-sm">公式情報の確認</PageHeading>
+      <ImportTabs
+        reviewCount={
+          queueState.variant === "populated"
+            ? actionableCandidates(queueState.data).length
+            : null
+        }
+        failedSourceCount={countFailedRuns(runResults)}
+        reviewPanel={
+          <OfficialImportReviewQueue
+            state={queueState}
+            reviewAction={reviewOfficialImportCandidateAction}
+            applyAction={startOfficialImportApplyAction}
+            dismissAction={dismissFailedOfficialImportCandidateAction}
+            bindAction={bindOfficialImportTicketCandidateAction}
+            lookupEventAction={lookupOfficialImportBindingEventAction}
+            applyResultAction={checkOfficialImportApplyResultAction}
+          />
+        }
+        sourcesPanel={
+          <>
+            <p className="m-0 mb-2xs text-[13px] text-muted-foreground">
+              取得した内容は確認待ちの候補になります。自動で承認・反映はしません。
+            </p>
+            <TakarazukaEventManualShadowRun
+              initialResult={takarazukaEventRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <TakarazukaTicketManualShadowRun
+              initialResult={takarazukaTicketRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
+            <KabukiManualShadowRun
+              initialResult={kabukiRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            >
+              <KabukiHeldPageReport
+                state={classifyReadResult(
+                  heldPages,
+                  (report) => report,
+                  (report) => report === null,
+                )}
+              />
+            </KabukiManualShadowRun>
+            <ShochikuTicketManualShadowRun
+              initialResult={shochikuTicketRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            >
+              <ShochikuTicketHeldPageReport
+                state={classifyReadResult(
+                  ticketHeldPages,
+                  (report) => report,
+                  (report) => report === null,
+                )}
+                latestRun={classifyReadResult(
+                  latestTicketRun,
+                  (run) => run,
+                  (run) => run === null,
+                )}
+              />
+            </ShochikuTicketManualShadowRun>
+            <MemeTokyoManualShadowRun
+              initialResult={memeTokyoRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <ArcanaProjectManualShadowRun
+              initialResult={arcanaProjectRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <SayonaraStayTuneManualShadowRun
+              initialResult={sayonaraStayTuneRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+          </>
+        }
       />
     </div>
   );

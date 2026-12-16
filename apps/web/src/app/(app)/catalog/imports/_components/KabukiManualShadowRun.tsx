@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Button, SectionHeading } from "@stage-tracker/ui";
+import type { ReactNode } from "react";
 import type {
   ManualImportSourceId,
   OfficialImportRunFailureClassification,
@@ -27,6 +27,8 @@ export type OfficialImportRunResultAction = (input: {
 export interface ManualShadowRunProps {
   readonly initialResult: OfficialImportRunResultState;
   readonly runResultAction: OfficialImportRunResultAction;
+  /** Content that belongs to this source, such as its held-page report. */
+  readonly children?: ReactNode;
 }
 
 /** Interval between reads of the latest run while a result is pending. */
@@ -75,7 +77,7 @@ function RunResultSummary({
 }) {
   if (state.kind === "unavailable") {
     return (
-      <p role="alert" className="text-body-sm text-destructive">
+      <p role="alert" className="text-label text-destructive">
         直近の実行結果を読み込めませんでした。
       </p>
     );
@@ -83,9 +85,50 @@ function RunResultSummary({
   const run = state.run;
   if (run === null) {
     return (
-      <p className="text-body-sm text-muted-foreground">
+      <p className="text-label text-muted-foreground">
         まだ実行の記録はありません。
       </p>
+    );
+  }
+  const startedAt = formatDateTime(run.startedAt);
+  if (run.status === "running") {
+    return (
+      <div
+        className="flex flex-col gap-2xs"
+        data-testid="official-import-run-result"
+      >
+        <p role="status" className="text-label text-muted-foreground">
+          実行中・{startedAt}
+        </p>
+        <p className="text-label text-text-tertiary">
+          完了すると自動で結果を表示します。
+        </p>
+      </div>
+    );
+  }
+  if (run.status === "failed") {
+    return (
+      <div
+        className="flex flex-col gap-2xs"
+        data-testid="official-import-run-result"
+      >
+        <p role="alert" className="text-label font-bold text-destructive">
+          取得できませんでした・{startedAt}
+        </p>
+        <p className="text-label text-text-tertiary">
+          {run.failureReason === null
+            ? "失敗の理由は記録されていません"
+            : FAILURE_REASON_LABELS[run.failureReason]}
+          （{FAILURE_CLASSIFICATION_LABELS[run.failureClassification]}）
+        </p>
+        <p className="text-label text-text-tertiary">
+          失敗した段階：
+          {run.failurePhase === null
+            ? "記録なし"
+            : FAILURE_PHASE_LABELS[run.failurePhase]}
+          。候補は作成されていません。
+        </p>
+      </div>
     );
   }
   return (
@@ -93,60 +136,13 @@ function RunResultSummary({
       className="flex flex-col gap-2xs"
       data-testid="official-import-run-result"
     >
-      <dl className="grid grid-cols-[auto_1fr] gap-x-sm gap-y-2xs text-body-sm">
-        <dt className="text-muted-foreground">実行日時</dt>
-        <dd>{formatDateTime(run.startedAt)}</dd>
-        <dt className="text-muted-foreground">状態</dt>
-        <dd>
-          {run.status === "running"
-            ? "実行中"
-            : run.status === "completed"
-              ? "完了"
-              : "失敗"}
-        </dd>
-        {run.status === "completed" ? (
-          <>
-            <dt className="text-muted-foreground">生成された候補</dt>
-            <dd>{run.candidateCount}件</dd>
-            <dt className="text-muted-foreground">保留ページ</dt>
-            <dd>{run.heldPageCount}件</dd>
-          </>
-        ) : null}
-        {run.status === "failed" ? (
-          <>
-            <dt className="text-muted-foreground">失敗した段階</dt>
-            <dd>
-              {run.failurePhase === null
-                ? "記録なし"
-                : FAILURE_PHASE_LABELS[run.failurePhase]}
-            </dd>
-            <dt className="text-muted-foreground">失敗の理由</dt>
-            <dd>
-              {run.failureReason === null
-                ? "記録なし"
-                : FAILURE_REASON_LABELS[run.failureReason]}
-              （{FAILURE_CLASSIFICATION_LABELS[run.failureClassification]}）
-            </dd>
-          </>
-        ) : null}
-      </dl>
-      {run.status === "running" ? (
-        <p role="status" className="text-body-sm">
-          実行中です。完了すると自動で結果を表示します。
-        </p>
-      ) : run.status === "failed" ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          この実行は失敗しました。候補は作成されていません。
-        </p>
-      ) : run.candidateCount === 0 ? (
-        <p role="status" className="text-body-sm">
-          完了しました。新しい候補はありません（変更なし）。
-        </p>
-      ) : (
-        <p role="status" className="text-body-sm">
-          完了しました。確認待ちの候補を下の一覧で確認してください。
-        </p>
-      )}
+      <p className="text-label text-muted-foreground">完了・{startedAt}</p>
+      <p role="status" className="text-label text-muted-foreground">
+        {run.candidateCount === 0
+          ? "新しい候補はありません（変更なし）"
+          : `確認待ちの候補 ${run.candidateCount}件`}
+        ・保留ページ {run.heldPageCount}件
+      </p>
     </div>
   );
 }
@@ -165,17 +161,18 @@ function sameResult(
 function ManualShadowRun({
   sourceId,
   headingId,
-  heading,
-  label,
-  description,
+  name,
+  note,
   initialResult,
   runResultAction,
+  children,
 }: ManualShadowRunProps & {
   readonly sourceId: ManualImportSourceId;
   readonly headingId: string;
-  readonly heading: string;
-  readonly label: string;
-  readonly description: string;
+  /** Source name shown in the row, e.g. "宝塚 公演情報". */
+  readonly name: string;
+  /** A source-specific operating note, when one is needed. */
+  readonly note?: string | undefined;
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -317,48 +314,53 @@ function ManualShadowRun({
   }
 
   return (
-    <section className="flex flex-col gap-sm" aria-labelledby={headingId}>
-      <div className="flex flex-col gap-2xs">
-        <SectionHeading id={headingId}>{heading}</SectionHeading>
-        <p className="text-body-sm text-muted-foreground">{description}</p>
-      </div>
-      <div>
-        <Button
+    <section aria-labelledby={headingId} className="border-b border-border">
+      {/* Values transcribed from the design mock (html/07b-imports-sources.html). */}
+      <div className="grid min-h-[56px] grid-cols-[1fr_auto] items-center gap-sm py-[6px]">
+        <div className="flex min-w-0 flex-col gap-2xs">
+          <h2 id={headingId} className="text-body-sm font-normal">
+            {name}
+          </h2>
+          <RunResultSummary state={result} />
+          {note === undefined ? null : (
+            <p className="text-label text-text-tertiary">{note}</p>
+          )}
+          {startStatus === "started" ? (
+            <p role="status" className="text-label">
+              取得を開始しました。結果が記録されると自動で表示します。
+            </p>
+          ) : null}
+          {startStatus === "failed" ? (
+            <p role="alert" className="text-label text-destructive">
+              取得を開始できませんでした。権限と通信状態を確認してください。
+            </p>
+          ) : null}
+          {pollFailed && !pollExhausted ? (
+            <p className="text-label text-muted-foreground">
+              実行結果の確認に失敗しました。自動で再確認します。
+            </p>
+          ) : null}
+          {pollExhausted ? (
+            <p className="text-label text-muted-foreground">
+              結果の自動確認を終了しました。画面を更新して結果を確認してください。
+            </p>
+          ) : null}
+        </div>
+        <button
           type="button"
+          aria-label={`${name}をいま取得`}
           disabled={
             startStatus === "starting" ||
             startStatus === "started" ||
             latestIsRunning
           }
           onClick={start}
+          className="relative min-h-[36px] rounded-[4px] border border-input bg-card px-[10px] text-[13px] whitespace-nowrap text-foreground outline-none after:absolute after:inset-x-0 after:top-1/2 after:h-[44px] after:-translate-y-1/2 hover:bg-muted active:bg-surface-active disabled:opacity-(--opacity-disabled) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {startStatus === "starting" ? "取得を開始中…" : label}
-        </Button>
+          {startStatus === "starting" ? "取得を開始中…" : "いま取得"}
+        </button>
       </div>
-      {startStatus === "started" ? (
-        <p role="status" className="text-body-sm">
-          取得を開始しました。結果が記録されると自動で表示します。
-        </p>
-      ) : null}
-      {startStatus === "failed" ? (
-        <p role="alert" className="text-body-sm text-destructive">
-          取得を開始できませんでした。権限と通信状態を確認してください。
-        </p>
-      ) : null}
-      <div className="flex flex-col gap-2xs">
-        <h3 className="text-body-sm font-semibold">直近の実行結果</h3>
-        <RunResultSummary state={result} />
-      </div>
-      {pollFailed && !pollExhausted ? (
-        <p className="text-body-sm text-muted-foreground">
-          実行結果の確認に失敗しました。自動で再確認します。
-        </p>
-      ) : null}
-      {pollExhausted ? (
-        <p className="text-body-sm text-muted-foreground">
-          結果の自動確認を終了しました。画面を更新して結果を確認してください。
-        </p>
-      ) : null}
+      {children}
     </section>
   );
 }
@@ -369,9 +371,7 @@ export function KabukiManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.kabuki-bito.schedule"
       headingId="kabuki-run-heading"
-      heading="歌舞伎の手動取得"
-      label="歌舞伎を手動取得"
-      description="公式情報を一度だけ確認し、解析できた内容を確認待ち候補にします。自動承認・反映はしません。実行結果はこの欄に自動で表示され、完了すると候補と保留ページの表示も更新されます。"
+      name="歌舞伎 公演情報"
     />
   );
 }
@@ -382,9 +382,8 @@ export function ShochikuTicketManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="ticket.shochiku.schedule"
       headingId="shochiku-ticket-run-heading"
-      heading="チケット販売情報の手動取得"
-      label="チケット販売情報を手動取得"
-      description="歌舞伎美人の発売情報とチケットWeb松竹の詳細日程を読み、確認待ち候補にします。Eventとの対応が不明なものは保留され、自動承認・反映はしません。"
+      name="歌舞伎 チケット販売情報"
+      note="Eventとの対応が不明なものは保留されます。"
     />
   );
 }
@@ -395,9 +394,7 @@ export function TakarazukaEventManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.takarazuka.revue"
       headingId="takarazuka-event-run-heading"
-      heading="宝塚の公演情報の手動取得"
-      label="宝塚の公演情報を手動取得"
-      description="宝塚大劇場・東京宝塚劇場の公式公演情報を確認待ち候補にします。自動承認・反映はしません。日別表が未掲載の公演は開演日時なしのEvent候補です。"
+      name="宝塚 公演情報"
     />
   );
 }
@@ -408,9 +405,8 @@ export function TakarazukaTicketManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="ticket.takarazuka.revue-general-sale"
       headingId="takarazuka-ticket-run-heading"
-      heading="宝塚のチケット販売情報の手動取得"
-      label="宝塚のチケット販売情報を手動取得"
-      description="先に宝塚の公演候補を確認・反映し、変更なしの再取得を確認してください。公式公演一覧の一般前売日と、公開済み公演別ページの友の会・共通ID＋抽選日程を確認待ち候補にします。未掲載情報は推測せず、自動承認・反映もしません。"
+      name="宝塚 チケット販売情報"
+      note="先に宝塚の公演候補を確認・反映し、変更なしの再取得を確認してください。"
     />
   );
 }
@@ -421,9 +417,7 @@ export function MemeTokyoManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.meme-tokyo.calendar"
       headingId="meme-tokyo-run-heading"
-      heading="MEME TOKYO.の公演情報の手動取得"
-      label="MEME TOKYO.の公演情報を手動取得"
-      description="MEME TOKYO.公式サイトのカレンダー（SKIYAKI）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+      name="MEME TOKYO."
     />
   );
 }
@@ -434,9 +428,7 @@ export function ArcanaProjectManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.arcana-project.calendar"
       headingId="arcana-project-run-heading"
-      heading="ARCANA PROJECTの公演情報の手動取得"
-      label="ARCANA PROJECTの公演情報を手動取得"
-      description="ARCANA PROJECT公式サイトのカレンダー（SKIYAKI）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+      name="ARCANA PROJECT"
     />
   );
 }
@@ -447,9 +439,7 @@ export function SayonaraStayTuneManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.sayostay.schedule"
       headingId="sayostay-run-heading"
-      heading="さよならステイチューンの公演情報の手動取得"
-      label="さよならステイチューンの公演情報を手動取得"
-      description="さよならステイチューン公式サイトのスケジュール（Bitfan）を一度だけ確認し、解析できた公演情報を確認待ち候補にします。自動承認・反映はしません。"
+      name="さよならステイチューン"
     />
   );
 }

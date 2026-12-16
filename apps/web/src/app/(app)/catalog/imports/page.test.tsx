@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import OfficialImportReviewPage from "./page";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -65,6 +65,48 @@ vi.mock("./_lib/held-page-loader", () => ({
   },
 }));
 
+const reviewCandidate = {
+  id: "33333333-3333-4333-8333-333333333333",
+  kind: "event",
+  sourceId: "event.takarazuka.revue",
+  canonicalUrl: "https://example.test/revue",
+  observedAt: "2026-12-14T01:00:00.000Z",
+  officialExternalId: null,
+  recoveryReviewRequired: false,
+  recoveryHoldRunId: null,
+  reviewStatus: "pending",
+  applyStatus: "not_started",
+  applyFailureClassification: null,
+  applyLeaseExpiresAt: null,
+  proposal: {
+    kind: "event",
+    sourceKey: "takarazuka:review",
+    title: "レビュー対象公演",
+    venue: null,
+    memo: null,
+    sourceUrl: null,
+    startsOn: "2027-02-06",
+    endsOn: "2027-03-15",
+    occurrences: [],
+    genre: "takarazuka",
+    groups: [],
+  },
+  currentEvent: null,
+  currentTicketOpportunity: null,
+  plan: {
+    action: "create",
+    hasChanges: true,
+    changes: ["新しいイベントを作成"],
+  },
+  evidence: {},
+  match: {
+    deterministicStatus: "unmatched",
+    semanticStatus: "not_used",
+    jev: null,
+  },
+  blockedReason: null,
+};
+
 describe("OfficialImportReviewPage", () => {
   beforeEach(() => {
     mockGetUser.mockReset();
@@ -91,32 +133,34 @@ describe("OfficialImportReviewPage", () => {
     expect(mockLoadLatestTicketRun).not.toHaveBeenCalled();
     expect(mockLoadRunResult).not.toHaveBeenCalled();
     expect(
-      screen.queryByRole("button", { name: "歌舞伎を手動取得" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "チケット販売情報を手動取得" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "宝塚の公演情報を手動取得" }),
+      screen.queryByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "宝塚のチケット販売情報を手動取得",
+        name: "歌舞伎 チケット販売情報をいま取得",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "宝塚 公演情報をいま取得" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "宝塚 チケット販売情報をいま取得",
       }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "MEME TOKYO.の公演情報を手動取得",
+        name: "MEME TOKYO.をいま取得",
       }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "ARCANA PROJECTの公演情報を手動取得",
+        name: "ARCANA PROJECTをいま取得",
       }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "さよならステイチューンの公演情報を手動取得",
+        name: "さよならステイチューンをいま取得",
       }),
     ).not.toBeInTheDocument();
   });
@@ -135,30 +179,50 @@ describe("OfficialImportReviewPage", () => {
     expect(
       screen.getByRole("heading", { name: "公式情報の確認" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "マイページ" })).toHaveAttribute(
+      "href",
+      "/mypage",
+    );
+    const reviewTab = screen.getByRole("tab", { name: "確認待ち" });
+    const sourcesTab = screen.getByRole("tab", { name: "取得の状況" });
+    // An empty queue shows no count, and no run failed.
+    expect(reviewTab).toHaveAttribute("aria-selected", "true");
+    expect(sourcesTab).toHaveAttribute("aria-selected", "false");
     expect(screen.getByText("確認待ちの候補はありません")).toBeInTheDocument();
+    // The manual fetches live on the 取得の状況 tab.
     expect(
-      screen.getByRole("button", { name: "歌舞伎を手動取得" }),
+      screen.queryByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(sourcesTab);
+    expect(sourcesTab).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByText(
+        "取得した内容は確認待ちの候補になります。自動で承認・反映はしません。",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "チケット販売情報を手動取得" }),
+      screen.getByRole("button", { name: "歌舞伎 チケット販売情報をいま取得" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "宝塚の公演情報を手動取得" }),
+      screen.getByRole("button", { name: "宝塚 公演情報をいま取得" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "宝塚のチケット販売情報を手動取得" }),
+      screen.getByRole("button", { name: "宝塚 チケット販売情報をいま取得" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "MEME TOKYO.の公演情報を手動取得" }),
+      screen.getByRole("button", { name: "MEME TOKYO.をいま取得" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "ARCANA PROJECTの公演情報を手動取得",
+        name: "ARCANA PROJECTをいま取得",
       }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "さよならステイチューンの公演情報を手動取得",
+        name: "さよならステイチューンをいま取得",
       }),
     ).toBeInTheDocument();
     expect(mockLoadQueue).toHaveBeenCalledTimes(1);
@@ -207,10 +271,83 @@ describe("OfficialImportReviewPage", () => {
     render(await OfficialImportReviewPage());
 
     expect(
-      screen.getAllByText("完了しました。新しい候補はありません（変更なし）。"),
+      screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
     ).toHaveLength(6);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
+    ).toBeInTheDocument();
+    // An unreadable result is not counted as a failed run.
+    expect(screen.getByRole("tab", { name: "取得の状況" }).textContent).toBe(
+      "取得の状況",
+    );
+  });
+
+  it("counts review rows and failed sources on the tabs", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
+    mockIsCreator.mockResolvedValue(true);
+    mockLoadQueue.mockResolvedValue({ ok: true, value: [reviewCandidate] });
+    mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
+    mockLoadRunResult.mockImplementation(
+      async (_client: unknown, sourceId: string) => ({
+        ok: true,
+        value:
+          sourceId === "event.kabuki-bito.schedule"
+            ? {
+                sourceId,
+                runId: "22222222-2222-4222-8222-222222222222",
+                startedAt: "2026-12-14T01:00:00Z",
+                finishedAt: "2026-12-14T01:05:00Z",
+                status: "failed",
+                failureClassification: "source_parse",
+                failurePhase: "acquisition",
+                failureReason: "unsupported_format",
+              }
+            : null,
+      }),
+    );
+
+    render(await OfficialImportReviewPage());
+
+    expect(screen.getByRole("tab", { name: "確認待ち 1" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByRole("tab", { name: "取得の状況 失敗 1" }),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "確認待ちの候補" })).getByRole(
+        "button",
+        { name: /レビュー対象公演/u },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps each held-page report with its source on the 取得の状況 tab", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
+    mockIsCreator.mockResolvedValue(true);
+    mockLoadQueue.mockResolvedValue({ ok: true, value: [] });
+    mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
+    mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
+    mockLoadRunResult.mockResolvedValue({ ok: true, value: null });
+
+    render(await OfficialImportReviewPage());
+    fireEvent.click(screen.getByRole("tab", { name: "取得の状況" }));
+
+    const kabuki = screen.getByRole("region", { name: "歌舞伎 公演情報" });
+    expect(
+      within(kabuki).getByRole("heading", { name: "歌舞伎の要確認ページ" }),
+    ).toBeInTheDocument();
+    const ticket = screen.getByRole("region", {
+      name: "歌舞伎 チケット販売情報",
+    });
+    expect(
+      within(ticket).getByRole("heading", {
+        name: "チケット販売情報の要確認ページ",
+      }),
     ).toBeInTheDocument();
   });
 

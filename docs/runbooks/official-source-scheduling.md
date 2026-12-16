@@ -123,21 +123,21 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 一度に昇格するsourceは1つだけにします。VpassとTakarazuka Friends PDF sourceは、それぞれのpolicyおよびextraction gateを通過するまでdisabledの
 ままにします。終日calendar recordだけでは、正確な開演時刻も物理eventとの関連性も確定しません。
 
-Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`を開き、**歌舞伎を手動取得**を1回選択できます。
+Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`の**取得の状況**タブを開き、**歌舞伎 公演情報**の行の**いま取得**を1回選択できます。
 これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
 手動取得のある6 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
-`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`）は、各手動取得欄に**直近の実行結果**（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
 完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
-自動更新します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
-MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の手動取得欄は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで
-shadow routeは開始を拒否し、欄には「取得を開始できませんでした」と表示されます。欄の追加はsourceの有効化や定期取得の許可を意味しません。
+自動更新します。直近のrunが失敗した取得元の数は**取得の状況**タブ名に「失敗 N」として示します。歌舞伎とチケット販売情報の保留ページreportは、それぞれの取得元の行の中に表示します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
+MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の行は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで
+shadow routeは開始を拒否し、行には「取得を開始できませんでした」と表示されます。行の追加はsourceの有効化や定期取得の許可を意味しません。
 
 Event identityがblockedされたTicketOpportunityについて、sourceがその情報を提供する場合、`/catalog/imports`は同じvenue・yearの候補Eventを最大5件
 表示します。これはsuggestionであり、自動matchではありません。選択前にofficial pageのtitleと期間をEventと比較します。適切な候補がなければ、既存の
 catalog Event URLまたはUUIDを貼り付け、previewを確認してから**このEventに紐づけて承認**を選びます。これは同じticket source identityの後続scanに
-使う確認済みbindingを記録しますが、ticketをapplyするものではありません。**カタログへ反映**は別の手順です。`source_key`のないactiveな手動登録Eventも
+使う確認済みbindingを記録しますが、ticketをapplyするものではありません。**カタログへ反映**は別の手順です（確認待ちの候補シートの**承認して反映**は承認に続けてapplyを開始しますが、bindingによる承認はapplyを開始しません）。`source_key`のないactiveな手動登録Eventも
 bindingでき、確認済みEvent IDを保持します。cancelled/deletedされたEvent、またはidentityが変わったEventは、黙って別のEventへredirectせず、再びholdします。
 sourceが実際には別performanceを示す場合、似ているだけのEventを選択しないでください。
 manual binding済みcandidateが既存TicketOpportunityを更新する場合、未解決candidateにはその更新内容がreview用に表示されていなかったため、applyは
