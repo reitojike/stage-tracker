@@ -26,6 +26,7 @@ import { formatTokyoCalendarDateJa } from "@/lib/tokyo-format";
 import {
   ticketPersonalStateBadgeDisplay,
   ticketStubDisplay,
+  ticketStubKindTimeLabel,
 } from "@/app/_lib/ticket-display";
 import {
   type MergedListBlockState,
@@ -204,6 +205,7 @@ function TicketDeadlineSection({
               },
               today,
             );
+            const kindTime = ticketStubKindTimeLabel(row.milestone, stub);
             const personalStateBadge = ticketPersonalStateBadgeDisplay(
               row.myState,
               false,
@@ -217,7 +219,8 @@ function TicketDeadlineSection({
                   stub={stub}
                   kind={
                     <>
-                      {formatMilestoneTypeJa(row.milestone.milestoneType)}・
+                      {formatMilestoneTypeJa(row.milestone.milestoneType)}
+                      {kindTime !== null ? ` ${kindTime}` : null}・
                       <span className="break-words">{row.displayName}</span>
                     </>
                   }

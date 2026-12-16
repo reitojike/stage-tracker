@@ -188,7 +188,9 @@ describe("HomeView", () => {
       />,
     );
 
-    expect(screen.getByText(/^受付締切・/)).toBeInTheDocument();
+    // Fixture は当日以外の datetime 締切（2026-03-10 19:00 JST）なので、
+    // 締切時刻は受付種別の行に出る（PR #1075 の Codex レビュー P2 指摘）。
+    expect(screen.getByText(/^受付締切 19:00・/)).toBeInTheDocument();
     expect(screen.getByText("自分：申込予定")).toBeInTheDocument();
     expect(screen.getByText("一般発売").closest("a")).toHaveAttribute(
       "href",
@@ -482,6 +484,50 @@ describe("HomeView", () => {
       expect(face).toHaveTextContent("今日23:59");
       // 締切時刻は半券にだけ出し、受付種別の行には重ねない。
       expect(within(stub).getByText(/^受付締切・/)).toBeInTheDocument();
+    });
+
+    it("keeps a non-today datetime deadline's time on the kind line", () => {
+      // 半券には残り日数と日付だけが出るため、締切時刻はチケット一覧と
+      // 同じく受付種別の行に残す（PR #1075 の Codex レビュー P2 指摘）。
+      const stub = renderDeadline("2026-03-10T10:00:00Z");
+      expect(within(stub).getByText(/^受付締切 19:00・/)).toBeInTheDocument();
+    });
+
+    it("keeps a window deadline's period on the kind line", () => {
+      const source = POPULATED_TICKET_ROWS[0];
+      if (source === undefined)
+        throw new Error("Home deadline fixture is missing");
+      const milestone = ticketOpportunityMilestoneSchema.parse({
+        id: source.row.milestone.id,
+        opportunityId: source.row.opportunityId,
+        milestoneType: "application_close",
+        temporalPrecision: "window",
+        startsAt: "2026-03-05T03:00:00Z",
+        endsAt: "2026-03-10T14:59:00Z",
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      });
+      render(
+        <HomeView
+          today={TODAY}
+          ticketState={{
+            ...POPULATED_TICKET,
+            block: {
+              variant: "populated",
+              data: [{ ...source, row: { ...source.row, milestone } }],
+            },
+          }}
+          scheduleState={EMPTY_SCHEDULE}
+        />,
+      );
+      const stub = document.querySelector('[data-slot="ticket-stub"]');
+      if (!(stub instanceof HTMLElement))
+        throw new Error("Expected a rendered ticket stub");
+      expect(
+        within(stub).getByText(
+          /^受付締切 3月5日\(木\) 12:00〜3月10日\(火\) 23:59・/,
+        ),
+      ).toBeInTheDocument();
     });
 
     it("keeps the whole row one link of at least 44px with the personal badge retained", () => {

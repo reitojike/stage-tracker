@@ -52,10 +52,16 @@ async function wrappedTextLayout(text: Locator, container: Locator) {
     const range = document.createRange();
     range.selectNodeContents(element);
     const lineRects = Array.from(range.getClientRects());
+    const parsedLineHeight = Number.parseFloat(style.lineHeight);
     return {
       text: element.textContent?.trim() ?? "",
       height: rect.height,
-      lineHeight: Number.parseFloat(style.lineHeight),
+      // `line-height: normal` (半券の受付種別の行など、モックの値どおりに
+      // normal を継承する行) は computed style が数値にならず NaN になる。
+      // その場合は実際の1行目の行ボックスの高さを実効の行間として使う。
+      lineHeight: Number.isNaN(parsedLineHeight)
+        ? (lineRects[0]?.height ?? Number.NaN)
+        : parsedLineHeight,
       lineCount: lineRects.length,
       fragmentsWithinContainer: lineRects.every(
         (line) =>
