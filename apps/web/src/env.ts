@@ -39,7 +39,6 @@ export const env = createEnv({
       })
       .optional(),
     JEV_API_KEY: z.string().min(1).optional(),
-    FIRECRAWL_API_KEY: z.string().min(1).optional(),
     CRON_SECRET: z.string().min(32).optional(),
     // 形式（JSON・service_account・PEM 秘密鍵）の検証は privileged module が
     // 実行時に行う。ここで厳密に検証すると、鍵の設定ミスだけで Google カレンダー

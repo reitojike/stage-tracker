@@ -13,7 +13,7 @@ import { createShochikuTicketAdapter } from "./adapters/shochiku-ticket";
 import { createTakarazukaFriendsAdapter } from "./adapters/takarazuka-friends";
 import { createWordpressTribeEventsAdapter } from "./adapters/wordpress-tribe-events";
 import { createGoogleCalendarIcsAdapter } from "./adapters/google-calendar-ics";
-import { createFirecrawlPdfProvider } from "./adapters/firecrawl-pdf";
+import { takarazukaPdfProvider } from "./adapters/takarazuka-pdf";
 import { createEventCandidatePlanner } from "./event-candidate-planner";
 import { createEventMatchRepository } from "./privileged/event-match-repository";
 import { createTicketOpportunityMatchRepository } from "./privileged/ticket-opportunity-match-repository";
@@ -38,7 +38,7 @@ const ADAPTERS: Readonly<Record<SourceExtractorFamily, OfficialSourceAdapter>> =
     skiyaki_calendar: createSkiyakiCalendarAdapter(),
     shochiku_ticket: createShochikuTicketAdapter(),
     takarazuka_friends_pdf: createTakarazukaFriendsAdapter(
-      createFirecrawlPdfProvider(env.FIRECRAWL_API_KEY),
+      takarazukaPdfProvider,
     ),
     bitfan_schedules: createBitfanSchedulesAdapter(),
     wordpress_tribe_events: createWordpressTribeEventsAdapter(),
