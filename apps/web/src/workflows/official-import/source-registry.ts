@@ -152,7 +152,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     extractor: "bitfan_schedules",
     domainKind: "event",
     enabled: true,
-    scheduledEnabled: false,
+    scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "weekly",

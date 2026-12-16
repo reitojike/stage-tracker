@@ -18,11 +18,12 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, Sayonara Stay Tune Event, and Shochiku Ticket sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
       "event.meme-tokyo.calendar",
+      "event.sayostay.schedule",
       "ticket.shochiku.schedule",
     ]);
     expect(
@@ -32,6 +33,7 @@ describe("official source registry", () => {
             source.id !== "event.kabuki-bito.schedule" &&
             source.id !== "event.takarazuka.revue" &&
             source.id !== "event.meme-tokyo.calendar" &&
+            source.id !== "event.sayostay.schedule" &&
             source.id !== "ticket.shochiku.schedule",
         )
         .every((source) => !source.scheduledEnabled),
@@ -113,18 +115,18 @@ describe("official source registry", () => {
     ).toBe(false);
   });
 
-  it("allows manual Bitfan shadow with the exact schedule API path", () => {
+  it("schedules Bitfan (Sayonara Stay Tune) weekly with the exact schedule API path", () => {
     const source = requireEnabledShadowSource("event.sayostay.schedule");
     expect(source).toMatchObject({
       adapter: "http_json",
       extractor: "bitfan_schedules",
       enabled: true,
-      scheduledEnabled: false,
+      scheduledEnabled: true,
       shadow: true,
       policyState: "approved",
       fetchCadenceHint: "weekly",
     });
-    expect(isScheduledShadowSource(source)).toBe(false);
+    expect(isScheduledShadowSource(source)).toBe(true);
     const api = "https://user-api.bitfan.id/fanclubs/sayostay/schedules";
     expect(assertAllowedSourceUrl(source, api)).toBe(api);
     expect(() => assertAllowedSourceUrl(source, api + "/other")).toThrow();
