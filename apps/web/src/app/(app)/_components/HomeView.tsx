@@ -16,18 +16,17 @@ import {
   StatePanel,
 } from "@stage-tracker/ui";
 import { ScheduleEntryBadges } from "@/app/_components/ScheduleEntryBadges";
-import {
-  formatMilestoneTypeJa,
-  formatMilestoneWhenJa,
-} from "@/app/_lib/ticket-milestone-format";
+import { TicketStub } from "@/app/_components/TicketStub";
+import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import {
   occurrenceTimeRangeLabel,
   participationStatusLabel,
 } from "@/app/_lib/format";
 import { formatTokyoCalendarDateJa } from "@/lib/tokyo-format";
 import {
-  ticketDeadlineBadgeDisplay,
   ticketPersonalStateBadgeDisplay,
+  ticketStubDisplay,
+  ticketStubKindTimeLabel,
 } from "@/app/_lib/ticket-display";
 import {
   type MergedListBlockState,
@@ -196,85 +195,57 @@ function TicketDeadlineSection({
             : {})}
         />
       ) : block.variant === "populated" ? (
-        <>
-          {block.data.length > 1 ? (
-            <p
-              id="home-ticket-deadlines-scroll-hint"
-              className="text-body-sm text-muted-foreground"
-            >
-              横にスクロールできます
-            </p>
-          ) : null}
-          <ul
-            aria-label="申込期限一覧"
-            aria-describedby={
-              block.data.length > 1
-                ? "home-ticket-deadlines-scroll-hint"
-                : undefined
-            }
-            tabIndex={block.data.length > 1 ? 0 : undefined}
-            className="-mr-md flex w-[calc(100%+var(--spacing-md))] snap-x snap-proximity overflow-x-auto [scrollbar-width:thin] gap-xs"
-          >
-            {block.data.map((deadline) => {
-              const { row } = deadline;
-              const deadlineBadge = ticketDeadlineBadgeDisplay(
-                {
-                  ...row,
-                  isEffectivelyCanceled: deadline.isEffectivelyCanceled,
-                },
-                today,
-              );
-              const personalStateBadge = ticketPersonalStateBadgeDisplay(
-                row.myState,
-                false,
-              );
-              return (
-                <li
-                  key={`${row.opportunityId}-${row.milestone.id}`}
-                  className="w-[min(80vw,18rem)] shrink-0 snap-start rounded-md border border-border p-sm"
-                >
-                  <div className="flex flex-col gap-xs">
-                    <Link
-                      href={`/tickets?opportunity=${row.opportunityId}`}
-                      className="flex flex-col gap-2xs text-foreground hover:opacity-80 focus-visible:outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring/50"
-                    >
-                      {deadlineBadge !== null || personalStateBadge !== null ? (
-                        <span className="flex flex-wrap items-center gap-2xs">
-                          {deadlineBadge !== null ? (
-                            <Badge variant={deadlineBadge.variant}>
-                              {deadlineBadge.label}
-                            </Badge>
-                          ) : null}
-                          {personalStateBadge !== null ? (
-                            <Badge variant={personalStateBadge.variant}>
-                              {personalStateBadge.label}
-                            </Badge>
-                          ) : null}
-                        </span>
-                      ) : null}
-                      <span className="font-performance text-title font-semibold leading-title break-words">
-                        {deadline.eventTitle}
-                      </span>
-                      <span className="text-body-sm font-medium break-words">
-                        {row.displayName}
-                      </span>
-                      <span className="text-body-sm text-muted-foreground">
-                        {formatMilestoneTypeJa(row.milestone.milestoneType)}・
-                        {formatMilestoneWhenJa(row.milestone)}
-                      </span>
-                    </Link>
+        <ul aria-label="申込期限一覧" className="flex flex-col gap-[10px]">
+          {block.data.map((deadline) => {
+            const { row } = deadline;
+            const stub = ticketStubDisplay(
+              {
+                ...row,
+                isEffectivelyCanceled: deadline.isEffectivelyCanceled,
+              },
+              today,
+            );
+            const kindTime = ticketStubKindTimeLabel(row.milestone, stub);
+            const personalStateBadge = ticketPersonalStateBadgeDisplay(
+              row.myState,
+              false,
+            );
+            return (
+              <li key={`${row.opportunityId}-${row.milestone.id}`}>
+                <TicketStub
+                  id={`home-ticket-stub-${row.opportunityId}-${row.milestone.id}`}
+                  href={`/tickets?opportunity=${row.opportunityId}`}
+                  size="home"
+                  stub={stub}
+                  kind={
+                    <>
+                      {formatMilestoneTypeJa(row.milestone.milestoneType)}
+                      {kindTime !== null ? ` ${kindTime}` : null}・
+                      <span className="break-words">{row.displayName}</span>
+                    </>
+                  }
+                  title={deadline.eventTitle}
+                  meta={deadline.eventVenue}
+                  badges={
+                    personalStateBadge !== null ? (
+                      <Badge variant={personalStateBadge.variant}>
+                        {personalStateBadge.label}
+                      </Badge>
+                    ) : null
+                  }
+                  actions={
                     <Link
                       href={`/catalog/events/${row.eventId}`}
                       className="w-fit text-body-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring/50"
                     >
                       公演情報
                     </Link>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <StatePanel variant="empty" title="近日中の申し込み期限はありません" />
       )}

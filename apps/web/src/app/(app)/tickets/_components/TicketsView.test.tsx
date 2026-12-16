@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { updateTicketOpportunityStateAction } from "@/lib/actions/ticketOpportunityState.actions";
@@ -437,7 +437,10 @@ describe("TicketsView", () => {
       />,
     );
 
-    expect(screen.getAllByText("テスト劇場・月組 第2抽選")).toHaveLength(2);
+    // 半券では受付名を受付種別の行に、会場を3行目に分けて出す（Issue #1061
+    // 手順4）。2 行とも両方が描画されていることを確認する。
+    expect(screen.getAllByText("月組 第2抽選")).toHaveLength(2);
+    expect(screen.getAllByText("テスト劇場")).toHaveLength(2);
     expect(
       screen.getByText("公式サイト：ticket-a.example"),
     ).toBeInTheDocument();
@@ -948,5 +951,115 @@ describe("販売機会名の表示（PR #381 review）", () => {
     // 判別材料なので、両方が実際に描画されていることを確認する。
     expect(screen.getByText(/FC先行$/)).toBeInTheDocument();
     expect(screen.getByText(/一般発売$/)).toBeInTheDocument();
+  });
+  describe("半券", () => {
+    function renderRows(rows: ReturnType<typeof row>[], today = TODAY) {
+      render(
+        <TicketsView
+          today={today}
+          state={{
+            block: {
+              variant: "populated",
+              data: { groups: [{ monthKey: "2026-03", rows }] },
+            },
+            optional: { ok: true },
+          }}
+        />,
+      );
+      return Array.from(
+        document.querySelectorAll<HTMLElement>('[data-slot="ticket-stub"]'),
+      );
+    }
+
+    it("renders every timeline row as a ticket stub in the list size", () => {
+      const stubs = renderRows([row({ myState: "applied" })]);
+      expect(stubs).toHaveLength(1);
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      expect(stub).toHaveClass("min-h-[84px]");
+      // 申込済みの行は残り日数の対象外（現行の基準どおり）なので、日付を墨で出す。
+      expect(stub).toHaveAttribute("data-state", "date");
+      const face = stub.querySelector('[data-slot="ticket-stub-face"]');
+      expect(face).toHaveClass("w-[68px]", "text-foreground");
+      expect(face).toHaveTextContent("3月10日(火)");
+      // 締切以外の時刻は半券に入れず、受付種別の行に書く。
+      expect(
+        within(stub).getByText("販売開始").parentElement,
+      ).toHaveTextContent("販売開始 19:00・一般発売");
+      expect(within(stub).getByText("テスト公演").closest("a")).toHaveAttribute(
+        "href",
+        "/catalog/events/22222222-2222-4222-8222-222222222222",
+      );
+      // 個人の申込状態のバッジは現行どおり残す。
+      expect(within(stub).getByText("自分：申込済み")).toBeInTheDocument();
+    });
+
+    it("shows a planned deadline within 3 days in 紅 with あと◯日 and keeps the time on the kind line", () => {
+      const stubs = renderRows(
+        [row({ myState: "planned", milestoneType: "application_close" })],
+        tokyoCalendarDateSchema.parse("2026-03-08"),
+      );
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      expect(stub).toHaveAttribute("data-state", "soon");
+      const face = stub.querySelector('[data-slot="ticket-stub-face"]');
+      expect(face).toHaveClass("text-destructive");
+      expect(face).toHaveTextContent("あと2日3/10");
+      expect(
+        within(stub).getByText("受付締切").parentElement,
+      ).toHaveTextContent("受付締切 19:00・一般発売");
+    });
+
+    it("shows today's planned deadline as 今日 and its deadline time only in the stub", () => {
+      const stubs = renderRows(
+        [row({ myState: "planned", milestoneType: "application_close" })],
+        tokyoCalendarDateSchema.parse("2026-03-10"),
+      );
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      expect(stub).toHaveAttribute("data-state", "today");
+      const face = stub.querySelector('[data-slot="ticket-stub-face"]');
+      expect(face).toHaveClass("bg-destructive", "text-danger-on");
+      expect(face).toHaveTextContent("今日19:00");
+      expect(
+        within(stub).getByText("受付締切").parentElement?.textContent,
+      ).toBe("受付締切・一般発売");
+    });
+
+    it("shows a later planned deadline as 墨の数字", () => {
+      const stubs = renderRows([
+        row({ myState: "planned", milestoneType: "application_close" }),
+      ]);
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      expect(stub).toHaveAttribute("data-state", "later");
+      const face = stub.querySelector('[data-slot="ticket-stub-face"]');
+      expect(face).toHaveClass("text-foreground");
+      expect(face).toHaveTextContent("あと9日3/10");
+    });
+
+    it("shows 中止 on a 鼠 fill and strikes through the title", () => {
+      const stubs = renderRows([
+        row({ myState: "applied", isEffectivelyCanceled: true }),
+      ]);
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      expect(stub).toHaveAttribute("data-state", "terminal");
+      expect(stub).toHaveClass("text-muted-foreground");
+      const face = stub.querySelector('[data-slot="ticket-stub-face"]');
+      expect(face).toHaveClass("bg-terminal", "text-terminal-on");
+      expect(face).toHaveTextContent("中止3/10");
+      expect(within(stub).getByText("テスト公演")).toHaveClass("line-through");
+    });
+
+    it("keeps official-source and planning controls outside the row link", () => {
+      const stubs = renderRows([row({ myState: "applied" })]);
+      const stub = stubs[0];
+      if (stub === undefined) throw new Error("Expected a ticket stub");
+      const rowLink = within(stub).getByText("テスト公演").closest("a");
+      const official = within(stub).getByRole("link", { name: "公式情報" });
+      expect(rowLink).not.toContainElement(official);
+      expect(official.parentElement).toHaveClass("relative", "z-10");
+    });
   });
 });
