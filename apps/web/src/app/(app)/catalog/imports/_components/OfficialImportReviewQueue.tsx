@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { cn } from "cn";
 import { isRenderableHttpUrl } from "@stage-tracker/domain";
 import {
   AnchorButton,
@@ -984,7 +985,10 @@ function CandidateCard({
         </div>
         <h2
           id={`candidate-${candidate.id}`}
-          className="text-title font-semibold leading-title"
+          className={cn(
+            "text-title font-semibold leading-title",
+            candidate.proposal.kind === "event" && "font-performance",
+          )}
         >
           {displayTitle(candidate)}
         </h2>

@@ -318,7 +318,7 @@ function MonthGrid({
                 gridRow: segment.lane + 2,
               }}
               className={cn(
-                "mt-2xs flex min-h-[10px] min-w-0 items-center overflow-hidden rounded-band px-1 text-caption font-semibold text-nowrap text-ellipsis",
+                "mt-2xs flex min-h-[10px] min-w-0 items-center overflow-hidden rounded-band px-1 font-performance text-caption font-semibold text-nowrap text-ellipsis",
                 segment.blocking
                   ? "bg-band-fill text-band-text"
                   : "border border-band-outline bg-transparent text-band-outline",
@@ -344,7 +344,7 @@ function MonthGrid({
                     {index > 0 ? "、" : null}
                     <Link
                       href={scheduleEntryHref(hidden.eventId, viewModel.month)}
-                      className="underline hover:text-foreground"
+                      className="font-performance underline hover:text-foreground"
                       title={bandDisplayTitle(
                         hidden.eventTitle,
                         hidden.isCanceled,
@@ -521,7 +521,7 @@ function OccurrenceRow({
             item.occurrence.endsAt,
           )}
         </span>
-        <span className="text-title font-medium text-foreground">
+        <span className="font-performance text-title font-medium text-foreground">
           {item.event.title}
         </span>
         {item.event.venue !== null ? (

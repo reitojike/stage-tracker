@@ -48,7 +48,7 @@ export function SelectedTicketView({
             <h2 className="text-heading font-semibold break-words">
               {opportunity.displayName}
             </h2>
-            <p className="text-body break-words">
+            <p className="font-performance text-body break-words">
               {selected.detail.eventTitle}
             </p>
             {selected.detail.eventVenue !== null ? (

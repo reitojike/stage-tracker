@@ -195,7 +195,7 @@ function InvitationCard({
       ) : (
         <div className="flex flex-col gap-2xs">
           <div className="flex flex-wrap items-center gap-2xs">
-            <span className="text-title font-semibold text-foreground">
+            <span className="font-performance text-title font-semibold text-foreground">
               {context.event.title}
             </span>
             {effectivelyCanceled ? (
