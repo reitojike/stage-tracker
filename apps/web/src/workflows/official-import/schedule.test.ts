@@ -66,10 +66,10 @@ describe("official source schedule slots", () => {
         deriveOfficialImportScheduledRunId(source.id, tokyoDate),
       );
     const first = runIds("2026-10-16T22:00:00.000Z");
-    expect(first).toHaveLength(4);
-    expect(new Set(first).size).toBe(4);
+    expect(first).toHaveLength(5);
+    expect(new Set(first).size).toBe(5);
     expect(runIds("2026-10-16T22:10:00.000Z")).toEqual(first);
-    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(4);
+    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(5);
     for (const next of runIds("2026-10-23T22:00:00.000Z")) {
       expect(first).not.toContain(next);
     }
@@ -81,7 +81,7 @@ describe("official source schedule slots", () => {
     ).toThrow();
   });
 
-  it("includes Takarazuka and MEME TOKYO Events before Ticket only in the shared Saturday slot", () => {
+  it("includes Takarazuka, MEME TOKYO, and Sayonara Stay Tune Events before Ticket only in the shared Saturday slot", () => {
     expect(
       dueScheduledSourceSlots(
         listScheduledShadowSources(),
@@ -91,6 +91,7 @@ describe("official source schedule slots", () => {
       { sourceId: "event.kabuki-bito.schedule", tokyoDate: "2026-10-17" },
       { sourceId: "event.takarazuka.revue", tokyoDate: "2026-10-17" },
       { sourceId: "event.meme-tokyo.calendar", tokyoDate: "2026-10-17" },
+      { sourceId: "event.sayostay.schedule", tokyoDate: "2026-10-17" },
       { sourceId: "ticket.shochiku.schedule", tokyoDate: "2026-10-17" },
     ]);
   });
