@@ -138,6 +138,25 @@ export function fetchOfficialHtmlOnce(
   );
 }
 
+/**
+ * One exact iCalendar request: no redirect, exact `text/calendar` media type,
+ * and the shared size cap. The feed has no validators, so no conditional GET.
+ */
+export function fetchOfficialCalendarOnce(
+  source: OfficialSourceDefinition,
+  url: string,
+  transport: typeof fetch = fetch,
+): Promise<OfficialHtmlDocument> {
+  return fetchOfficialText(
+    source,
+    url,
+    "text/calendar",
+    "text/calendar",
+    transport,
+    {},
+  );
+}
+
 export function fetchOfficialAuthorizedJson(
   source: OfficialSourceDefinition,
   url: string,
