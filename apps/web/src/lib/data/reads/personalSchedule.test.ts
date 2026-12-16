@@ -2,10 +2,14 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { server } from "@/test/msw/server";
-import { personalScheduleEntryIdSchema } from "@stage-tracker/domain";
+import {
+  personalScheduleEntryIdSchema,
+  userIdSchema,
+} from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import {
   getVisiblePersonalScheduleEntry,
+  listOwnPersonalSchedule,
   listVisiblePersonalSchedule,
 } from "./personalSchedule";
 
@@ -254,6 +258,79 @@ describe("getVisiblePersonalScheduleEntry", () => {
       createTestClient(),
       VISIBLE_ID,
     );
+    expect(result).toMatchObject({ ok: false, error: { kind: "failure" } });
+  });
+});
+
+/**
+ * ICS 書き出し用の本人限定 read。RLS の SELECT 可視範囲には自分宛に共有された
+ * 他人の entry も含まれるため、`owner_id` を query に明示していることと、
+ * 万一混入した他人の行を返さないことを検証する。
+ */
+describe("listOwnPersonalSchedule", () => {
+  const OWNER_ID = userIdSchema.parse(VISIBLE_ROW.owner_id);
+  const OTHER_OWNER_ROW = {
+    ...VISIBLE_ROW,
+    id: "88888888-8888-4888-8888-888888888888",
+    owner_id: "44444444-4444-4444-8444-444444444444",
+    title: "共有された他人の予定",
+  };
+
+  it("filters the query by the caller's owner_id on every page", async () => {
+    const capturedUrls: URL[] = [];
+    server.use(
+      http.get(`${REST_URL}/personal_schedule_entries`, ({ request }) => {
+        capturedUrls.push(new URL(request.url));
+        return HttpResponse.json([VISIBLE_ROW], {
+          status: 200,
+          headers: { "content-range": "0-0/1" },
+        });
+      }),
+    );
+
+    const result = await listOwnPersonalSchedule(createTestClient(), OWNER_ID);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((entry) => entry.id)).toEqual([VISIBLE_ID]);
+    }
+    expect(capturedUrls.length).toBeGreaterThan(0);
+    for (const url of capturedUrls) {
+      expect(url.searchParams.get("owner_id")).toBe(`eq.${OWNER_ID}`);
+      expect(url.searchParams.get("order")).toBe("id.asc");
+    }
+  });
+
+  it("never returns an entry owned by another user even if the response contains one", async () => {
+    server.use(
+      http.get(`${REST_URL}/personal_schedule_entries`, () =>
+        HttpResponse.json([VISIBLE_ROW, OTHER_OWNER_ROW], {
+          status: 200,
+          headers: { "content-range": "0-1/2" },
+        }),
+      ),
+    );
+
+    const result = await listOwnPersonalSchedule(createTestClient(), OWNER_ID);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((entry) => entry.ownerId)).toEqual([OWNER_ID]);
+    }
+  });
+
+  it("keeps a failed read as a failure (never an empty export)", async () => {
+    server.use(
+      http.get(`${REST_URL}/personal_schedule_entries`, () =>
+        HttpResponse.json(
+          { message: "internal error", details: "", hint: "", code: "XX000" },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    const result = await listOwnPersonalSchedule(createTestClient(), OWNER_ID);
+
     expect(result).toMatchObject({ ok: false, error: { kind: "failure" } });
   });
 });

@@ -3,6 +3,7 @@ import {
   ok,
   type PersonalScheduleEntry,
   type PersonalScheduleEntryId,
+  type UserId,
 } from "@stage-tracker/domain";
 import type { Database } from "../database.types";
 import { mapPersonalScheduleEntryRow } from "../mappers/scheduleEntryRow";
@@ -54,6 +55,41 @@ export async function listVisiblePersonalSchedule(
     return rowsResult;
   }
   return mapRows(rowsResult.value, mapPersonalScheduleEntryRow);
+}
+
+/**
+ * 本人が owner の personal schedule entry だけを読む（ICS 書き出し用、
+ * Spec 007 の移行手段の段階）。
+ *
+ * `listVisiblePersonalSchedule` と違い、RLS の SELECT policy
+ * (`personal_schedule_entries_select_owner_or_shared`) の可視範囲には
+ * 自分宛に共有された他人の entry も含まれるため、RLS だけには委ねない。
+ * `owner_id = ownerId` を query に明示し、RLS（auth.uid() による owner/
+ * share 判定）との積集合として「caller 本人が owner の行」だけを取得する。
+ * `ownerId` には呼び出し元が認証済み session から得た本人の id を渡すこと。
+ * 別人の id を渡しても RLS により本人に見えない行は返らない。
+ */
+export async function listOwnPersonalSchedule(
+  client: SupabaseClient<Database>,
+  ownerId: UserId,
+): Promise<ReadResult<readonly PersonalScheduleEntry[]>> {
+  const rowsResult = await runKeysetSupabaseSelect((cursor, limit) => {
+    const query = client
+      .from("personal_schedule_entries")
+      .select("*", { count: "exact" })
+      .eq("owner_id", ownerId);
+    const afterCursor = cursor === null ? query : query.gt("id", cursor);
+    return afterCursor.order("id", { ascending: true }).limit(limit);
+  });
+  if (!rowsResult.ok) {
+    return rowsResult;
+  }
+  const mapped = mapRows(rowsResult.value, mapPersonalScheduleEntryRow);
+  if (!mapped.ok) {
+    return mapped;
+  }
+  // 防御的な二重確認: query 条件に反する行が混入しても本人以外の entry を返さない。
+  return ok(mapped.value.filter((entry) => entry.ownerId === ownerId));
 }
 
 /**
