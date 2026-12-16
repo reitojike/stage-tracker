@@ -13,16 +13,12 @@ vi.mock("next/cache", () => ({
   revalidatePath: (...args: unknown[]) => revalidate(...args),
 }));
 const actions = await import("./schedule-contact-actions");
+const {
+  SCHEDULE_CONTACT_REQUEST_STOPPED_JA,
+  SCHEDULE_SHARE_CREATION_STOPPED_JA,
+} = await import("./schedule-creation-stopped");
 
 const cases = [
-  [
-    "request_schedule_contact_by_email",
-    () =>
-      actions.requestScheduleContactAction({
-        recipientEmail: "  A.B+Family@Example.TEST ",
-      }),
-    { p_recipient_email: "a.b+family@example.test" },
-  ],
   [
     "cancel_schedule_contact_request_by_email",
     () =>
@@ -55,6 +51,19 @@ const cases = [
     () => actions.unlinkScheduleContactAction({ contactId: CONTACT }),
     { p_contact_id: CONTACT },
   ],
+] as const;
+
+/** Issue #1036: new registration requests and new share grants are stopped.
+ * Both must be rejected on the server without touching the DB. */
+const stoppedCases = [
+  [
+    "request_schedule_contact_by_email",
+    () =>
+      actions.requestScheduleContactAction({
+        recipientEmail: "  A.B+Family@Example.TEST ",
+      }),
+    SCHEDULE_CONTACT_REQUEST_STOPPED_JA,
+  ],
   [
     "share_schedule_entry_with_contact",
     () =>
@@ -62,7 +71,7 @@ const cases = [
         contactId: CONTACT,
         entryId: ENTRY,
       }),
-    { p_contact_id: CONTACT, p_schedule_entry_id: ENTRY },
+    SCHEDULE_SHARE_CREATION_STOPPED_JA,
   ],
 ] as const;
 
@@ -101,12 +110,6 @@ describe("schedule contact Server Actions", () => {
           ["/"],
           ["/calendar"],
           ["/(app)/schedule/[entryId]", "page"],
-        ]);
-      else if (name === "share_schedule_entry_with_contact")
-        expect(revalidate.mock.calls).toEqual([
-          ["/calendar"],
-          ["/"],
-          [`/schedule/${ENTRY}`],
         ]);
       else
         expect(revalidate.mock.calls).toEqual([
@@ -192,15 +195,49 @@ describe("schedule contact Server Actions", () => {
         error: { code: "42501", message: "secret@example.test" },
         status: 403,
       });
-    const result = await actions.shareScheduleEntryWithContactAction({
+    const result = await actions.unlinkScheduleContactAction({
       contactId: CONTACT,
-      entryId: ENTRY,
     });
     expect(result?.serverError).toMatchObject({ kind: "permission-denied" });
     expect(JSON.stringify(result)).not.toContain("secret@example.test");
     expect(stub.rpc).toHaveBeenCalledTimes(2);
     expect(revalidate).not.toHaveBeenCalled();
   });
+  it.each(stoppedCases)(
+    "%s is rejected as stopped before any capability read, RPC or revalidation",
+    async (_name, run, message) => {
+      for (const enabled of [true, false]) {
+        vi.clearAllMocks();
+        stub.auth.getUser.mockResolvedValue({
+          data: { user: { id: USER } },
+          error: null,
+        });
+        stub.rpc.mockResolvedValue({ data: enabled, error: null, status: 200 });
+        const result = await run();
+        expect(result?.serverError).toEqual({
+          kind: "permission-denied",
+          message,
+        });
+        expect(result?.data).toBeUndefined();
+        expect(stub.rpc).not.toHaveBeenCalled();
+        expect(stub.from).not.toHaveBeenCalled();
+        expect(revalidate).not.toHaveBeenCalled();
+      }
+    },
+  );
+  it.each(stoppedCases)(
+    "%s still rejects an unauthenticated caller as unauthenticated",
+    async (_name, run) => {
+      stub.auth.getUser.mockResolvedValue({
+        data: { user: null },
+        error: null,
+      });
+      expect((await run())?.serverError).toMatchObject({
+        kind: "unauthenticated",
+      });
+      expect(stub.rpc).not.toHaveBeenCalled();
+    },
+  );
   it("does not convert a failed capability read into an enabled or empty success", async () => {
     stub.rpc.mockResolvedValue({
       data: null,

@@ -8,7 +8,6 @@ import {
 import {
   Badge,
   CompactList,
-  LinkButton,
   ListRowLink,
   MonthNavigation,
   PageHeading,
@@ -38,6 +37,7 @@ import { ScheduleEntryBadges } from "@/app/_components/ScheduleEntryBadges";
 import { type BlockState } from "@/app/_lib/read-state";
 import { formatScheduleEntryTemporal } from "../../schedule/_components/formatScheduleEntryTemporal";
 import { catalogEventHref } from "../../catalog/_lib/catalog-links";
+import { PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import type {
   CalendarOccurrenceItem,
   CalendarScheduleItem,
@@ -82,11 +82,6 @@ function monthHref(month: TokyoYearMonth): string {
 
 function dayHref(date: TokyoCalendarDate): string {
   return `/calendar?month=${formatMonthParam(tokyoYearMonthOf(date))}&date=${date}`;
-}
-
-function monthDayLabel(date: TokyoCalendarDate): string {
-  const [, month, day] = date.split("-");
-  return `${String(Number(month))}月${String(Number(day))}日`;
 }
 
 function selectOccurrenceGroupsForScope(
@@ -154,7 +149,7 @@ export function CalendarView({
     occurrenceState.variant === "unavailable" ||
     scheduleState.variant === "error" ||
     scheduleState.variant === "unavailable";
-  const showMonthScheduleAdd =
+  const showMonthScheduleGuidance =
     selectedDate === null &&
     !hasReadFailure &&
     occurrenceGroups.length === 0 &&
@@ -197,7 +192,7 @@ export function CalendarView({
                 ? "この月の予定はありません"
                 : "この日の予定はまだありません"
           }
-          action={<ScheduleAddLink selectedDate={selectedDate} primary />}
+          description={PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA}
         />
       ) : (
         <>
@@ -214,10 +209,8 @@ export function CalendarView({
             selectedDate={selectedDate}
             groups={scheduleGroups}
           />
-          {selectedDate !== null ? (
-            <ScheduleAddLink selectedDate={selectedDate} />
-          ) : showMonthScheduleAdd ? (
-            <ScheduleAddLink selectedDate={null} />
+          {selectedDate !== null || showMonthScheduleGuidance ? (
+            <ScheduleCreationGuidance />
           ) : null}
         </>
       )}
@@ -673,24 +666,14 @@ function ScheduleRow({
   );
 }
 
-function ScheduleAddLink({
-  selectedDate,
-  primary = false,
-}: {
-  readonly selectedDate: TokyoCalendarDate | null;
-  readonly primary?: boolean;
-}) {
-  const label =
-    selectedDate === null
-      ? "+ 予定を追加"
-      : `+ ${monthDayLabel(selectedDate)}に予定を追加`;
+/**
+ * 個人予定の新規作成は停止済み（Issue #1036、Spec 007）。以前の「予定を追加」
+ * 導線の位置に、Google カレンダーへの案内を表示する。
+ */
+function ScheduleCreationGuidance() {
   return (
-    <LinkButton
-      href={`/schedule/new${selectedDate !== null ? `?date=${selectedDate}` : ""}`}
-      variant={primary ? "default" : "link"}
-      size="sm"
-    >
-      {label}
-    </LinkButton>
+    <p className="text-body-sm text-muted-foreground">
+      {PERSONAL_SCHEDULE_GOOGLE_CALENDAR_GUIDANCE_JA}
+    </p>
   );
 }

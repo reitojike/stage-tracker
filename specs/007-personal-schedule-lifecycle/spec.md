@@ -12,31 +12,36 @@ supporting evidenceであり、implementation detailをこの文書で再定義�
 Calendar / Homeは、このentryを既存の計画情報と合成して表示するcomposition surfaceです。
 それらの画面構成や読み取り方法を、この文書の仕様として定義しません。
 
-## 今後の扱い（役割分担の見直し・Issue #1023 / #1028）
+## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036）
 
-この節は 2026-12-14 に決定した将来方針の記録であり、以下の現行動作の記述は変更していません。
-個人予定（Personal Schedule）は段階的廃止の予定です。予定の閲覧・管理は Google カレンダー側へ寄せる方針であり、
-「参加する」操作による Google カレンダーへの一度だけの登録は [「参加する」操作による Google カレンダー登録仕様（Spec 014）](../014-attendance-google-calendar-registration/spec.md) に定めています。
+個人予定（Personal Schedule）は 2026-12-14 の決定により段階的に廃止しています。予定の閲覧・管理は
+Google カレンダー側へ寄せる方針であり、「参加する」操作による Google カレンダーへの一度だけの登録は
+[「参加する」操作による Google カレンダー登録仕様（Spec 014）](../014-attendance-google-calendar-registration/spec.md) に定めています。
+
 廃止は、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
 画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue で段階的に行い、
-各段階で本仕様を改訂します。
+各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）を実施した状態です。
+
+- 新しい entry の作成は受け付けません。作成の導線は提供せず、予定の追加を求める画面では
+  「予定は Google カレンダーへ」の趣旨の案内を表示します。画面を経由しない作成要求もサーバー側で拒否します。
+- 既存の entry は、この段階では従来どおり閲覧、編集、削除でき、Calendar / Home にも表示されます。
+- 以下の Scenario と Requirements は、既存 entry が持つ意味と、既存 entry に対して維持される操作を定義します。
 
 ## User Scenarios & Testing
 
 ### Scenario 1: Eventから独立した個人予定を持つ
 
-利用者は、EventやOccurrenceを作成・選択しなくても、自分の予定をPersonal Schedule
-entryとして登録できます。entryは固有のidentityを持ち、Event / Occurrenceへの従属や
-自動的な紐付けを持ちません。
+既存のPersonal Schedule entryは、EventやOccurrenceの作成・選択とは無関係に登録された
+利用者自身の予定です。entryは固有のidentityを持ち、Event / Occurrenceへの従属や
+自動的な紐付けを持ちません。新しいentryの登録は停止しています（Scenario 7）。
 
 entryの作成者がそのentryのownerです。entryのlifecycle identityは、後からCalendarや
 Homeに表示されたこと、または他の利用者へ共有されたことによって変わりません。
 
 ### Scenario 2: 自由な件名と予定内容を登録する
 
-entryには、利用者が入力する空でないfree-formのtitleがあります。固定されたカテゴリや
-固定された種別の語彙を選択しないと登録できないモデルではありません。必要に応じて
-memoも保持できます。
+entryには、利用者が入力した空でないfree-formのtitleがあります。固定されたカテゴリや
+固定された種別の語彙を持つモデルではありません。必要に応じてmemoも保持できます。
 
 ### Scenario 3: all-dayの予定を登録する
 
@@ -66,11 +71,19 @@ all-dayでもtime-boundedでも、blockingのtrue / falseを選択できます�
 
 ### Scenario 6: ownerがentryを管理する
 
-ownerは自分のentryを作成、編集、削除できます。編集ではtitle、memo、blocking、時間表現
+ownerは自分の既存entryを編集、削除できます。編集ではtitle、memo、blocking、時間表現
 を更新できます。owner以外の利用者はentryのlifecycleを編集・削除できません。
 
 削除はentryを完全に取り除く不可逆な操作です。削除済みのentryを復元したり、削除履歴を
 Personal Scheduleの現行lifecycleとして扱ったりしません。
+
+### Scenario 7: 新しいentryを作成しようとすると Google カレンダーへ案内される
+
+利用者は新しいentryを作成できません。Calendarには予定を追加する導線を出さず、
+以前の導線の位置に新しい予定は Google カレンダーに登録するよう案内します。予定を追加する
+画面を直接開いた場合も作成フォームは表示せず、新規作成が終了したことと Google カレンダーへの
+案内を表示します。画面を経由しない作成要求も、entryを作らずに拒否します。
+既存entryの閲覧、編集、削除と、Calendar / Homeでの表示はこの停止の影響を受けません。
 
 この文書は、別の利用者にentryを見せるためのsharing、recipientのprivacy、共有相手の
 操作については定義しません。現行のsharing / recipient privacy authorityは
@@ -105,10 +118,16 @@ Personal Scheduleの現行lifecycleとして扱ったりしません。
   どちらにも設定できる。
 - **PS-010**: blocking=trueはentryの時間を空き時間として扱わない意味を持ち、
   blocking=falseは表示されても空き時間をblockしない意味を持つ。
-- **PS-011**: ownerは自分のentryを作成、編集、削除できる。
+- **PS-011**: ownerは自分の既存entryを編集、削除できる。新しいentryの作成はPS-018に従い受け付けない。
 - **PS-012**: owner以外の利用者はentryのlifecycleを編集・削除できない。
 - **PS-013**: entryの削除は不可逆な完全削除であり、復元や削除履歴をcurrent lifecycleへ
   導入しない。
+
+### Creation stop
+
+- **PS-018**: 新しいentryの作成は受け付けない。製品は作成の導線を提供せず、予定の追加を求める
+  画面ではGoogle カレンダーへの案内を表示する。画面を経由しない作成要求もentryを作らずに拒否する。
+  この停止は既存entryの閲覧、編集、削除、Calendar / Homeでの表示を変えない。
 
 ## Calendar / Home Boundary
 
@@ -153,7 +172,9 @@ RLS、schema、form / UI implementation、route、file pathはこの文書の仕
   含む全てのcurrent temporal formを、暗黙の固定種別や終了時刻なしに検証できる。
 - **SC-003**: blockingのtrue / falseが時間表現から独立し、空き時間の扱いの違いとして検証
   できる。
-- **SC-004**: ownerのcreate / edit / deleteと、owner以外のlifecycle非変更を検証できる。
+- **SC-004**: ownerの既存entryのedit / deleteと、owner以外のlifecycle非変更を検証できる。
+- **SC-007**: 新しいentryの作成が画面とサーバー側の両方で受け付けられず、Google カレンダーへの
+  案内が表示され、既存entryの閲覧・編集・削除が維持されることを検証できる。
 - **SC-005**: Calendar / HomeがPersonal Scheduleを他の予定情報と合成して表示しても、
   entryのidentity、ownership、時間表現、blockingを変更しないことを検証できる。
 - **SC-006**: sharing / recipient privacyとdata-access / transport / implementation詳細が
@@ -161,7 +182,7 @@ RLS、schema、form / UI implementation、route、file pathはこの文書の仕
 
 ## Assumptions
 
-- 利用者はauthenticated accountを持ち、entryの作成者がownerになります。
+- 利用者はauthenticated accountを持ち、既存entryの作成者がownerです。
 - date / timeの解釈は、現行のAsia/Tokyo calendar dateとabsolute instantの境界に従います。
 - schema、RLS、runtime、testsはこのcurrent behaviorを機械的にenforce / verifyする supporting
   evidenceです。
