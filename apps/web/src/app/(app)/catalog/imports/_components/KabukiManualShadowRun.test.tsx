@@ -88,6 +88,11 @@ const defaultProps = {
   runResultAction: vi.fn<OfficialImportRunResultAction>(),
 };
 
+/** The latest-run lines of the rendered source row. */
+function runSummary() {
+  return screen.getByTestId("official-import-run-result");
+}
+
 async function advancePoll() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(RUN_RESULT_POLL_INTERVAL_MS);
@@ -100,7 +105,9 @@ describe("Kabuki manual shadow run", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<KabukiManualShadowRun {...defaultProps} />);
 
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
     fireEvent.click(button);
     fireEvent.click(button);
 
@@ -116,7 +123,10 @@ describe("Kabuki manual shadow run", () => {
       "取得を開始しました",
     );
     expect(button).toBeDisabled();
-    expect(screen.getByText(/自動承認・反映はしません/u)).toBeInTheDocument();
+    expect(button).toHaveTextContent("いま取得");
+    expect(
+      screen.getByRole("heading", { name: "歌舞伎 公演情報" }),
+    ).toBeInTheDocument();
   });
 
   it("allows a retry after a rejected start without claiming that a run began", async () => {
@@ -127,7 +137,9 @@ describe("Kabuki manual shadow run", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<KabukiManualShadowRun {...defaultProps} />);
 
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "取得を開始できませんでした",
@@ -149,7 +161,7 @@ describe("Shochiku ticket manual shadow run", () => {
     render(<ShochikuTicketManualShadowRun {...defaultProps} />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: "チケット販売情報を手動取得" }),
+      screen.getByRole("button", { name: "歌舞伎 チケット販売情報をいま取得" }),
     );
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/official-import/shadow",
@@ -162,7 +174,12 @@ describe("Shochiku ticket manual shadow run", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "取得を開始しました",
     );
-    expect(screen.getByText(/自動承認・反映はしません/u)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "歌舞伎 チケット販売情報" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Eventとの対応が不明なものは保留されます。"),
+    ).toBeInTheDocument();
   });
 });
 
@@ -170,12 +187,12 @@ describe("Takarazuka manual shadow runs", () => {
   it.each([
     [
       TakarazukaEventManualShadowRun,
-      "宝塚の公演情報を手動取得",
+      "宝塚 公演情報をいま取得",
       "event.takarazuka.revue",
     ],
     [
       TakarazukaTicketManualShadowRun,
-      "宝塚のチケット販売情報を手動取得",
+      "宝塚 チケット販売情報をいま取得",
       "ticket.takarazuka.revue-general-sale",
     ],
   ])("starts only its own source", async (Component, label, sourceId) => {
@@ -205,17 +222,17 @@ describe("Schedule manual shadow runs", () => {
   it.each([
     [
       MemeTokyoManualShadowRun,
-      "MEME TOKYO.の公演情報を手動取得",
+      "MEME TOKYO.をいま取得",
       "event.meme-tokyo.calendar",
     ],
     [
       ArcanaProjectManualShadowRun,
-      "ARCANA PROJECTの公演情報を手動取得",
+      "ARCANA PROJECTをいま取得",
       "event.arcana-project.calendar",
     ],
     [
       SayonaraStayTuneManualShadowRun,
-      "さよならステイチューンの公演情報を手動取得",
+      "さよならステイチューンをいま取得",
       "event.sayostay.schedule",
     ],
   ])(
@@ -238,12 +255,10 @@ describe("Schedule manual shadow runs", () => {
         "取得を開始しました",
       );
       expect(
-        screen.getByText(
-          sourceId === "event.sayostay.schedule"
-            ? /スケジュール（Bitfan）/u
-            : /SKIYAKI/u,
-        ),
-      ).toHaveTextContent("自動承認・反映はしません");
+        screen.getByRole("heading", {
+          name: label.replace(/をいま取得$/u, ""),
+        }),
+      ).toBeInTheDocument();
     },
   );
 
@@ -253,7 +268,7 @@ describe("Schedule manual shadow runs", () => {
     render(<MemeTokyoManualShadowRun {...defaultProps} />);
 
     const button = screen.getByRole("button", {
-      name: "MEME TOKYO.の公演情報を手動取得",
+      name: "MEME TOKYO.をいま取得",
     });
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -272,12 +287,12 @@ describe("latest run result", () => {
       />,
     );
     expect(screen.getByRole("status")).toHaveTextContent(
-      "完了しました。新しい候補はありません（変更なし）。",
+      "新しい候補はありません（変更なし）・保留ページ 0件",
     );
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "0件",
+    expect(runSummary()).toHaveTextContent(
+      "新しい候補はありません（変更なし）",
     );
-    expect(screen.getByText("保留ページ").nextSibling).toHaveTextContent("0件");
+    expect(runSummary()).toHaveTextContent("保留ページ 0件");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     unmount();
 
@@ -287,17 +302,16 @@ describe("latest run result", () => {
         initialResult={{ kind: "loaded", run: failedRun(NEW_RUN_ID) }}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "この実行は失敗しました",
-    );
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("失敗");
-    expect(screen.getByText("失敗した段階").nextSibling).toHaveTextContent(
-      "公式情報の取得",
-    );
-    expect(screen.getByText("失敗の理由").nextSibling).toHaveTextContent(
+    expect(screen.getByRole("alert")).toHaveTextContent("取得できませんでした");
+    expect(runSummary()).toHaveTextContent("取得できませんでした・");
+    expect(runSummary()).toHaveTextContent("失敗した段階：公式情報の取得");
+    expect(runSummary()).toHaveTextContent(
       "公式ページの形式を解釈できませんでした（解析失敗）",
     );
-    expect(screen.queryByText("生成された候補")).not.toBeInTheDocument();
+    expect(runSummary()).toHaveTextContent("候補は作成されていません");
+    expect(
+      screen.queryByText(/確認待ちの候補|新しい候補はありません/u),
+    ).not.toBeInTheDocument();
   });
 
   it("shows candidate and held-page counts of a completed run", () => {
@@ -310,14 +324,10 @@ describe("latest run result", () => {
         }}
       />,
     );
-    expect(screen.getByText("実行日時").nextSibling).toHaveTextContent(
-      "2026/12/14 10:00",
-    );
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("完了");
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "3件",
-    );
-    expect(screen.getByText("保留ページ").nextSibling).toHaveTextContent("2件");
+    expect(runSummary()).toHaveTextContent("完了・2026/12/14 10:00");
+    expect(runSummary()).toHaveTextContent("完了・");
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 3件");
+    expect(runSummary()).toHaveTextContent("保留ページ 2件");
     expect(screen.getByRole("status")).not.toHaveTextContent("変更なし");
   });
 
@@ -347,7 +357,9 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
 
     await act(async () => {
       fireEvent.click(button);
@@ -363,19 +375,17 @@ describe("latest run result", () => {
     expect(action).toHaveBeenLastCalledWith({
       sourceId: "event.kabuki-bito.schedule",
     });
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("完了");
+    expect(runSummary()).toHaveTextContent("完了・");
     expect(button).toBeDisabled();
 
     await advancePoll();
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("実行中");
+    expect(runSummary()).toHaveTextContent("実行中・");
     expect(button).toBeDisabled();
     expect(mockRefresh).not.toHaveBeenCalled();
 
     await advancePoll();
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("完了");
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "4件",
-    );
+    expect(runSummary()).toHaveTextContent("完了・");
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 4件");
     expect(button).toBeEnabled();
     expect(mockRefresh).toHaveBeenCalledTimes(1);
 
@@ -392,13 +402,13 @@ describe("latest run result", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "歌舞伎を手動取得" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
+      );
     });
     await advancePoll();
 
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "この実行は失敗しました",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("取得できませんでした");
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
@@ -414,7 +424,9 @@ describe("latest run result", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "歌舞伎を手動取得" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
+      );
     });
     await advancePoll();
     expect(
@@ -447,13 +459,13 @@ describe("latest run result", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "歌舞伎を手動取得" }),
+      screen.getByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
     ).toBeDisabled();
 
     await advancePoll();
     expect(screen.getByRole("status")).toHaveTextContent("変更なし");
     expect(
-      screen.getByRole("button", { name: "歌舞伎を手動取得" }),
+      screen.getByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
     ).toBeEnabled();
   });
 
@@ -464,8 +476,8 @@ describe("latest run result", () => {
         initialResult={{ kind: "loaded", run: completedRun() }}
       />,
     );
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "0件",
+    expect(runSummary()).toHaveTextContent(
+      "新しい候補はありません（変更なし）",
     );
 
     rerender(
@@ -477,9 +489,7 @@ describe("latest run result", () => {
         }}
       />,
     );
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "5件",
-    );
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 5件");
   });
 
   it("follows a running run that a refresh reveals", async () => {
@@ -493,7 +503,9 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
     await advancePoll();
     expect(action).not.toHaveBeenCalled();
 
@@ -503,14 +515,12 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("実行中");
+    expect(runSummary()).toHaveTextContent("実行中・");
     expect(button).toBeDisabled();
 
     await advancePoll();
     expect(action).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "2件",
-    );
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 2件");
     expect(button).toBeEnabled();
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
@@ -532,7 +542,9 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
     await act(async () => {
       fireEvent.click(button);
     });
@@ -552,11 +564,9 @@ describe("latest run result", () => {
     expect(button).toBeDisabled();
 
     await advancePoll();
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("実行中");
+    expect(runSummary()).toHaveTextContent("実行中・");
     await advancePoll();
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "1件",
-    );
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 1件");
     expect(button).toBeEnabled();
     expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
@@ -571,7 +581,9 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    const button = screen.getByRole("button", { name: "歌舞伎を手動取得" });
+    const button = screen.getByRole("button", {
+      name: "歌舞伎 公演情報をいま取得",
+    });
     await act(async () => {
       fireEvent.click(button);
     });
@@ -582,9 +594,7 @@ describe("latest run result", () => {
         runResultAction={action}
       />,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "この実行は失敗しました",
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent("取得できませんでした");
     expect(button).toBeEnabled();
 
     await advancePoll();
@@ -614,9 +624,7 @@ describe("latest run result", () => {
     await advancePoll();
     expect(action).toHaveBeenCalledTimes(1);
     expect(mockRefresh).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("生成された候補").nextSibling).toHaveTextContent(
-      "3件",
-    );
+    expect(runSummary()).toHaveTextContent("確認待ちの候補 3件");
   });
 
   it("does not replace a loaded result with an unreadable refresh", () => {
@@ -632,7 +640,7 @@ describe("latest run result", () => {
         initialResult={{ kind: "unavailable" }}
       />,
     );
-    expect(screen.getByText("状態").nextSibling).toHaveTextContent("完了");
+    expect(runSummary()).toHaveTextContent("完了・");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
