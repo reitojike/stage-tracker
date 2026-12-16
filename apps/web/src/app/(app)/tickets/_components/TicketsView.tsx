@@ -7,23 +7,17 @@ import {
 import {
   AnchorButton,
   Badge,
-  CompactList,
-  ListRow,
-  ListRowActions,
-  ListRowChevron,
-  ListRowOverlayLink,
   PageHeading,
   SectionHeading,
   StatePanel,
 } from "@stage-tracker/ui";
-import {
-  formatMilestoneTypeJa,
-  formatMilestoneWhenJa,
-} from "@/app/_lib/ticket-milestone-format";
+import { TicketStub } from "@/app/_components/TicketStub";
+import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import { formatMonthJa } from "@/app/_lib/format";
 import {
-  ticketDeadlineBadgeDisplay,
   ticketPersonalStateBadgeDisplay,
+  ticketStubDisplay,
+  ticketStubKindTimeLabel,
   ticketTargetScopeLabel,
 } from "@/app/_lib/ticket-display";
 import {
@@ -160,7 +154,7 @@ export function TicketsView({
               className="flex flex-col gap-sm"
             >
               <SectionHeading>{formatMonthJa(group.monthKey)}</SectionHeading>
-              <CompactList>
+              <ul className="flex flex-col gap-[12px]">
                 {group.rows.map((row) => (
                   <li
                     key={`${row.opportunityId}-${row.milestone.id}`}
@@ -173,7 +167,7 @@ export function TicketsView({
                     />
                   </li>
                 ))}
-              </CompactList>
+              </ul>
             </section>
           ))}
         </div>
@@ -291,20 +285,17 @@ function PersonalStateFailureNote({
  * Badge priority is an exact runtime presentation rule: effective cancellation
  * (中止) is the objective terminal fact and outranks retained post-final
  * history (受付終了), personal-state degradation (不明), and planned/applied
- * badges. At most 1 badge is ever shown, matching "1つだけ表示".
+ * badges. At most 1 status is ever shown, matching "1つだけ表示". The terminal
+ * statuses (中止・受付終了・過去) are shown by the ticket stub's face
+ * (`ticketStubDisplay`, same priority), so this only returns the personal
+ * planning-state badge for non-terminal rows.
  */
-function badgeForRow(row: TicketsTimelineRow, personalStateUnknown: boolean) {
-  if (row.isEffectivelyCanceled) {
-    return <Badge variant="terminal">中止</Badge>;
-  }
-  if (row.isPostFinalRetainedHistory) {
-    return (
-      <Badge variant="terminal">
-        {row.milestone.milestoneType === "application_close"
-          ? "受付終了"
-          : "過去"}
-      </Badge>
-    );
+function personalBadgeForRow(
+  row: TicketsTimelineRow,
+  personalStateUnknown: boolean,
+) {
+  if (row.isEffectivelyCanceled || row.isPostFinalRetainedHistory) {
+    return null;
   }
   const display = ticketPersonalStateBadgeDisplay(
     row.myState,
@@ -324,41 +315,43 @@ function TicketTimelineRow({
   readonly personalStateUnknown: boolean;
   readonly today: TokyoCalendarDate;
 }) {
-  const deadlineBadge = ticketDeadlineBadgeDisplay(row, today);
-  const secondaryLine =
-    row.eventVenue === null
-      ? row.displayName
-      : `${row.eventVenue}・${row.displayName}`;
+  const stub = ticketStubDisplay(row, today);
+  const kindTime = ticketStubKindTimeLabel(row.milestone, stub);
+  const showOfficialLink =
+    row.sourceUrl !== null && isRenderableHttpUrl(row.sourceUrl);
   const sourceHost =
-    row.sourceUrl !== null && isRenderableHttpUrl(row.sourceUrl)
+    row.sourceUrl !== null && showOfficialLink
       ? new URL(row.sourceUrl).hostname
       : null;
+  // Opportunity につき1回だけ（`isFirstRowForOpportunity`）。ボタンを行リンクの
+  // 子にすると invalid HTML かつクリックがリンクの遷移と衝突するため、半券の
+  // actions（リンクの兄弟要素）に置く。personalStateUnknown の場合は現在の
+  // 状態が分からないまま操作させない（M8 で確定した v2 の不具合の修正）。
+  // post-final（受付終了確定後）行はコントロール自体を非表示にする（Spec 008
+  // の post-final planning boundary; review finding: 受付終了後に planning
+  // state を変更・解除できてしまっていた）。
+  const showStateControls =
+    row.isFirstRowForOpportunity &&
+    !personalStateUnknown &&
+    !row.isPostFinalRetainedHistory;
   return (
-    <ListRow>
-      <ListRowOverlayLink
-        href={`/catalog/events/${row.eventId}`}
-        aria-label={`${row.eventTitle}の詳細を見る`}
-      />
-      <div className="pointer-events-none relative z-0 flex w-[7.25rem] shrink-0 flex-col gap-2xs text-body-sm text-muted-foreground">
-        <span>{formatMilestoneTypeJa(row.milestone.milestoneType)}</span>
-        <span className="font-medium text-foreground">
-          {formatMilestoneWhenJa(row.milestone)}
-        </span>
-        {deadlineBadge !== null ? (
-          <Badge variant={deadlineBadge.variant} className="w-fit">
-            {deadlineBadge.label}
-          </Badge>
-        ) : null}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="pointer-events-none relative z-0 flex flex-col gap-2xs">
-          {badgeForRow(row, personalStateUnknown)}
-          <span className="font-performance text-title font-semibold leading-title text-foreground">
-            {row.eventTitle}
-          </span>
-          <span className="text-body-sm break-words text-muted-foreground">
-            {secondaryLine}
-          </span>
+    <TicketStub
+      id={`ticket-stub-${row.opportunityId}-${row.milestone.id}`}
+      href={`/catalog/events/${row.eventId}`}
+      size="list"
+      stub={stub}
+      kind={
+        <>
+          <span>{formatMilestoneTypeJa(row.milestone.milestoneType)}</span>
+          {kindTime !== null ? ` ${kindTime}` : null}・
+          <span className="break-words">{row.displayName}</span>
+        </>
+      }
+      title={row.eventTitle}
+      meta={row.eventVenue}
+      badges={personalBadgeForRow(row, personalStateUnknown)}
+      details={
+        <>
           {sourceHost !== null ? (
             <span className="text-caption text-muted-foreground break-words">
               公式サイト：{sourceHost}
@@ -369,38 +362,31 @@ function TicketTimelineRow({
               {ticketTargetScopeLabel(row.targetScope, row.targetOccurrences)}
             </span>
           ) : null}
-        </div>
-        {/* Opportunity につき1回だけ（`isFirstRowForOpportunity`）。ボタンを
-          `<Link>`(=<a>) の子にすると invalid HTML かつクリックがリンクの
-          遷移と衝突するため、兄弟要素として置く。personalStateUnknown の
-          場合は現在の状態が分からないまま操作させない（M8 で確定した v2 の
-          不具合の修正）。post-final（受付終了確定後）行はコントロール自体を
-          非表示にする（Spec 008 の post-final planning boundary;
-          review finding: 受付終了後に planning state を変更・解除できて
-          しまっていた）。 */}
-        <ListRowActions className="mt-xs">
-          {row.sourceUrl !== null && isRenderableHttpUrl(row.sourceUrl) ? (
-            <AnchorButton
-              href={row.sourceUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              variant="link"
-              size="xs"
-            >
-              公式情報
-            </AnchorButton>
-          ) : null}
-          {row.isFirstRowForOpportunity &&
-          !personalStateUnknown &&
-          !row.isPostFinalRetainedHistory ? (
-            <TicketOpportunityStateControls
-              opportunityId={row.opportunityId}
-              initialState={row.myState}
-            />
-          ) : null}
-        </ListRowActions>
-      </div>
-      <ListRowChevron />
-    </ListRow>
+        </>
+      }
+      actions={
+        showOfficialLink || showStateControls ? (
+          <>
+            {showOfficialLink ? (
+              <AnchorButton
+                href={row.sourceUrl ?? undefined}
+                target="_blank"
+                rel="noreferrer noopener"
+                variant="link"
+                size="xs"
+              >
+                公式情報
+              </AnchorButton>
+            ) : null}
+            {showStateControls ? (
+              <TicketOpportunityStateControls
+                opportunityId={row.opportunityId}
+                initialState={row.myState}
+              />
+            ) : null}
+          </>
+        ) : null
+      }
+    />
   );
 }

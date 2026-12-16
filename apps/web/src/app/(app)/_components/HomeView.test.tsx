@@ -10,6 +10,7 @@ import {
   participationSchema,
   ticketOpportunityIdSchema,
   ticketOpportunityMilestoneIdSchema,
+  ticketOpportunityMilestoneSchema,
   tokyoCalendarDateSchema,
   userIdSchema,
 } from "@stage-tracker/domain";
@@ -36,6 +37,7 @@ const EMPTY_SCHEDULE: MergedListBlockState<readonly HomeUpcomingItem[]> = {
 const POPULATED_TICKET_ROWS: readonly HomeTicketDeadlineRow[] = [
   {
     eventTitle: "テスト公演",
+    eventVenue: "テスト劇場",
     isEffectivelyCanceled: false,
     targetScope: "event_wide",
     row: {
@@ -198,7 +200,7 @@ describe("HomeView", () => {
     );
   });
 
-  it("keeps every deadline in a keyboard-focusable horizontal strip", () => {
+  it("keeps every deadline as a ticket stub in a vertical list", () => {
     const source = POPULATED_TICKET_ROWS[0];
     if (source === undefined)
       throw new Error("Home deadline fixture is missing");
@@ -236,24 +238,22 @@ describe("HomeView", () => {
       />,
     );
 
+    // Issue #1061 手順4: モック（01-home.html）どおり、半券を縦に並べる。
+    // 横スクロールの帯（#813）は半券の一覧に置き換えた。
     const strip = screen.getByRole("list", { name: "申込期限一覧" });
-    expect(strip).toHaveAttribute("tabindex", "0");
-    expect(strip).toHaveAttribute(
-      "aria-describedby",
-      "home-ticket-deadlines-scroll-hint",
-    );
-    expect(strip).toHaveClass("overflow-x-auto", "snap-x");
+    expect(strip).not.toHaveAttribute("tabindex");
+    expect(strip).not.toHaveClass("overflow-x-auto");
+    expect(strip).toHaveClass("flex-col");
     const cards = within(strip).getAllByRole("listitem");
     expect(cards).toHaveLength(7);
-    const firstCard = cards[0];
-    if (firstCard === undefined)
-      throw new Error("Expected rendered deadline cards");
-    expect(firstCard).toHaveClass(
-      "w-[min(80vw,18rem)]",
-      "shrink-0",
-      "snap-start",
-    );
-    expect(screen.getByText("横にスクロールできます")).toBeInTheDocument();
+    for (const card of cards) {
+      expect(
+        card.querySelector('[data-slot="ticket-stub"]'),
+      ).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByText("横にスクロールできます"),
+    ).not.toBeInTheDocument();
     expect(
       within(strip)
         .getAllByRole("link")
@@ -423,5 +423,76 @@ describe("HomeView", () => {
     );
 
     expect(screen.getByText("一般発売")).toBeInTheDocument();
+  });
+  describe("申し込み期限の半券", () => {
+    function renderDeadline(at: string) {
+      const source = POPULATED_TICKET_ROWS[0];
+      if (source === undefined)
+        throw new Error("Home deadline fixture is missing");
+      const milestone = ticketOpportunityMilestoneSchema.parse({
+        ...source.row.milestone,
+        at,
+      });
+      render(
+        <HomeView
+          today={TODAY}
+          ticketState={{
+            ...POPULATED_TICKET,
+            block: {
+              variant: "populated",
+              data: [{ ...source, row: { ...source.row, milestone } }],
+            },
+          }}
+          scheduleState={EMPTY_SCHEDULE}
+        />,
+      );
+      const stub = document.querySelector('[data-slot="ticket-stub"]');
+      if (!(stub instanceof HTMLElement))
+        throw new Error("Expected a rendered ticket stub");
+      return stub;
+    }
+
+    it("shows a later deadline as 墨の数字 with the remaining days and date", () => {
+      // 2026-03-01 → 2026-03-10: 9 days, the same basis as 残り9日.
+      const stub = renderDeadline("2026-03-10T10:00:00Z");
+      expect(stub).toHaveAttribute("data-state", "later");
+      const face = within(stub).getByText("あと").parentElement;
+      expect(face).toHaveClass("w-[68px]", "text-foreground", "border-dashed");
+      expect(face).toHaveTextContent("あと9日3/10");
+      expect(within(stub).getByText("テスト劇場")).toBeInTheDocument();
+      expect(within(stub).getByText("テスト公演").closest("a")).toHaveAttribute(
+        "aria-describedby",
+        face?.id,
+      );
+    });
+
+    it("shows a deadline within 3 days in 紅 with あと◯日", () => {
+      const stub = renderDeadline("2026-03-04T10:00:00Z");
+      expect(stub).toHaveAttribute("data-state", "soon");
+      const face = within(stub).getByText("あと").parentElement;
+      expect(face).toHaveClass("text-destructive");
+      expect(face).toHaveTextContent("あと3日3/4");
+    });
+
+    it("shows today's deadline as 今日 with the deadline time on a 紅 fill", () => {
+      const stub = renderDeadline("2026-03-01T14:59:00Z");
+      expect(stub).toHaveAttribute("data-state", "today");
+      const face = within(stub).getByText("今日").parentElement;
+      expect(face).toHaveClass("bg-destructive", "text-danger-on");
+      expect(face).toHaveTextContent("今日23:59");
+      // 締切時刻は半券にだけ出し、受付種別の行には重ねない。
+      expect(within(stub).getByText(/^受付締切・/)).toBeInTheDocument();
+    });
+
+    it("keeps the whole row one link of at least 44px with the personal badge retained", () => {
+      const stub = renderDeadline("2026-03-10T10:00:00Z");
+      expect(stub).toHaveClass("min-h-[92px]");
+      const links = within(stub)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href")?.startsWith("/tickets"));
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveClass("after:absolute", "after:inset-0");
+      expect(within(stub).getByText("自分：申込予定")).toBeInTheDocument();
+    });
   });
 });

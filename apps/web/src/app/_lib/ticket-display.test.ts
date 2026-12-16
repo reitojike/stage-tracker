@@ -9,7 +9,10 @@ import {
 } from "@stage-tracker/domain";
 import {
   ticketDeadlineBadgeDisplay,
+  ticketDeadlineCountdown,
   ticketPersonalStateBadgeDisplay,
+  ticketStubDisplay,
+  ticketStubKindTimeLabel,
   ticketTargetScopeLabel,
 } from "./ticket-display";
 
@@ -81,6 +84,129 @@ describe("ticketDeadlineBadgeDisplay", () => {
       variant: "deadline",
       label: "残り1日",
     });
+  });
+});
+
+describe("ticketStubDisplay", () => {
+  it("keeps the remaining-days basis identical to ticketDeadlineBadgeDisplay at every boundary", () => {
+    // -1 (past), 0 (today), 1, 3 (last urgent), 4 (first later), 13 (last in
+    // window), 14 (outside) and non-planned / canceled / post-final rows.
+    const cases = [
+      row("2026-03-09"),
+      row("2026-03-10"),
+      row("2026-03-11"),
+      row("2026-03-13"),
+      row("2026-03-14"),
+      row("2026-03-23"),
+      row("2026-03-24"),
+      { ...row("2026-03-11"), myState: "applied" as const },
+      { ...row("2026-03-11"), myState: null },
+      { ...row("2026-03-11"), isEffectivelyCanceled: true },
+      { ...row("2026-03-11"), isPostFinalRetainedHistory: true },
+    ];
+    for (const input of cases) {
+      const badge = ticketDeadlineBadgeDisplay(input, TODAY);
+      const countdown = ticketDeadlineCountdown(input, TODAY);
+      const stub = ticketStubDisplay(input, TODAY);
+      expect(countdown === null).toBe(badge === null);
+      if (countdown === null || badge === null) {
+        expect(["date", "terminal"]).toContain(stub.state);
+        continue;
+      }
+      if (countdown.kind === "today") {
+        expect(badge.label).toBe("本日締切");
+        expect(stub).toEqual({ state: "today", deadlineTime: null });
+        continue;
+      }
+      expect(badge.label).toBe(`残り${String(countdown.days)}日`);
+      expect(stub).toMatchObject({
+        state: badge.variant === "deadline" ? "soon" : "later",
+        days: countdown.days,
+      });
+    }
+  });
+
+  it("maps the state table: 3日以内 is soon, それより先 is later", () => {
+    expect(ticketStubDisplay(row("2026-03-13"), TODAY)).toEqual({
+      state: "soon",
+      days: 3,
+      date: "2026-03-13",
+    });
+    expect(ticketStubDisplay(row("2026-03-14"), TODAY)).toEqual({
+      state: "later",
+      days: 4,
+      date: "2026-03-14",
+    });
+    expect(ticketStubDisplay(row("2026-03-24"), TODAY)).toEqual({
+      state: "date",
+      date: "2026-03-24",
+    });
+  });
+
+  it("puts the deadline time of a same-day datetime deadline in the stub", () => {
+    const milestone = ticketOpportunityMilestoneSchema.parse({
+      id: MILESTONE_ID,
+      opportunityId: OPPORTUNITY_ID,
+      milestoneType: "application_close",
+      temporalPrecision: "datetime",
+      at: "2026-03-10T14:59:00Z",
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const input = { ...row("2026-03-10"), milestone };
+    const stub = ticketStubDisplay(input, TODAY);
+    expect(stub).toEqual({ state: "today", deadlineTime: "23:59" });
+    expect(ticketStubKindTimeLabel(milestone, stub)).toBeNull();
+    const later = ticketStubDisplay(
+      input,
+      tokyoCalendarDateSchema.parse("2026-03-08"),
+    );
+    expect(ticketStubKindTimeLabel(milestone, later)).toBe("23:59");
+  });
+
+  it("never fabricates a kind-line time for a date-precision milestone", () => {
+    const input = row("2026-03-13");
+    expect(
+      ticketStubKindTimeLabel(input.milestone, ticketStubDisplay(input, TODAY)),
+    ).toBeNull();
+  });
+
+  it("prioritizes 中止 over 受付終了, and labels retained non-close rows 過去", () => {
+    expect(
+      ticketStubDisplay(
+        {
+          ...row("2026-03-11"),
+          isEffectivelyCanceled: true,
+          isPostFinalRetainedHistory: true,
+        },
+        TODAY,
+      ),
+    ).toEqual({ state: "terminal", label: "中止", date: "2026-03-11" });
+    expect(
+      ticketStubDisplay(
+        { ...row("2026-03-09"), isPostFinalRetainedHistory: true },
+        TODAY,
+      ),
+    ).toEqual({ state: "terminal", label: "受付終了", date: "2026-03-09" });
+    const saleStart = ticketOpportunityMilestoneSchema.parse({
+      id: MILESTONE_ID,
+      opportunityId: OPPORTUNITY_ID,
+      milestoneType: "sale_start",
+      temporalPrecision: "date",
+      dateValue: "2026-03-09",
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    expect(
+      ticketStubDisplay(
+        {
+          ...row("2026-03-09"),
+          milestone: saleStart,
+          isPostFinalRetainedHistory: true,
+        },
+        TODAY,
+      ),
+    ).toEqual({ state: "terminal", label: "過去", date: "2026-03-09" });
   });
 });
 
