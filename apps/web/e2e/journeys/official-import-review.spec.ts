@@ -101,30 +101,31 @@ test("official import review: only a designated catalog creator can inspect revi
     await expect(
       page.getByRole("heading", { name: "公式情報の確認" }),
     ).toBeVisible();
-    const candidateCard = page
-      .getByRole("heading", { name: title })
-      .locator("xpath=ancestor::article");
-    await expect(candidateCard).toBeVisible();
+    // Each candidate is one row in the review list; pressing it opens the
+    // candidate sheet (a dialog) that carries the details and the actions.
+    const candidateRow = page
+      .getByRole("list", { name: "確認待ちの候補" })
+      .getByRole("button", { name: title });
+    await expect(candidateRow).toBeVisible();
+    await candidateRow.click();
+    const sheet = page.getByRole("dialog", { name: title });
+    await expect(sheet).toBeVisible();
     await expect(
-      candidateCard.getByRole("button", { name: "承認" }),
+      sheet.getByRole("button", { name: "承認して反映" }),
+    ).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "却下" })).toBeVisible();
+    await expect(sheet.getByText(/開演.*10:00.*終演.*12:30/)).toBeVisible();
+    await sheet.getByRole("button", { name: "承認して反映" }).click();
+    // 「承認して反映」 approves and, only after that succeeds, starts the apply
+    // run. The sheet keeps its notice across the refresh, so it shows that both
+    // steps succeeded; the approval controls do not come back.
+    await expect(
+      sheet.getByText("承認しました。反映処理を開始しました。", {
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(
-      candidateCard.getByRole("button", { name: "却下" }),
-    ).toBeVisible();
-    await expect(
-      candidateCard.getByText(/開演.*10:00.*終演.*12:30/),
-    ).toBeVisible();
-    await candidateCard.getByRole("button", { name: "承認" }).click();
-    // Refresh replaces ReviewControls and its transient notice. The component
-    // test covers that notice; this journey verifies the persisted approval.
-    await expect(
-      candidateCard.getByText("承認済み・反映待ち", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      candidateCard.getByRole("button", { name: "カタログへ反映" }),
-    ).toBeEnabled();
-    await expect(
-      candidateCard.getByRole("button", { name: "承認" }),
+      sheet.getByRole("button", { name: "承認して反映" }),
     ).toHaveCount(0);
 
     const { data: reviewed, error: reviewReadError } = await admin

@@ -17,8 +17,12 @@ async function openCandidateSheet(canvasElement: HTMLElement, name: RegExp) {
       { name },
     ),
   );
-  // The sheet is portalled outside the story canvas.
-  return within(await screen.findByRole("dialog"));
+  // The sheet is portalled outside the story canvas. It mounts at opacity 0
+  // and fades in, so wait until it is visible before acting inside it, as a
+  // user would; otherwise fast actions can settle while it is still hidden.
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toBeVisible());
+  return within(dialog);
 }
 
 const pendingCandidate: OfficialImportReviewCandidate = {
