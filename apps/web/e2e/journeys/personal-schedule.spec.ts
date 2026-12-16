@@ -137,7 +137,7 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
     }
     if (!registrationEnabled) {
       await expect(
-        ownerPage.getByText("共有相手の登録は準備中です"),
+        ownerPage.getByText("共有相手の登録の受付は終了しました"),
       ).toBeVisible();
       await ownerPage.goto(entryUrl);
     }
@@ -336,7 +336,7 @@ test("personal schedule sharing: phase-aware consent, revoke, leave and unlink",
       .getByRole("link", { name: "共有相手の登録", exact: true })
       .click();
     await expect(
-      ownerPage.getByText("共有相手の登録は準備中です"),
+      ownerPage.getByText("共有相手の登録の受付は終了しました"),
     ).toBeVisible();
     await expect(
       ownerPage.getByRole("button", { name: "登録を申請する" }),

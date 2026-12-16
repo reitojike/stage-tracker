@@ -57,8 +57,8 @@ export default async function ScheduleContactsPage() {
         {heading}
         <StatePanel
           variant="unavailable"
-          title="共有相手の登録は準備中です"
-          description="登録の受付はまだ開始していません。既存の予定と共有の確認・解除は引き続き利用できます。"
+          title="共有相手の登録の受付は終了しました"
+          description={`${SCHEDULE_CONTACT_REQUEST_STOPPED_JA}既存の予定と共有の確認・解除は引き続き利用できます。`}
         />
       </div>
     );

@@ -66,7 +66,15 @@ describe("schedule contact route", () => {
       value: false,
     });
     render(await Page());
-    expect(screen.getByText("共有相手の登録は準備中です")).toBeInTheDocument();
+    expect(
+      screen.getByText("共有相手の登録の受付は終了しました"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `${SCHEDULE_CONTACT_REQUEST_STOPPED_JA}既存の予定と共有の確認・解除は引き続き利用できます。`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/準備中|まだ開始していません/)).toBeNull();
     expect(listScheduleContacts).not.toHaveBeenCalled();
     expect(listReceivedScheduleContactRequests).not.toHaveBeenCalled();
     expect(screen.queryByText("request controls")).not.toBeInTheDocument();
