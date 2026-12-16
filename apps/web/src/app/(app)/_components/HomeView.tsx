@@ -252,7 +252,7 @@ function TicketDeadlineSection({
                           ) : null}
                         </span>
                       ) : null}
-                      <span className="text-title font-semibold leading-title break-words">
+                      <span className="font-performance text-title font-semibold leading-title break-words">
                         {deadline.eventTitle}
                       </span>
                       <span className="text-body-sm font-medium break-words">
@@ -391,7 +391,7 @@ function UpcomingScheduleRow({ item }: { readonly item: HomeUpcomingItem }) {
             </Badge>
             {canceled ? <Badge variant="terminal">中止</Badge> : null}
           </span>
-          <span className="text-title font-medium text-foreground">
+          <span className="font-performance text-title font-medium text-foreground">
             {item.event.title}
           </span>
           {item.event.venue !== null ? (

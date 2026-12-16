@@ -105,7 +105,7 @@ export function MonthCalendar({
                 gridColumn: `${String(segment.startCol + 1)} / ${String(segment.endCol + 2)}`,
                 gridRow: segment.lane + 2,
               }}
-              className="mt-2xs flex min-h-[10px] items-center overflow-hidden rounded-band bg-band-fill px-1 text-caption font-semibold text-nowrap text-ellipsis text-band-text"
+              className="mt-2xs flex min-h-[10px] items-center overflow-hidden rounded-band bg-band-fill px-1 font-performance text-caption font-semibold text-nowrap text-ellipsis text-band-text"
             >
               {bandDisplayTitle(segment.eventTitle, segment.isCanceled)}
             </span>
@@ -137,7 +137,7 @@ export function MonthCalendar({
                           viewModel.month,
                           selectedDate,
                         )}
-                        className="underline hover:text-foreground"
+                        className="font-performance underline hover:text-foreground"
                         title={title}
                       >
                         {title}

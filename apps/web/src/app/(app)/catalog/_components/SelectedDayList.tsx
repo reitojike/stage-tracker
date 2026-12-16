@@ -74,7 +74,7 @@ export function SelectedDayList({
                   href={catalogEventHref(entry.event.id, month, date)}
                 >
                   <span className="flex flex-col gap-2xs">
-                    <span className="text-title font-medium text-foreground">
+                    <span className="font-performance text-title font-medium text-foreground">
                       {entry.event.title}
                     </span>
                     <span className="text-body-sm text-muted-foreground">
@@ -131,7 +131,7 @@ export function SelectedDayList({
                           occurrence.endsAt,
                         )}
                       </span>
-                      <span className="text-title font-medium text-foreground">
+                      <span className="font-performance text-title font-medium text-foreground">
                         {event.title}
                       </span>
                       {event.venue !== null ? (

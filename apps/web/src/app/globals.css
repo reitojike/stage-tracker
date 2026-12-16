@@ -55,6 +55,8 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);
+  /* 公演名だけに使う明朝（docs/ux-ui.md「書体の方針」）。utility は font-performance。 */
+  --font-performance: var(--font-performance);
 
   /* ---- color: shadcn-reserved semantic slots (value replaced) ---- */
   --color-background: var(--background);
@@ -165,18 +167,28 @@
  */
 :root {
   /*
-   * next/font/google (Geist) はビルド時に Google Fonts へのネットワーク
-   * アクセスを発生させ、CI のビルド再現性を損なう。ブランド上のフォント
-   * 選定が未確定であり、
-   * self-host する固有フォントの資産もまだ無いため、資産追加なしで
-   * ネットワークアクセスを完全に除去できる system font stack を採用する。
-   * 日本語表記が中心のプロダクトのため、主要 OS の日本語 UI フォントを
-   * 明示的に含める。
+   * 書体は BIZ UDPゴシック（本文・操作）としっぽり明朝 B1（公演名のみ）を
+   * 自前配信する。next/font/google はビルド時に Google Fonts へのネットワーク
+   * アクセスを発生させ、CI のビルド再現性を損なうため使わない。サブセット化した
+   * woff2 を src/app/_fonts/ に置き、next/font/local で読み込む
+   * （ビルド時のネットワークアクセスは発生しない）。
+   *
+   * ファミリー名 "BIZ UDPGothic" / "Shippori Mincho B1" は src/app/_fonts/fonts.ts
+   * の @font-face で固定している（root layout がこのモジュールを import する）。
+   *
+   * サブセットに含まれない文字や読み込み前の表示に備えて、従来の system font
+   * stack をフォールバックとして後ろに残す。日本語表記が中心のプロダクトの
+   * ため、主要 OS の日本語 UI フォントを明示的に含める。
    */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Hiragino Kaku Gothic ProN",
-    "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Segoe UI", Meiryo, Roboto,
-    "Helvetica Neue", Arial, "Noto Sans JP", sans-serif;
+    "BIZ UDPGothic", ui-sans-serif, system-ui, -apple-system,
+    "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic",
+    "Segoe UI", Meiryo, Roboto, "Helvetica Neue", Arial, "Noto Sans JP",
+    sans-serif;
+  /* 公演名用。サブセット外の文字は端末の明朝、最後に serif で表示する。 */
+  --font-performance:
+    "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho",
+    "Noto Serif CJK JP", "Noto Serif JP", serif;
 
   /*
    * ---- primitive layer ----
