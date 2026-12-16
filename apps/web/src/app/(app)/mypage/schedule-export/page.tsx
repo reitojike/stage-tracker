@@ -51,7 +51,7 @@ export default async function ScheduleExportPage({
             description={READ_FAILURE_RETRY_HINT_JA}
           />
         ) : null}
-        <AnchorButton href={SCHEDULE_EXPORT_DOWNLOAD_PATH} download>
+        <AnchorButton href={SCHEDULE_EXPORT_DOWNLOAD_PATH}>
           {SCHEDULE_EXPORT_DOWNLOAD_LABEL_JA}
         </AnchorButton>
       </div>

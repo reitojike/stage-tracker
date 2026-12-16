@@ -32,7 +32,9 @@ describe("/mypage/schedule-export", () => {
       "href",
       "/mypage/schedule-export/download",
     );
-    expect(download).toHaveAttribute("download");
+    // 読取失敗時の 303 リダイレクトで画面遷移できるよう、download 属性は付けない。
+    // 成功時の保存は route の Content-Disposition: attachment が担う。
+    expect(download).not.toHaveAttribute("download");
     expect(
       screen.getByText(
         /書き出されるのはあなたが登録した予定だけで、他の人から共有された予定は含まれません/u,
