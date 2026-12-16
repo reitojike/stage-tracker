@@ -20,10 +20,11 @@
 /*
  * Design tokens: stage-tracker's semantic tokens ported from the M8
  * primitive -> semantic CSS variables
- * onto Tailwind v4 `@theme`. Source of truth for the *values* and their
- * product meaning: this stylesheet's implemented values, exercised by the
- * current route implementation and its tests; `docs/ux-ui.md` supplies
- * semantic-role guidance only.
+ * onto Tailwind v4 `@theme`. Source of truth for the *color values*: the
+ * role -> token -> value table in `docs/ux-ui.md` ("Color と Badge > 色の値");
+ * the color values below follow that table (Issue #1061 step 2). Non-color
+ * values (spacing/radius/typography/...) are this stylesheet's implemented
+ * values, exercised by the current route implementation and its tests.
  *
  * Naming policy:
  * - Where shadcn/ui's generated components (Button etc.) already reserve a
@@ -55,6 +56,8 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: var(--font-sans);
+  /* 公演名だけに使う明朝（docs/ux-ui.md「書体の方針」）。utility は font-performance。 */
+  --font-performance: var(--font-performance);
 
   /* ---- color: shadcn-reserved semantic slots (value replaced) ---- */
   --color-background: var(--background);
@@ -165,18 +168,28 @@
  */
 :root {
   /*
-   * next/font/google (Geist) はビルド時に Google Fonts へのネットワーク
-   * アクセスを発生させ、CI のビルド再現性を損なう。ブランド上のフォント
-   * 選定が未確定であり、
-   * self-host する固有フォントの資産もまだ無いため、資産追加なしで
-   * ネットワークアクセスを完全に除去できる system font stack を採用する。
-   * 日本語表記が中心のプロダクトのため、主要 OS の日本語 UI フォントを
-   * 明示的に含める。
+   * 書体は BIZ UDPゴシック（本文・操作）としっぽり明朝 B1（公演名のみ）を
+   * 自前配信する。next/font/google はビルド時に Google Fonts へのネットワーク
+   * アクセスを発生させ、CI のビルド再現性を損なうため使わない。サブセット化した
+   * woff2 を src/app/_fonts/ に置き、next/font/local で読み込む
+   * （ビルド時のネットワークアクセスは発生しない）。
+   *
+   * ファミリー名 "BIZ UDPGothic" / "Shippori Mincho B1" は src/app/_fonts/fonts.ts
+   * の @font-face で固定している（root layout がこのモジュールを import する）。
+   *
+   * サブセットに含まれない文字や読み込み前の表示に備えて、従来の system font
+   * stack をフォールバックとして後ろに残す。日本語表記が中心のプロダクトの
+   * ため、主要 OS の日本語 UI フォントを明示的に含める。
    */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Hiragino Kaku Gothic ProN",
-    "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Segoe UI", Meiryo, Roboto,
-    "Helvetica Neue", Arial, "Noto Sans JP", sans-serif;
+    "BIZ UDPGothic", ui-sans-serif, system-ui, -apple-system,
+    "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic",
+    "Segoe UI", Meiryo, Roboto, "Helvetica Neue", Arial, "Noto Sans JP",
+    sans-serif;
+  /* 公演名用。サブセット外の文字は端末の明朝、最後に serif で表示する。 */
+  --font-performance:
+    "Shippori Mincho B1", "Hiragino Mincho ProN", "Yu Mincho", "YuMincho",
+    "Noto Serif CJK JP", "Noto Serif JP", serif;
 
   /*
    * ---- primitive layer ----
@@ -187,11 +200,13 @@
    * values" refresh, only these steps are still referenced by a semantic
    * token that this migration keeps. Historical values remain available in
    * git history if a future token needs another step.
+   * Values follow the docs/ux-ui.md "色の値" table via the semantic token
+   * each step backs (names kept; Issue #1061 step 2 replaced values only).
    */
-  --color-neutral-0: #ffffff; /* legacy --color-neutral-0 - backs surface/card/popover */
-  --color-neutral-500: #737b82; /* legacy --color-neutral-500 - backs icon-affordance */
-  --color-accent-700: #304472; /* legacy --color-accent-700 - backs primary-hover */
-  --color-accent-800: #253455; /* legacy --color-accent-800 - backs primary-active */
+  --color-neutral-0: #ffffff; /* 面 - backs surface/card/popover */
+  --color-neutral-500: #737b75; /* アイコン - backs icon-affordance */
+  --color-accent-700: #234836; /* 萌葱（hover） - backs primary-hover */
+  --color-accent-800: #1c3a2c; /* 萌葱（押下） - backs primary-active */
 
   /*
    * ---- semantic: shadcn-reserved slots, mapped onto legacy tokens by
@@ -200,25 +215,25 @@
    * directly, so the names are kept; only the values are replaced.
    */
 
-  /* legacy --color-canvas/--color-bg (#eef0f1): page background. */
-  --background: #eef0f1;
-  /* legacy --color-text (#1f2426): body text. */
-  --foreground: #1f2426;
-  /* legacy --color-surface (#ffffff): white card face. popover reuses the
+  /* 地 (legacy --color-canvas/--color-bg): page background. */
+  --background: #f4f5f2;
+  /* 墨 (legacy --color-text): body text. */
+  --foreground: #1d1f1c;
+  /* 面 (legacy --color-surface, #ffffff): white card face. popover reuses the
      same surface - legacy has no separate popover-specific tone. */
   --card: var(--color-neutral-0);
   --card-foreground: var(--foreground);
   --popover: var(--color-neutral-0);
   --popover-foreground: var(--foreground);
   /*
-   * legacy --color-accent (#2f4a7a, 藍): primary operation color (Button
+   * 萌葱 (legacy --color-accent): primary operation color (Button
    * primary, links, selected chip, focus ring). This is the token
    * the legacy file's undefined `--color-primary` token - that bug is not carried
    * forward: shadcn's *own* --primary slot is what now legitimately holds
    * this value, under its own name, not as a stray reference to a
    * non-existent --color-accent.
    */
-  --primary: #2f4a7a;
+  --primary: #2d5a43;
   /* legacy --color-accent-foreground (#ffffff): text/glyph on accent fill. */
   --primary-foreground: var(--color-neutral-0);
   /*
@@ -228,15 +243,16 @@
    * implementation detail of Button.module.css, not a token) - the
    * closest existing semantic fill for "a neutral surface one step off
    * canvas" is --color-surface-subtle, already reused for several roles
-   * in the legacy file itself.
+   * in the legacy file itself (hover の面 in docs/ux-ui.md).
    */
-  --secondary: #dfe4e7;
+  --secondary: #e4e6e1;
   --secondary-foreground: var(--foreground);
-  /* legacy --color-surface-subtle (#dfe4e7): hover background generally,
-     and skeleton/notice static background. muted-foreground is legacy's
-     --color-text-secondary (secondary text / helper text / metadata). */
-  --muted: #dfe4e7;
-  --muted-foreground: #5c6467;
+  /* hover の面 (legacy --color-surface-subtle): hover background generally,
+     and skeleton/notice static background. muted-foreground is 補助文字
+     (legacy --color-text-secondary: secondary text / helper text /
+     metadata). */
+  --muted: #e4e6e1;
+  --muted-foreground: #5a5f59;
   /*
    * IMPORTANT naming collision: shadcn's --accent is NOT the same concept
    * as legacy's --color-accent. In shadcn/ui, --accent/--accent-foreground
@@ -250,26 +266,26 @@
    * accent-hover/accent-active legacy roles, deliberately renamed to
    * avoid reusing the now-repurposed word "accent".
    */
-  --accent: #dfe4e7;
+  --accent: #e4e6e1;
   --accent-foreground: var(--foreground);
   /*
-   * legacy --color-danger (#a13b2e): the one color role that means
+   * 紅 (legacy --color-danger): the one color role that means
    * "irreversible operation" (also reused for calendar Sunday/holiday and
    * an in-time deadline marker - see --calendar-* below). This is exactly
    * shadcn's --destructive semantic meaning (irreversible/destructive
    * action), so it is mapped by meaning, not by "both are reddish".
    */
-  --destructive: #a13b2e;
-  /* legacy --color-border (#d7dcde): generic container/row divider - the
+  --destructive: #b3261e;
+  /* 罫 (legacy --color-border): generic container/row divider - the
      most frequently used border color. */
-  --border: #d7dcde;
+  --border: #d5d8d2;
   /*
-   * legacy --color-control-border (#7f878b): form control boundary
+   * 入力の枠 (legacy --color-control-border): form control boundary
    * (input/button/badge outline), intentionally a separate, higher-
    * contrast token from --border (WCAG 1.4.11 non-text 3:1). This is
    * exactly shadcn's --input role (form control border).
    */
-  --input: #7f878b;
+  --input: #7c817a;
   /* legacy --color-focus-ring (= --color-accent): focus ring tracks the
      primary color directly rather than a separate literal. */
   --ring: var(--primary);
@@ -281,40 +297,41 @@
    * semantic consumers; unused legacy tokens are not carried forward.
    */
 
-  /* legacy --color-surface-active (#dde1e4): pressed-state background for
+  /* 押下の面 (legacy --color-surface-active): pressed-state background for
      neutral/secondary controls, one step past --muted/--accent so a
      pressed row never fades back into canvas. */
-  --surface-active: #dde1e4;
+  --surface-active: #daddd7;
   /* legacy --color-accent-hover/-active (accent-700/800): Button primary's
      hover/press steps. Renamed from "accent-*" to "primary-*" to match
      the --primary rename above and avoid colliding with shadcn's
      differently-meaning --accent (see the comment on --accent above). */
   --primary-hover: var(--color-accent-700);
   --primary-active: var(--color-accent-800);
-  /* legacy --color-text-tertiary (#454b4e): Badge-only third text tier
+  /* 第3の文字 (legacy --color-text-tertiary): Badge-only third text tier
      (outline/subtle badge text). Not a general body-text color. */
-  --text-tertiary: #454b4e;
-  /* legacy --color-icon-affordance (neutral-500): non-text icon color
-     (e.g. listRow chevron). 4.30:1 clears the WCAG 3:1 non-text bar only -
-     must not be reused for readable text. */
+  --text-tertiary: #3f443e;
+  /* アイコン (legacy --color-icon-affordance, neutral-500): non-text icon
+     color (e.g. listRow chevron). 4.36:1 on 面 clears the WCAG 3:1
+     non-text bar only - must not be reused for readable text. */
   --icon-affordance: var(--color-neutral-500);
-  /* legacy --color-danger-on (#f7f5f1): text on a solid --destructive
+  /* 紅の上の文字 (legacy --color-danger-on): text on a solid --destructive
      fill (Badge `deadline` only). shadcn's destructive Button variant
      uses a tinted/ghost fill with --destructive as the text color itself,
      so it has no equivalent "-foreground" slot to reuse here. */
-  --danger-on: #f7f5f1;
-  /* legacy --color-terminal/-on (#2b3033 / #eef0f1, 墨): the third color
+  --danger-on: #ffffff;
+  /* 鼠 / 鼠の上の文字 (legacy --color-terminal/-on): the third color
      role - a finished/no-longer-actionable state, distinct from
      --destructive (still-in-time deadline) and --primary (actionable). */
-  --terminal: #2b3033;
-  --terminal-on: #eef0f1;
-  /* legacy --color-band-fill/-text/-outline: multi-day calendar Event-
-     range band (fill/text for blocking bands, outline for non-blocking
-     bands). Independent from --primary rather than an accent tint,
-     matching the legacy token's own dedicated value. */
-  --band-fill: #dbe2ee;
-  --band-text: #24365c;
-  --band-outline: #6a7d9e;
+  --terminal: #4e524d;
+  --terminal-on: #ffffff;
+  /* 萌葱 淡 / 帯の枠 (legacy --color-band-fill/-text/-outline): multi-day
+     calendar Event-range band (fill/text for blocking bands, outline for
+     non-blocking bands). Kept as dedicated tokens rather than derived from
+     --primary. --band-outline (#5e7f6c) is provisional per docs/ux-ui.md;
+     its final value is decided after checking the real screen. */
+  --band-fill: #dde8e0;
+  --band-text: #1f4030;
+  --band-outline: #5e7f6c;
   /* legacy --color-calendar-saturday/-sunday/-holiday: weekday/holiday
      role colors. Saturday follows --primary (legacy: "follows
      --color-accent itself"); Sunday/holiday follow --destructive (the

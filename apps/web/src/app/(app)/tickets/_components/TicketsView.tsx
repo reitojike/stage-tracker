@@ -353,7 +353,7 @@ function TicketTimelineRow({
       <div className="min-w-0 flex-1">
         <div className="pointer-events-none relative z-0 flex flex-col gap-2xs">
           {badgeForRow(row, personalStateUnknown)}
-          <span className="text-title font-semibold leading-title text-foreground">
+          <span className="font-performance text-title font-semibold leading-title text-foreground">
             {row.eventTitle}
           </span>
           <span className="text-body-sm break-words text-muted-foreground">

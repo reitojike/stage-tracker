@@ -18,11 +18,12 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, MEME TOKYO Event, Sayonara Stay Tune Event, and Shochiku Ticket sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
       "event.meme-tokyo.calendar",
+      "event.sayostay.schedule",
       "ticket.shochiku.schedule",
     ]);
     expect(
@@ -32,6 +33,7 @@ describe("official source registry", () => {
             source.id !== "event.kabuki-bito.schedule" &&
             source.id !== "event.takarazuka.revue" &&
             source.id !== "event.meme-tokyo.calendar" &&
+            source.id !== "event.sayostay.schedule" &&
             source.id !== "ticket.shochiku.schedule",
         )
         .every((source) => !source.scheduledEnabled),
@@ -113,18 +115,18 @@ describe("official source registry", () => {
     ).toBe(false);
   });
 
-  it("allows manual Bitfan shadow with the exact schedule API path", () => {
+  it("schedules Bitfan (Sayonara Stay Tune) weekly with the exact schedule API path", () => {
     const source = requireEnabledShadowSource("event.sayostay.schedule");
     expect(source).toMatchObject({
       adapter: "http_json",
       extractor: "bitfan_schedules",
       enabled: true,
-      scheduledEnabled: false,
+      scheduledEnabled: true,
       shadow: true,
       policyState: "approved",
       fetchCadenceHint: "weekly",
     });
-    expect(isScheduledShadowSource(source)).toBe(false);
+    expect(isScheduledShadowSource(source)).toBe(true);
     const api = "https://user-api.bitfan.id/fanclubs/sayostay/schedules";
     expect(assertAllowedSourceUrl(source, api)).toBe(api);
     expect(() => assertAllowedSourceUrl(source, api + "/other")).toThrow();
@@ -145,6 +147,37 @@ describe("official source registry", () => {
         OfficialSourceRegistryError,
       );
     }
+  });
+
+  it("routes the ピューパ!! calendar feed without enabling or scheduling it", () => {
+    const source = getOfficialSource("event.pupa.schedule");
+    if (source === null) throw new Error("test source is missing");
+    expect(source).toMatchObject({
+      canonicalUrl: "https://pupa11.com/schedule/",
+      adapter: "calendar_feed",
+      extractor: "google_calendar_ics",
+      enabled: false,
+      scheduledEnabled: false,
+      shadow: true,
+      policyState: "planned",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(source)).toBe(false);
+    expect(() => requireEnabledShadowSource(source.id)).toThrow(
+      /not enabled for shadow runs/,
+    );
+    const feed =
+      "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics";
+    expect(assertAllowedSourceUrl(source, feed)).toBe(feed);
+    expect(() =>
+      assertAllowedSourceUrl(
+        source,
+        feed.replace("pupa11music%40gmail.com", "other%40gmail.com"),
+      ),
+    ).toThrow(OfficialSourceRegistryError);
+    expect(() =>
+      assertAllowedSourceUrl(source, feed.replace("basic.ics", "full.ics")),
+    ).toThrow(OfficialSourceRegistryError);
   });
 
   it("schedules the MEME TOKYO SKIYAKI calendar weekly while keeping ARCANA PROJECT manual-only", () => {

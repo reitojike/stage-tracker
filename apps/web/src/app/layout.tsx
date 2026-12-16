@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { cn } from "cn";
+// 書体（BIZ UDPゴシック、しっぽり明朝 B1）の @font-face を読み込む。
+import "./_fonts/fonts";
 import { VercelObservability } from "./vercel-observability";
 import {
   PWA_APPLE_TOUCH_ICON_PATH,

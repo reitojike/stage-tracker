@@ -5,8 +5,8 @@ export const PWA_START_URL = "/";
 export const PWA_SCOPE = "/";
 export const PWA_NAME = "stage-tracker";
 export const PWA_SHORT_NAME = "stage-tracker";
-export const PWA_THEME_COLOR = "#2f4a7a";
-export const PWA_BACKGROUND_COLOR = "#eef0f1";
+export const PWA_THEME_COLOR = "#2d5a43";
+export const PWA_BACKGROUND_COLOR = "#f4f5f2";
 
 export const PWA_ICON_ASSETS = [
   { path: "/pwa/icon-192.png", size: 192, purpose: "any" },
