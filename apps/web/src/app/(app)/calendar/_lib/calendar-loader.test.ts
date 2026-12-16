@@ -147,15 +147,15 @@ describe("loadCalendarOccurrences", () => {
   });
 });
 
-describe("personal schedule is no longer read (Issue #1038)", () => {
-  it("never reads personal_schedule_entries", async () => {
-    let scheduleReads = 0;
+describe("calendar reads with no participations", () => {
+  it("returns an empty state without reading other tables", async () => {
+    const unexpectedReads: string[] = [];
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () => {
-        scheduleReads += 1;
+      http.get(`${REST_URL}/*`, ({ request }) => {
+        unexpectedReads.push(request.url);
         return HttpResponse.json([], { headers: { "content-range": "*/0" } });
       }),
     );
@@ -168,6 +168,6 @@ describe("personal schedule is no longer read (Issue #1038)", () => {
     );
 
     expect(state).toEqual({ variant: "empty" });
-    expect(scheduleReads).toBe(0);
+    expect(unexpectedReads).toEqual([]);
   });
 });
