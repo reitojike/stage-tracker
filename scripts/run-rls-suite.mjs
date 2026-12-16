@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 // test/rls/support/deadlockRetry.ts).
 //
 // Rather than serializing the whole RLS suite (`--test-concurrency=1` for
-// every file), only these two migration-replay files are run afterward, on
+// every file), the migration replays and Kabuki lock tests run afterward, on
 // their own and one at a time, once every other file (and its auth.users
 // churn) has finished. Ordinary RLS tests keep Node's default parallelism.
 //
@@ -27,9 +27,13 @@ import { spawnSync } from 'node:child_process';
 // for the migration-replay tests below.
 const RLS_DIR = 'test/rls';
 
-const MIGRATION_REPLAY_FILES = [
+// Kabuki publication takes SHARE on event_occurrences with a 2s cap.
+// Unrelated writers in parallel files can exhaust it even for distinct rows.
+// Keep the multi-session races inside the file, isolated from other files.
+const SERIAL_FILES = [
   'migrationDataPreservation.test.ts',
   'eventRangeBackfill.test.ts',
+  'officialImportKabukiAtomicConcurrency.test.ts',
 ].map((name) => path.posix.join(RLS_DIR, name));
 
 function isRlsTestFile(name) {
@@ -40,16 +44,16 @@ const allFiles = readdirSync(RLS_DIR)
   .filter(isRlsTestFile)
   .map((name) => path.posix.join(RLS_DIR, name));
 
-for (const file of MIGRATION_REPLAY_FILES) {
+for (const file of SERIAL_FILES) {
   if (!allFiles.includes(file)) {
-    console.error(`scripts/run-rls-suite.mjs: expected migration-replay file missing: ${file}`);
+    console.error(`scripts/run-rls-suite.mjs: expected serial test file missing: ${file}`);
     process.exitCode = 1;
     process.exit();
   }
 }
 
-const migrationReplaySet = new Set(MIGRATION_REPLAY_FILES);
-const parallelFiles = allFiles.filter((file) => !migrationReplaySet.has(file));
+const serialSet = new Set(SERIAL_FILES);
+const parallelFiles = allFiles.filter((file) => !serialSet.has(file));
 
 function runNodeTest(files, extraArgs) {
   const result = spawnSync(
@@ -69,5 +73,5 @@ if (parallelStatus !== 0) {
   process.exit();
 }
 
-const migrationStatus = runNodeTest(MIGRATION_REPLAY_FILES, ['--test-concurrency=1']);
-process.exitCode = migrationStatus;
+const serialStatus = runNodeTest(SERIAL_FILES, ['--test-concurrency=1']);
+process.exitCode = serialStatus;
