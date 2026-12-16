@@ -10,6 +10,7 @@ import {
   getScheduleContactRegistrationEnabled,
   listScheduleContacts,
 } from "@/lib/data/reads/scheduleContact";
+import { SCHEDULE_SHARE_CREATION_STOPPED_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import { ContactSharePicker } from "./ContactSharePicker";
 vi.mock("@/lib/data/reads/scheduleContact", () => ({
   getScheduleContactRegistrationEnabled: vi.fn(),
@@ -32,7 +33,10 @@ describe("contact share capability boundary", () => {
       value: false,
     });
     render(await ContactSharePicker({ supabase: client, entryId }));
-    expect(screen.getByText(/新しい共有の追加は準備中/)).toBeInTheDocument();
+    expect(
+      screen.getByText(SCHEDULE_SHARE_CREATION_STOPPED_JA),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/準備中/)).toBeNull();
     expect(listScheduleContacts).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByText("accepted selector")).not.toBeInTheDocument();

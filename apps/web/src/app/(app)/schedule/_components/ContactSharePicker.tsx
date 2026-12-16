@@ -9,6 +9,7 @@ import {
 } from "@/lib/data/reads/scheduleContact";
 import { toReadErrorVariant } from "@/lib/data/read-result";
 import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
+import { SCHEDULE_SHARE_CREATION_STOPPED_JA } from "@/lib/actions/schedule/schedule-creation-stopped";
 import { ShareAddForm } from "./ShareAddForm";
 
 export async function ContactSharePicker({
@@ -31,7 +32,7 @@ export async function ContactSharePicker({
     return (
       <div className="flex flex-col gap-xs">
         <p className="text-body-sm text-muted-foreground">
-          新しい共有の追加は準備中です。既存の共有は確認・解除できます。
+          {SCHEDULE_SHARE_CREATION_STOPPED_JA}
         </p>
         <Link
           className="text-body-sm underline"
