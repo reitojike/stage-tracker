@@ -26,11 +26,12 @@ layout / state rendering は current runtime と tests が所有します。
   `apps/web` の app route group が行います。screen / domain semantics を持つ
   component は `apps/web` 側の feature boundary に残します。
 - styling は Tailwind CSS v4 と shadcn の component conventions を使います。
-  app-wide の theme / semantic styling values は `apps/web/src/app/globals.css`
-  とその `@theme` composition が所有し、shared component はそれを utility
-  class と shadcn primitive 経由で利用します。本書は CSS custom-property 名、
-  class 名、component inventory、pixel 値の一覧を別の implementation authority
-  として複製しません。
+  app-wide の theme / semantic styling values の実装は `apps/web/src/app/globals.css`
+  とその `@theme` composition が持ち、shared component はそれを utility
+  class と shadcn primitive 経由で利用します。例外として、色の role と token 値の
+  対応表（[色の値](#色の値)）は本書が所有し、`globals.css` の値はこの表に合わせます。
+  それ以外の CSS custom-property 名、class 名、component inventory、pixel 値の一覧は
+  別の implementation authority として本書へ複製しません。
 - current rendered examples は `packages/ui/src/*.stories.tsx` と
   `packages/ui/src/ui/*.stories.tsx` にあります。Storybook の a11y check は
   QA aid であり、本書の意味規則や WCAG 適合そのものの証明ではありません。
@@ -67,6 +68,10 @@ global default にしません。特定 OS 専用ではなく cross-platform の
 
 ## Primary interaction pattern
 
+> この節は current runtime の記述です。個人予定と `/calendar` の撤去に伴う最終形への
+> 書き換えは、撤去する段階（Issue #1061 の手順8）と仕上げ（同 手順9）で行います。
+> それまでは下記の記述を変えません。
+
 primary time granularity は day-level です。month view を primary view とし、
 hourly timeline / week scheduler を global center にしません。
 
@@ -85,6 +90,13 @@ month calendar → selected-day list → event detail
    event-independent な personal schedule entry を見る
 
 ## Navigation principle
+
+> この節は current runtime の記述です。デザイン見直しでは PrimaryNav を
+> **ホーム / イベント / チケット** の3項目にし、AppBar をロゴと My Page だけにして
+> お知らせのベルを外しますが、この書き換えは各機能を撤去する段階で行います。
+> ベルとお知らせは個人の状態と招待を撤去する段階（Issue #1061 の手順7）、
+> カレンダー項目は個人予定を撤去する段階（同 手順8）、最終形の記述は仕上げ
+> （同 手順9）で書き換えます。それまでは下記の記述を変えません。
 
 mobile で shared catalog と personal schedule の間を自然に移動できる IA とします。
 current PrimaryNav は **ホーム / イベント / チケット / カレンダー** の4項目です。
@@ -110,9 +122,36 @@ date cell は装飾より情報認識を優先します。
 
 ## Typography
 
-system / native UI sans 系を使い、日本語可読性を優先します。UI font のためだけに
-webfont dependency を増やしません。heading hierarchy は restrained にし、marketing
-向けの巨大な文字を使いません。
+日本語可読性を優先し、heading hierarchy は restrained にし、marketing 向けの巨大な
+文字を使いません。
+
+### 書体の方針
+
+- 明朝は公演・イベントの名前だけに使います。書体は「しっぽり明朝 B1」（600、700）
+  です。
+- それ以外（操作、説明、利用者が入力した項目名など）はゴシックにします。書体は
+  「BIZ UDPゴシック」（400、700）です。
+- どちらも SIL Open Font License 1.1 です。
+- 公演名用に font-family のトークンを1つ追加し、公演名の要素に当てます。typography
+  role（下表）は現行のまま変えません。
+- BIZ UDPゴシックは一般的なシステムのゴシックより字幅が広く、デザインのモックは
+  この書体の字幅で折り返しを確認しています。ゴシックの字幅を前提にした箇所
+  （半券の幅 68px、公演回の日付の列 76px）は狭くしません。
+
+書体の配信方法（自前配信か、代替案 A〜D のどれか）は未決であり、書体を入れる段階
+（Issue #1061 の手順3）の開始前に決めます。代替案は次のとおりです。
+
+| 案                                | 内容                                                                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. 端末の書体を使う（第一候補）   | ゴシックは現行のシステムフォントのまま。公演名だけ端末の明朝を指定する。例: `"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", serif` |
+| B. 明朝だけ自前配信する           | ゴシックはシステムフォント。明朝（1ウェイト、700）だけを `next/font/local` で配信する                                                                                      |
+| C. 実行時に Google Fonts から読む | `<link>` で Google Fonts の CSS を実行時に読み込む。`next/font/google` はビルド時に取得するので使わない                                                                    |
+| D. 明朝をやめる                   | 公演名もゴシックにし、太さと文字サイズで区別する                                                                                                                           |
+
+自前配信を採る場合は webfont を許可します。その場合はサブセット化した woff2 を
+リポジトリに置き、`next/font/local` で読み込みます。Google Fonts をビルド時に取得
+しません（ビルド時のネットワークアクセスを避けるため）。いずれの案でも、UI font の
+ためだけに上記以外の webfont dependency を増やしません。
 
 typography role は次の ladder に限定します。
 
@@ -137,6 +176,8 @@ separator、destructive section の罫と色は caller が semantic ownership �
 ## 面と区切り
 
 - card 面を global default にせず、罫と縦の間隔で情報を区切ります。
+- 例外として、白い面と枠（カード）はチケット関連の要素（[半券](#半券)など）だけに
+  使います。それ以外は罫と余白で区切ります。
 - 画面と overlay の地は neutral な canvas、control / chrome はそれと区別できる
   neutral surface とします。content の card 面を増やして階層を作りません。
 - 1px の細罫は list row、AppBar、Sheet、StatePanel の境界に使います。
@@ -144,6 +185,29 @@ separator、destructive section の罫と色は caller が semantic ownership �
 - destructive section は通常の content と視覚的に分離します。
 - spacing は小さい間隔、行内間隔、section 間隔を段階的に使い、任意の値を増やして
   density を調整しません。
+
+## 半券
+
+申し込み期限はチケットの半券の形で示します。チケットのドメインの意味を持つので、
+component は `packages/ui` ではなく `apps/web` 側に置きます。
+
+- 左の半券部分（幅 68px）に残り日数を出します。
+- 半券部分の右にミシン目を置き、その右に受付の種類、公演名、会場を置きます。
+- ミシン目は 2px の破線で、上下に半円の切り欠きを付けます。
+- 半券部分の表示は状態ごとに次のとおりです。
+
+| 状態           | 半券部分の表示               |
+| -------------- | ---------------------------- |
+| 当日           | 紅の塗りに「今日」と締切時刻 |
+| 3日以内        | 紅の数字で「あと◯日」と日付  |
+| それより先     | 墨の数字                     |
+| 中止・受付終了 | 鼠の塗りに「中止」などの文字 |
+
+- 締切以外の時刻（12:00 など）は半券に入れず、右側の受付種別の行に書きます。
+- 行全体が1つのリンクで、高さは 44px 以上です。
+- 状態は色だけでなく「今日」「あと2日」「中止」の文字でも伝えます。
+- 残り日数の計算は、現行の `ticketDeadlineBadgeDisplay`
+  （`apps/web/src/app/_lib/ticket-display.ts`）と同じ基準にします。
 
 ## 角丸
 
@@ -280,6 +344,45 @@ neutral base と restrained cool accent の low-noise UI とします。色は�
 - neutral は本文、副文、境界、canvas、control surface を階層化します。
 - success / warning / info の汎用色を増やして status を色だけで表しません。
 
+### 色の値
+
+色の役割（意味）は上記のまま変えず、値だけを次の表のとおりにします。トークン名は
+`apps/web/src/app/globals.css` の現行名で、名前は変えません。値はデザイン資料の
+README「色」の表を転記したものです。
+
+| 役割           | 値                          | トークン                                                                  | 用途                               |
+| -------------- | --------------------------- | ------------------------------------------------------------------------- | ---------------------------------- |
+| 地             | `#F4F5F2`                   | `--background`                                                            | 画面とシートの地                   |
+| 面             | `#FFFFFF`                   | `--card`、`--popover`                                                     | AppBar、ナビ、半券、入力欄         |
+| 墨             | `#1D1F1C`                   | `--foreground`                                                            | 本文、見出し、太罫                 |
+| 補助文字       | `#5A5F59`                   | `--muted-foreground`                                                      | 副文、メタ情報                     |
+| 第3の文字      | `#3F443E`                   | `--text-tertiary`                                                         | outline バッジの文字               |
+| 萌葱           | `#2D5A43`                   | `--primary`（`--ring`、`--calendar-saturday` も追従）                     | 操作、現在地、フォーカス、土曜     |
+| 萌葱（押下時） | `#234836` と `#1C3A2C`      | `--primary-hover`、`--primary-active`                                     | 主ボタンの hover と押下            |
+| 萌葱 淡        | `#DDE8E0`（文字 `#1F4030`） | `--band-fill`、`--band-text`                                              | 開催期間の帯、subtle バッジ        |
+| 帯の枠         | `#5E7F6C`（仮）             | `--band-outline`                                                          | 枠だけの期間帯                     |
+| 紅             | `#B3261E`（文字 `#FFFFFF`） | `--destructive`、`--danger-on`、`--calendar-sunday`、`--calendar-holiday` | まだ間に合う期限、日曜・祝日、削除 |
+| 鼠             | `#4E524D`（文字 `#FFFFFF`） | `--terminal`、`--terminal-on`                                             | 中止、受付終了                     |
+| 罫             | `#D5D8D2`                   | `--border`                                                                | 行と枠の細罫                       |
+| 入力の枠       | `#7C817A`                   | `--input`                                                                 | ボタン、入力欄、チップの枠         |
+| hover の面     | `#E4E6E1`                   | `--muted`、`--secondary`、`--accent`                                      | hover、スケルトン                  |
+| 押下の面       | `#DADDD7`                   | `--surface-active`                                                        | 中立的な control の押下            |
+| アイコン       | `#737B75`                   | `--icon-affordance`                                                       | 行の chevron（文字には使わない）   |
+
+- `globals.css` への反映は、色のトークンを差し替える段階（Issue #1061 の手順2）で
+  行います。
+- `--band-outline` の値（`#5E7F6C`）は仮です。枠だけの期間帯の見た目を実画面で
+  確認して決めます。
+- コントラスト比（WCAG の式で計算）は次のとおりで、どれも本文 4.5:1、非テキスト
+  3:1 の基準を満たします。補助文字と地 5.97、萌葱と面 7.91、紅と面 6.54、鼠の上の白
+  7.96、萌葱 淡の上の文字 9.10、入力の枠と地 3.64、chevron と面 4.36。
+
+### Badge
+
+> Badge の variant は current runtime の記述です。done（申し込み済み）は個人の状態の
+> 撤去に伴い廃止しますが、下表の書き換えは個人の状態を撤去する段階（Issue #1061 の
+> 手順7）と仕上げ（同 手順9）で行います。それまでは下表を変えません。
+
 Badge は色の名前ではなく、次の固定した意味を持つ semantic variant です。
 
 | variant  | 意味                                          | 例                                       |
@@ -299,8 +402,9 @@ control の ring / border / background と必要な plain text cue で表しま�
 implementation は primitive value と semantic role を分けて管理します。component /
 feature は raw value を個別に再発明せず、current theme の semantic role と Tailwind
 utility を使います。実装上の theme values は `apps/web/src/app/globals.css`、shared
-component composition は `packages/ui/` が所有します。本書は role の意味を定めますが、
-CSS custom-property 名、hex、px、class の一覧を固定しません。
+component composition は `packages/ui/` が所有します。本書は role の意味と、色の role と
+token 値の対応表（[色の値](#色の値)）を定めます。それ以外の CSS custom-property 名、
+hex、px、class の一覧は固定しません。
 
 dark mode は semantic role の差し替えで拡張できる構造を保ちますが、dark mode UI 自体と
 theme toggle は未実装です。future value を推測して追加しません。
@@ -370,7 +474,8 @@ description / alert / sentence copy は句点を付けます。web 実装で複�
 month calendar の global presentation rule です。feature-specific な event marker
 semantics とは分離します。
 
-- Saturday は blue role、Sunday と日本の祝日は red role で示します。
+- Saturday は `--calendar-saturday`（accent の萌葱に追従）、Sunday と日本の祝日は
+  red role（紅）で示します（値は [色の値](#色の値)）。
 - Saturday と祝日が重なる場合は holiday presentation を優先します。
 - date number は固定段、marker row は別段とし、marker の有無で date number を動かしません。
 - weekday header、列位置、accessible name を組み合わせ、`土` / `日` の per-cell
@@ -426,7 +531,8 @@ runtime と不要に coupling せず、static build と relevant a11y verificati
 
 次の項目は実装都合で先行確定しません。関連する product task / PO checkpoint で決めます。
 
-- exact accent hue の将来の final decision
+- `--band-outline` の最終値（現在の値は仮）
+- 書体の配信方法（自前配信か、代替案 A〜D のどれか）
 - feature-specific calendar marker semantics
 - Event range 内で occurrence が存在しない日の表示方法
 - event / occurrence / participation / invitation / personal schedule /
