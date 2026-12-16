@@ -258,9 +258,6 @@ marker ではなく、依然として reviewer の運用規律が担う。
   title、date/time、venue、known group、bounded candidate ID のcompact factsだけで、
   raw source bodyやcredentialは渡しません。Jevはsource key、日時、permission、applyを
   決めるauthorityではありません。
-- `FIRECRAWL_API_KEY` は宝塚友の会 PDF canary の v2 `/parse` 呼び出しだけに使い、
-  browser bundle と HTML adapters から隔離します。未設定時は当該 provider が
-  fail-closed し、PDF source policy を自動的に approved へ変更しません。
 - `STAGE_TRACKER_GOOGLE_CALENDAR_SERVICE_ACCOUNT_KEY` は browser bundle に含めず、
   Vercel Production scope の Sensitive Environment Variable としてだけ設定します。
   `src/lib/google-calendar/privileged/**` の `server-only` module が唯一の
@@ -376,25 +373,14 @@ marker ではなく、依然として reviewer の運用規律が担う。
   公演・販売情報の正本は公式source、現在のcatalogの正本はProduction DBです。Ticket applyはshared
   catalogだけを更新し、`user_ticket_opportunity_states`には到達しません。
 - 宝塚友の会 PDF は PDF bytes を 15 MB、50 pages、manual redirect allowlist に制限し、
-  Firecrawl v2 `/parse` の JSON Schema output を受ける provider abstraction を実装済みです。
+  pdfjs-dist でページ内の文字座標から行と列を復元し、一覧と詳細を規則で照合します。
   provider output は strict validation 後に第1〜第3抽選 / 一般前売を別 Opportunity にし、
   application range は open / close milestone へ分解します。明記時刻があればTokyo offsetの
   `datetime`、無ければ `date` のまま保持します。単一日でない result range や conditional /
   `なし` は milestone を作らず、逆転した公演期間やdateを伴わないtimeはrejectします。raw PDF、
   page markdown、layout blocks、provider responseを stagingへ保存しません。
-- 2026-09-23 にcredentialed bounded canaryとして、公式15-page target PDFをFirecrawl v2
-  `/parse`へ渡し、rendered page / extracted textとのgolden comparisonを実施しました。
-  providerは7 productions / 19 opportunitiesを返しましたが、前夜祭と隣接本公演のidentity・
-  一般前売日を結合し、2026-12-19〜2027-02-07を2027-12-19〜2027-02-07へ逆転し、
-  複数の2026年公演を2027年へ誤変換し、複数公演・会場を欠落させました。明記時刻もdate-only
-  outputへ落ちており、hallucinated / incorrect values = 0 とtable / production / precisionの
-  reviewabilityを満たしません。このため現行Firecrawl構成は不採用とし、
-  `ticket.takarazuka-friends.schedule-pdf` は `planned` / disabled のままです。provider
-  abstractionとstrict adapter mappingは維持します。次のcanonical extraction候補は、先行・
-  一般発売を掲載する個別公演HTMLです。PDFは全公演を横断するcoverage sourceとして必要性を
-  再評価し、採用価値が残る場合だけ固定layout向けdeterministic parserまたは別standard
-  structured extractionを別checkpointで比較します。credential未設定時は
-  `provider_unavailable`でfail-closedし、FirecrawlをHTML fetch layerへ拡張しません。
+- 宝塚友の会の抽出失敗や空の結果は `source_parse` とし、候補を保存しません。
+  `ticket.takarazuka-friends.schedule-pdf` は `planned` / disabled のままです。
   Vpassもsource-policy gateがclearになるまで`hold` / disabledを維持します。
 
 ## Vercel Preview Auth runtime contract（Issue #268）

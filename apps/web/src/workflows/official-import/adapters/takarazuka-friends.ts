@@ -5,10 +5,8 @@ import {
   type OfficialSourceAdapter,
   type TicketOpportunityAcquisitionDraft,
 } from "../acquisition";
-import {
-  type StructuredPdfProvider,
-  type TakarazukaFriendsExtraction,
-} from "./firecrawl-pdf";
+import type { StructuredPdfProvider } from "./takarazuka-pdf";
+import type { TakarazukaFriendsExtraction } from "./takarazuka-text-parse";
 import { type OfficialPdfFetcher, fetchOfficialPdf } from "./pdf";
 import { slug, tokyoDateTime } from "./japanese-date";
 

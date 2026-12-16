@@ -39,7 +39,10 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (flag === '--pages-dir' && value !== undefined) {
+    if (flag === '--pdf' && value !== undefined) {
+      options.pdf = path.resolve(value);
+      i += 1;
+    } else if (flag === '--pages-dir' && value !== undefined) {
       options.pagesDir = path.resolve(value);
       i += 1;
     } else if (flag === '--ground-truth' && value !== undefined) {
@@ -257,7 +260,6 @@ function compareExtractionWithGroundTruth(extracted, groundTruth) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const pages = loadPages(options.pagesDir);
 
   const server = await createServer({
     root: path.join(REPO_ROOT, 'apps/web'),
@@ -272,7 +274,14 @@ async function main() {
     const parserModule = await server.ssrLoadModule(
       '/src/workflows/official-import/adapters/takarazuka-text-parse.ts',
     );
-    extraction = parserModule.parseTakarazukaSchedulePages(pages);
+    if (options.pdf) {
+      const { takarazukaPdfProvider } = await server.ssrLoadModule(
+        '/src/workflows/official-import/adapters/takarazuka-pdf.ts',
+      );
+      extraction = await takarazukaPdfProvider.extractTakarazukaFriends(readFileSync(options.pdf));
+    } else {
+      extraction = parserModule.parseTakarazukaSchedulePages(loadPages(options.pagesDir));
+    }
   } finally {
     await server.close();
   }

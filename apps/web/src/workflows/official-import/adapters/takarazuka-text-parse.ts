@@ -1,7 +1,6 @@
 import { tokyoCalendarDateSchema } from "@stage-tracker/domain";
 import { z } from "zod";
 import { SourceParseFailure } from "../acquisition";
-import type { TakarazukaFriendsExtraction } from "./firecrawl-pdf";
 import { calendarDate } from "./japanese-date";
 
 export interface TakarazukaSchedulePage {
@@ -81,6 +80,8 @@ const productionSchema = z
 const extractionSchema = z
   .object({ productions: z.array(productionSchema).min(1).max(200) })
   .strict();
+
+export type TakarazukaFriendsExtraction = z.infer<typeof extractionSchema>;
 
 const PHASE_ORDER: Readonly<Record<OpportunityPhase, number>> = {
   lottery: 0,
@@ -1330,7 +1331,13 @@ export function parseTakarazukaSchedulePages(
     .sort((a, b) => a.orderIndex - b.orderIndex)
     .map((entry) => entry.production);
 
-  const parsed = extractionSchema.safeParse({ productions });
+  return validateTakarazukaExtraction({ productions });
+}
+
+export function validateTakarazukaExtraction(
+  value: unknown,
+): TakarazukaFriendsExtraction {
+  const parsed = extractionSchema.safeParse(value);
   if (!parsed.success) {
     throw new SourceParseFailure();
   }
