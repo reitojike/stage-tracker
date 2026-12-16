@@ -93,8 +93,8 @@ describe("v2 PWA installability contract", () => {
       start_url: "/",
       scope: "/",
       display: "standalone",
-      theme_color: "#2f4a7a",
-      background_color: "#eef0f1",
+      theme_color: "#2d5a43",
+      background_color: "#f4f5f2",
     });
 
     expect(
