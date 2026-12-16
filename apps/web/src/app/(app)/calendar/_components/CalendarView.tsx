@@ -521,7 +521,7 @@ function OccurrenceRow({
             item.occurrence.endsAt,
           )}
         </span>
-        <span className="text-title font-medium text-foreground">
+        <span className="font-performance text-title font-medium text-foreground">
           {item.event.title}
         </span>
         {item.event.venue !== null ? (

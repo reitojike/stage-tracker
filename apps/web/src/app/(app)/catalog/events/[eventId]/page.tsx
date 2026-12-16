@@ -153,7 +153,7 @@ export default async function EventDetailPage({
       <header className="flex flex-wrap items-center justify-between gap-sm border-b-2 border-foreground pb-card-block">
         <div className="flex min-w-0 items-center gap-sm">
           <PageHeading className="min-w-0 break-words">
-            {eventDetail.event.title}
+            <span className="font-performance">{eventDetail.event.title}</span>
           </PageHeading>
           {isCanceled(eventDetail.event) ? (
             <Badge variant="terminal">中止</Badge>
