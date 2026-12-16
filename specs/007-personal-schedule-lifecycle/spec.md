@@ -12,7 +12,7 @@ supporting evidenceであり、implementation detailをこの文書で再定義�
 Calendar / Homeは、このentryを既存の計画情報と合成して表示するcomposition surfaceです。
 それらの画面構成や読み取り方法を、この文書の仕様として定義しません。
 
-## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036）
+## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036 / #1037）
 
 個人予定（Personal Schedule）は 2026-12-14 の決定により段階的に廃止しています。予定の閲覧・管理は
 Google カレンダー側へ寄せる方針であり、「参加する」操作による Google カレンダーへの一度だけの登録は
@@ -20,11 +20,14 @@ Google カレンダー側へ寄せる方針であり、「参加する」操作�
 
 廃止は、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
 画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue で段階的に行い、
-各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）を実施した状態です。
+各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）と、第2段階の
+「ICS 書き出しによる移行手段の提供」（Issue #1037）を実施した状態です。
 
 - 新しい entry の作成は受け付けません。作成の導線は提供せず、予定の追加を求める画面では
   「予定は Google カレンダーへ」の趣旨の案内を表示します。画面を経由しない作成要求もサーバー側で拒否します。
 - 既存の entry は、この段階では従来どおり閲覧、編集、削除でき、Calendar / Home にも表示されます。
+- 利用者は、自分が owner の既存 entry を ICS 形式のファイルに書き出し、本人の Google カレンダーへ
+  取り込めます（Scenario 8）。同期による自動複製は行いません。
 - 以下の Scenario と Requirements は、既存 entry が持つ意味と、既存 entry に対して維持される操作を定義します。
 
 ## User Scenarios & Testing
@@ -90,6 +93,28 @@ Personal Scheduleの現行lifecycleとして扱ったりしません。
 [Personal Schedule sharing / recipient privacy Living Spec](../012-personal-schedule-sharing-privacy/spec.md)
 です。
 
+### Scenario 8: 既存の個人予定を ICS で書き出して Google カレンダーへ移す
+
+利用者は、自分が owner の既存entryをまとめて ICS 形式（RFC 5545）のファイルに書き出せます。
+書き出しは利用者が自分で Google カレンダーへ取り込む移行手段であり、stage-tracker から
+Google カレンダーへ自動で複製・同期するものではありません。
+
+- 書き出しには、利用者自身が owner の entry だけが含まれます。他の利用者の entry は、
+  自分に共有されて閲覧できるものであっても含まれません。
+- all-day の entry は、Asia/Tokyo の開始日から終了日までの終日予定として、取り込み先で同じ日付に
+  再現されます。time-bounded の entry は、開始・終了の instant が取り込み先で同じ時刻として再現されます。
+  終了が未確定の entry に暗黙の終了時刻は補いません。
+- title は予定の件名として、memo は予定の説明として書き出されます。
+- blocking=true の entry は取り込み先で「予定あり」、blocking=false の entry は「空き時間」として
+  扱われる形で書き出されます。
+- 書き出し画面には、Google カレンダーへの取り込み手順と、共有の切り替えの案内を表示します。
+  共有の切り替え案内の意味は
+  [Personal Schedule sharing / recipient privacy Living Spec](../012-personal-schedule-sharing-privacy/spec.md)
+  が所有します。
+- 書き出しは entry を変更・削除しません。取り込み後に stage-tracker 側で entry を変更しても、
+  取り込み済みの予定へは反映されません。
+- entry を読み取れなかった場合は、0件の書き出しと区別できない空のファイルを渡さず、失敗を表示します。
+
 ## Requirements
 
 ### Identity and independence
@@ -128,6 +153,19 @@ Personal Scheduleの現行lifecycleとして扱ったりしません。
 - **PS-018**: 新しいentryの作成は受け付けない。製品は作成の導線を提供せず、予定の追加を求める
   画面ではGoogle カレンダーへの案内を表示する。画面を経由しない作成要求もentryを作らずに拒否する。
   この停止は既存entryの閲覧、編集、削除、Calendar / Homeでの表示を変えない。
+
+### Migration export
+
+- **PS-019**: 利用者は自分が owner の既存entryを ICS 形式（RFC 5545）で書き出せる。書き出しは
+  利用者本人の Google カレンダーへの取り込みを前提とした移行手段であり、自動の複製・同期を行わない。
+- **PS-020**: 書き出しには利用者自身が owner の entry だけを含め、自分に共有された entry を含む
+  他の利用者の entry を含めない。書き出しの対象者は認証済みの利用者本人であり、他の利用者を指定して
+  書き出す手段を提供しない。
+- **PS-021**: 書き出しは all-day の開始日・終了日（inclusive）、time-bounded の開始・終了 instant、
+  title、memo を取り込み先で再現できる形で表し、終了未確定の time-bounded entry に暗黙の終了時刻を
+  補わない。blocking は取り込み先の「予定あり／空き時間」の区別として表す。
+- **PS-022**: 書き出し画面は Google カレンダーへの取り込み手順と共有の切り替えの案内を表示する。
+  読取に失敗した場合は空の書き出しを成功として渡さない。書き出しは entry の lifecycle を変えない。
 
 ## Calendar / Home Boundary
 
@@ -175,6 +213,8 @@ RLS、schema、form / UI implementation、route、file pathはこの文書の仕
 - **SC-004**: ownerの既存entryのedit / deleteと、owner以外のlifecycle非変更を検証できる。
 - **SC-007**: 新しいentryの作成が画面とサーバー側の両方で受け付けられず、Google カレンダーへの
   案内が表示され、既存entryの閲覧・編集・削除が維持されることを検証できる。
+- **SC-008**: 書き出した ICS が all-day / time-bounded の日時、title、blocking を再現し、
+  他の利用者の entry を含まず、取り込み手順と共有の切り替え案内が表示されることを検証できる。
 - **SC-005**: Calendar / HomeがPersonal Scheduleを他の予定情報と合成して表示しても、
   entryのidentity、ownership、時間表現、blockingを変更しないことを検証できる。
 - **SC-006**: sharing / recipient privacyとdata-access / transport / implementation詳細が

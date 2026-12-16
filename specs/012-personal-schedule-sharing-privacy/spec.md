@@ -23,7 +23,7 @@ Share Sheet、recipient list、loading / error / empty state、成功・失敗�
 boundary、migration、RPC、action、component、route、tests は current behavior を裏付ける
 supporting evidence であり、この文書へ mechanics として再定義しません。
 
-## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036）
+## 段階的廃止の現在の段階（役割分担の見直し・Issue #1023 / #1028 / #1036 / #1037）
 
 個人予定の共有（Personal Schedule sharing）は 2026-12-14 の決定により段階的に廃止しています。予定の共有は
 Google カレンダー側で完結させる方針であり、「参加する」操作による Google カレンダーへの一度だけの登録は
@@ -31,11 +31,14 @@ Google カレンダー側で完結させる方針であり、「参加する」�
 
 廃止は、新規作成の停止、既存個人予定の ICS 書き出しによる移行手段の提供、
 画面の削除、テーブル・RLS・RPC の削除という移行順序に沿って別 Issue（#1036〜#1039 等）で段階的に行い、
-各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）を実施した状態です。
+各段階で本仕様を改訂します。現在は第1段階の「新規作成の停止」（Issue #1036）と、第2段階の
+「ICS 書き出しによる移行手段の提供」（Issue #1037）を実施した状態です。
 
 - 新しい共有の付与は受け付けません。owner の予定画面には共有を追加する導線を出さず、
   「予定の共有は Google カレンダーへ」の趣旨の案内を表示します。画面を経由しない共有要求もサーバー側で拒否します。
 - 既存の共有は、この段階では従来どおり閲覧、owner による個別解除、recipient の自己離脱ができます。
+- 個人予定の ICS 書き出し（[Spec 007](../007-personal-schedule-lifecycle/spec.md) の移行手段）は共有を
+  引き継ぎません。書き出し画面では、共有を Google カレンダーの共有へ切り替える案内を表示します（Scenario 7）。
 - 以下の Scenario と Requirements は、既存の共有が持つ意味と、既存の共有に対して維持される操作を定義します。
 
 ## User Scenarios & Testing
@@ -125,6 +128,20 @@ owner は自分の entry に新しい recipient を追加できません。owner
 確認・解除できることを案内します。画面を経由しない共有要求も、共有を作らずに拒否します。
 既存共有の確認、owner の個別解除、recipient の閲覧と自己離脱は、この停止の影響を受けません。
 
+### Scenario 7: 書き出しへ移行するときに共有の切り替えを案内される
+
+個人予定の ICS 書き出しには、書き出す本人が owner の entry だけが含まれ、共有された entry は
+含まれません。書き出したファイルを取り込んでも、share は Google カレンダー側の共有へ引き継がれません。
+そのため書き出し画面では、次の2つの案内を表示します。
+
+- owner に対して: 共有していた相手に引き続き見せたい場合は、取り込み先の Google カレンダーを
+  Google カレンダーの共有機能で相手と共有する。
+- recipient に対して: 共有を受けていた entry は自分の書き出しに含まれないため、引き続き見たい場合は
+  その entry を登録した owner に、Google カレンダーの共有へ切り替えてもらうよう依頼する。
+
+この案内は既存の share の閲覧、owner の個別解除、recipient の自己離脱を変更しません。
+stage-tracker は Google カレンダーの共有を代行・自動設定しません。
+
 ## Requirements
 
 ### Visibility and targeting
@@ -192,6 +209,13 @@ owner は自分の entry に新しい recipient を追加できません。owner
   提供せず、Google カレンダーへの案内を表示する。画面を経由しない共有要求も共有を作らずに拒否する。
   この停止は既存共有の閲覧、owner の個別解除、recipient の自己離脱、登録解除による失効を変えない。
 
+### Migration to Google Calendar sharing
+
+- **PSH-024**: 個人予定の ICS 書き出しは share を引き継がず、共有された entry を recipient の書き出しに
+  含めない。書き出し画面は、owner には Google カレンダーの共有機能で相手と共有すること、recipient には
+  登録した owner に Google カレンダーの共有へ切り替えてもらうことを案内する。製品は Google カレンダーの
+  共有を代行・自動設定せず、この案内は既存共有の閲覧・個別解除・自己離脱を変えない。
+
 ## Cross-domain Boundary
 
 - Entry identity、Event / Occurrence からの独立性、creator / owner、ownership transfer が
@@ -246,6 +270,8 @@ product authority ではありません。
   昇格していない。
 - **SC-008**: 新しい共有の付与が画面とサーバー側の両方で受け付けられず、Google カレンダーへの
   案内が表示され、既存共有の閲覧・個別解除・自己離脱が維持されることを検証できる。
+- **SC-009**: 個人予定の書き出しに共有された entry が含まれず、書き出し画面に Google カレンダーの共有への
+  切り替え案内が表示されることを検証できる。
 
 ## Assumptions
 

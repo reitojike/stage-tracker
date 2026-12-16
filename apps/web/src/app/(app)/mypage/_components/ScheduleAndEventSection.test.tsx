@@ -17,6 +17,9 @@ describe("ScheduleAndEventSection", () => {
     expect(
       screen.getByRole("link", { name: "公式情報の確認" }),
     ).toHaveAttribute("href", "/catalog/imports");
+    expect(
+      screen.getByRole("link", { name: "個人予定の書き出し" }),
+    ).toHaveAttribute("href", "/mypage/schedule-export");
 
     rerender(
       <ScheduleAndEventSection
@@ -30,5 +33,8 @@ describe("ScheduleAndEventSection", () => {
     expect(
       screen.queryByRole("link", { name: "公式情報の確認" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "個人予定の書き出し" }),
+    ).toHaveAttribute("href", "/mypage/schedule-export");
   });
 });

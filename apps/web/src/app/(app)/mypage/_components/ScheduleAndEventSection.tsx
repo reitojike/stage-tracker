@@ -28,6 +28,11 @@ export function ScheduleAndEventSection({
       </SectionHeading>
       <CompactList>
         <li>
+          <ListRowLink href="/mypage/schedule-export">
+            個人予定の書き出し
+          </ListRowLink>
+        </li>
+        <li>
           <ListRowLink href="/mypage/schedule-contacts">
             共有相手の登録
           </ListRowLink>
