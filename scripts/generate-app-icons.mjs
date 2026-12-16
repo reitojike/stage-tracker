@@ -87,7 +87,7 @@ for (const [name, size, svg] of assets) {
     assert.equal(data[i + 3], 255, `${name} must be fully opaque`);
     if (
       name.startsWith('maskable') &&
-      (data[i] !== 47 || data[i + 1] !== 74 || data[i + 2] !== 122)
+      (data[i] !== 45 || data[i + 1] !== 90 || data[i + 2] !== 67)
     ) {
       const pixel = i / 4;
       safeRadius = Math.max(

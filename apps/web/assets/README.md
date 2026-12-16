@@ -1,10 +1,11 @@
 # App icon
 
-`app-icon.svg` is the editable 512-unit master. Calendar binding tabs surround
-an open stage: two curved curtains frame a single light. This combines the
-app's event/ticket purpose with its calendar-led planning, without relying on
-initials. Navy `#2f4a7a`, recessed `#253455`, white, and a restrained cool light
-follow the current UI palette. Shapes stay bold at favicon sizes.
+`app-icon.svg` is the editable 512-unit master. An angled ticket stub with a
+perforation slit, semicircular notches, and a star cut-out represents stage
+performances and ticket sales information without relying on initials. Deep
+moegi green `#2d5a43` (matching the app's primary theme color) and warm
+off-white `#f5efe0` form a high-contrast two-color palette whose shapes stay
+legible at favicon sizes.
 
 From the repository root, after the usual frozen pnpm install:
 
