@@ -15,7 +15,6 @@ import {
   SectionHeading,
   StatePanel,
 } from "@stage-tracker/ui";
-import { ScheduleEntryBadges } from "@/app/_components/ScheduleEntryBadges";
 import { TicketStub } from "@/app/_components/TicketStub";
 import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import {
@@ -29,22 +28,19 @@ import {
   ticketStubKindTimeLabel,
 } from "@/app/_lib/ticket-display";
 import {
-  type MergedListBlockState,
+  type BlockState,
   type OptionalPartBlockState,
-  type PartState,
 } from "@/app/_lib/read-state";
 import type {
   HomeTicketDeadlineRow,
   HomeUpcomingItem,
 } from "../_lib/home-loader";
-import { formatScheduleEntryTemporal } from "../schedule/_components/formatScheduleEntryTemporal";
 
 export interface HomeViewProps {
-  readonly isSharedScheduleUnknown?: boolean;
   readonly ticketState: OptionalPartBlockState<
     readonly HomeTicketDeadlineRow[]
   >;
-  readonly scheduleState: MergedListBlockState<readonly HomeUpcomingItem[]>;
+  readonly scheduleState: BlockState<readonly HomeUpcomingItem[]>;
   readonly today: TokyoCalendarDate;
 }
 
@@ -63,24 +59,19 @@ export interface HomeViewProps {
  * "both empty -> 1 merged empty panel" rule below - `unavailable`/`error` is
  * deliberately never folded into that merge (unavailable はこの統合に絶対に
  * 含めない). `ticketState.block`/`scheduleState` are compared
- * for that merge, never `ticketState.optional`/`scheduleState`'s `a`/`b`
- * parts - a failed non-backbone read must never turn a genuinely-populated
- * block into part of the "both empty" merge (PR #381 P4 follow-up review
- * finding).
+ * for that merge, never `ticketState.optional` - a failed non-backbone read
+ * must never turn a genuinely-populated block into part of the "both empty"
+ * merge (PR #381 P4 follow-up review finding).
  *
- * P4 applies *within* each block too (PR #381 P4 follow-up review finding):
- * `ticketState.optional` and `scheduleState`'s `"partial"` variant each
- * carry a non-backbone read's own failure status, kept visible next to
- * whatever data the surviving read(s) produced, instead of that failure
- * silently collapsing into the same "no data"/"0 rows" shape a caller would
- * see with no failure at all.
+ * P4 applies *within* the ticket block too (PR #381 P4 follow-up review
+ * finding): `ticketState.optional` carries a non-backbone read's own
+ * failure status, kept visible next to whatever data the surviving read
+ * produced, instead of that failure silently collapsing into the same
+ * "no data"/"0 rows" shape a caller would see with no failure at all.
+ * The upcoming block is backed by a single read since the screen
+ * reduction (Issue #1038), so it has no partial variant.
  */
-export function HomeView({
-  ticketState,
-  scheduleState,
-  today,
-  isSharedScheduleUnknown = false,
-}: HomeViewProps) {
+export function HomeView({ ticketState, scheduleState, today }: HomeViewProps) {
   const bothEmpty =
     ticketState.optional.ok &&
     ticketState.block.variant === "empty" &&
@@ -93,19 +84,12 @@ export function HomeView({
       {bothEmpty ? (
         <StatePanel
           variant="empty"
-          title={
-            isSharedScheduleUnknown
-              ? "期限が近い申し込みや、自分の予定・参加予定はありません"
-              : "期限が近い申し込みも、直近の予定もありません"
-          }
+          title="期限が近い申し込みも、直近の予定もありません"
         />
       ) : (
         <>
           <TicketDeadlineSection state={ticketState} today={today} />
-          <UpcomingScheduleSection
-            state={scheduleState}
-            isSharedScheduleUnknown={isSharedScheduleUnknown}
-          />
+          <UpcomingScheduleSection state={scheduleState} />
         </>
       )}
     </div>
@@ -253,39 +237,10 @@ function TicketDeadlineSection({
   );
 }
 
-function UpcomingSchedulePartialNotes({
-  participations,
-  schedule,
-}: {
-  readonly participations: PartState;
-  readonly schedule: PartState;
-}) {
-  return (
-    <>
-      {participations.ok === false ? (
-        <PartFailureNote variant={participations.variant}>
-          {participations.variant === "unavailable"
-            ? "参加予定を確認できません"
-            : "参加予定を読み込めませんでした"}
-        </PartFailureNote>
-      ) : null}
-      {schedule.ok === false ? (
-        <PartFailureNote variant={schedule.variant}>
-          {schedule.variant === "unavailable"
-            ? "個人の予定を確認できません"
-            : "個人の予定を読み込めませんでした"}
-        </PartFailureNote>
-      ) : null}
-    </>
-  );
-}
-
 function UpcomingScheduleSection({
   state,
-  isSharedScheduleUnknown,
 }: {
-  readonly state: MergedListBlockState<readonly HomeUpcomingItem[]>;
-  readonly isSharedScheduleUnknown: boolean;
+  readonly state: BlockState<readonly HomeUpcomingItem[]>;
 }) {
   return (
     <section
@@ -296,38 +251,20 @@ function UpcomingScheduleSection({
         直近の予定
       </SectionHeading>
 
-      {state.variant === "populated" || state.variant === "partial" ? (
-        <>
-          {state.variant === "partial" ? (
-            <UpcomingSchedulePartialNotes
-              participations={state.a}
-              schedule={state.b}
-            />
-          ) : null}
-          {state.data.length > 0 ? (
-            <CompactList>
-              {state.data.map((item) => (
-                <li
-                  key={
-                    item.kind === "occurrence"
-                      ? item.participation.id
-                      : item.entry.id
-                  }
-                >
-                  <UpcomingScheduleRow item={item} />
-                </li>
-              ))}
-            </CompactList>
-          ) : null}
-        </>
+      {state.variant === "populated" ? (
+        <CompactList>
+          {state.data.map((item) => (
+            <li key={item.participation.id}>
+              <UpcomingScheduleRow item={item} />
+            </li>
+          ))}
+        </CompactList>
       ) : (
         <StatePanel
           variant={state.variant}
           title={
             state.variant === "empty"
-              ? isSharedScheduleUnknown
-                ? "直近の自分の予定・参加予定はありません"
-                : "直近の予定はありません"
+              ? "直近の予定はありません"
               : state.variant === "unavailable"
                 ? "予定を確認できません"
                 : "予定を読み込めませんでした"
@@ -342,54 +279,33 @@ function UpcomingScheduleSection({
 }
 
 function UpcomingScheduleRow({ item }: { readonly item: HomeUpcomingItem }) {
-  if (item.kind === "occurrence") {
-    const canceled = isEffectivelyCanceled(item.event, item.occurrence);
-    return (
-      <ListRowLink
-        href={`/catalog/events/${item.event.id}?occurrence=${item.occurrence.id}`}
-      >
-        <span className="flex flex-col gap-2xs">
-          <span className="flex flex-wrap items-center gap-2xs text-body-sm text-muted-foreground">
-            {formatTokyoCalendarDateJa(
-              instantToTokyoCalendarDate(item.occurrence.startsAt),
-            )}{" "}
-            {occurrenceTimeRangeLabel(
-              item.occurrence.startsAt,
-              item.occurrence.endsAt,
-            )}
-            <Badge variant="subtle">
-              {participationStatusLabel(item.participation.status)}
-            </Badge>
-            {canceled ? <Badge variant="terminal">中止</Badge> : null}
-          </span>
-          <span className="font-performance text-title font-medium text-foreground">
-            {item.event.title}
-          </span>
-          {item.event.venue !== null ? (
-            <span className="text-body-sm text-muted-foreground">
-              {item.event.venue}
-            </span>
-          ) : null}
-        </span>
-      </ListRowLink>
-    );
-  }
-
+  const canceled = isEffectivelyCanceled(item.event, item.occurrence);
   return (
-    <ListRowLink href={`/schedule/${item.entry.id}`}>
+    <ListRowLink
+      href={`/catalog/events/${item.event.id}?occurrence=${item.occurrence.id}`}
+    >
       <span className="flex flex-col gap-2xs">
-        <span className="flex flex-wrap gap-2xs">
-          <ScheduleEntryBadges
-            isOwner={item.isOwner}
-            blocking={item.entry.blocking}
-          />
+        <span className="flex flex-wrap items-center gap-2xs text-body-sm text-muted-foreground">
+          {formatTokyoCalendarDateJa(
+            instantToTokyoCalendarDate(item.occurrence.startsAt),
+          )}{" "}
+          {occurrenceTimeRangeLabel(
+            item.occurrence.startsAt,
+            item.occurrence.endsAt,
+          )}
+          <Badge variant="subtle">
+            {participationStatusLabel(item.participation.status)}
+          </Badge>
+          {canceled ? <Badge variant="terminal">中止</Badge> : null}
         </span>
-        <span className="text-title font-medium text-foreground">
-          {item.entry.title}
+        <span className="font-performance text-title font-medium text-foreground">
+          {item.event.title}
         </span>
-        <span className="text-body-sm text-muted-foreground">
-          {formatScheduleEntryTemporal(item.entry.temporal)}
-        </span>
+        {item.event.venue !== null ? (
+          <span className="text-body-sm text-muted-foreground">
+            {item.event.venue}
+          </span>
+        ) : null}
       </span>
     </ListRowLink>
   );

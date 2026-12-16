@@ -14,10 +14,7 @@ import {
   tokyoCalendarDateSchema,
   userIdSchema,
 } from "@stage-tracker/domain";
-import type {
-  MergedListBlockState,
-  OptionalPartBlockState,
-} from "@/app/_lib/read-state";
+import type { BlockState, OptionalPartBlockState } from "@/app/_lib/read-state";
 import type {
   HomeTicketDeadlineRow,
   HomeUpcomingItem,
@@ -30,7 +27,7 @@ const EMPTY_TICKET: OptionalPartBlockState<readonly HomeTicketDeadlineRow[]> = {
   block: { variant: "empty" },
   optional: { ok: true },
 };
-const EMPTY_SCHEDULE: MergedListBlockState<readonly HomeUpcomingItem[]> = {
+const EMPTY_SCHEDULE: BlockState<readonly HomeUpcomingItem[]> = {
   variant: "empty",
 };
 
@@ -109,7 +106,7 @@ const participation = participationSchema.parse({
   updatedAt: "2026-01-01T00:00:00Z",
 });
 
-const POPULATED_SCHEDULE: MergedListBlockState<readonly HomeUpcomingItem[]> = {
+const POPULATED_SCHEDULE: BlockState<readonly HomeUpcomingItem[]> = {
   variant: "populated",
   data: [
     {
@@ -351,62 +348,33 @@ describe("HomeView", () => {
     ).not.toBeInTheDocument();
   });
 
-  /**
-   * PR #381 P4 follow-up review finding 1: "1 read fails + the surviving
-   * read succeeds with 0 rows" must render as `partial` (surfacing the
-   * failure), never as the same `empty` panel a caller would see with no
-   * failure at all.
-   */
-  it("renders the surviving schedule item and a failure note (not an empty panel) when participations fails and personal schedule alone is populated", () => {
+  it("renders the upcoming block's own error panel when the participations read fails", () => {
     render(
       <HomeView
         today={TODAY}
         ticketState={EMPTY_TICKET}
-        scheduleState={{
-          variant: "partial",
-          data: [
-            {
-              kind: "occurrence",
-              sortInstant: occurrence.startsAt,
-              participation,
-              occurrence,
-              event,
-            },
-          ],
-          a: { ok: false, variant: "error" },
-          b: { ok: true },
-        }}
+        scheduleState={{ variant: "error" }}
       />,
     );
 
-    // The surviving read's real data still renders...
-    expect(screen.getByText("テスト公演")).toBeInTheDocument();
-    // ...and the failed read's own failure is visible, not silently hidden.
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "参加予定を読み込めませんでした",
+      "予定を読み込めませんでした",
     );
     expect(
       screen.queryByText("直近の予定はありません"),
     ).not.toBeInTheDocument();
   });
 
-  it("renders only the failure note (no empty panel) when participations fails and personal schedule alone succeeds with 0 rows", () => {
+  it("renders the upcoming block's unavailable panel distinctly from error", () => {
     render(
       <HomeView
         today={TODAY}
         ticketState={EMPTY_TICKET}
-        scheduleState={{
-          variant: "partial",
-          data: [],
-          a: { ok: false, variant: "unavailable" },
-          b: { ok: true },
-        }}
+        scheduleState={{ variant: "unavailable" }}
       />,
     );
 
-    expect(screen.getByText("参加予定を確認できません")).toBeInTheDocument();
-    // Never the same panel a genuine "both succeeded with 0 rows" empty
-    // state would show - that would hide the real, unresolved failure.
+    expect(screen.getByText("予定を確認できません")).toBeInTheDocument();
     expect(
       screen.queryByText("直近の予定はありません"),
     ).not.toBeInTheDocument();

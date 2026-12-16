@@ -12,14 +12,8 @@ describe("ScheduleAndEventSection", () => {
       screen.getByRole("link", { name: "イベントを追加" }),
     ).toHaveAttribute("href", "/catalog/events/new");
     expect(
-      screen.getByRole("link", { name: "共有相手の登録" }),
-    ).toHaveAttribute("href", "/mypage/schedule-contacts");
-    expect(
       screen.getByRole("link", { name: "公式情報の確認" }),
     ).toHaveAttribute("href", "/catalog/imports");
-    expect(
-      screen.getByRole("link", { name: "個人予定の書き出し" }),
-    ).toHaveAttribute("href", "/mypage/schedule-export");
 
     rerender(
       <ScheduleAndEventSection
@@ -33,8 +27,18 @@ describe("ScheduleAndEventSection", () => {
     expect(
       screen.queryByRole("link", { name: "公式情報の確認" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("does not link to the removed schedule screens", () => {
+    render(
+      <ScheduleAndEventSection canCreateEvent pendingInvitationCount={0} />,
+    );
+
     expect(
-      screen.getByRole("link", { name: "個人予定の書き出し" }),
-    ).toHaveAttribute("href", "/mypage/schedule-export");
+      screen.queryByRole("link", { name: "個人予定の書き出し" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "共有相手の登録" }),
+    ).not.toBeInTheDocument();
   });
 });

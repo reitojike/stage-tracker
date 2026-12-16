@@ -4,10 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { tokyoCalendarDateSchema, userIdSchema } from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
-import {
-  loadCalendarOccurrences,
-  loadCalendarSchedule,
-} from "./calendar-loader";
+import { loadCalendarOccurrences } from "./calendar-loader";
 
 const SUPABASE_URL = "https://example-project.supabase.test";
 const REST_URL = `${SUPABASE_URL}/rest/v1`;
@@ -150,172 +147,27 @@ describe("loadCalendarOccurrences", () => {
   });
 });
 
-describe("loadCalendarSchedule", () => {
-  it("indexes a multi-day all-day entry on every touched date within the grid", async () => {
-    server.use(
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "77777777-7777-4777-8777-777777777777",
-              owner_id: USER_ID,
-              memo: null,
-              is_all_day: true,
-              starts_on: "2026-03-14",
-              ends_on: "2026-03-16",
-              starts_at: null,
-              ends_at: null,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              title: "旅行",
-              blocking: true,
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadCalendarSchedule(
-      createTestClient(),
-      GRID_START,
-      GRID_END,
-    );
-
-    expect(state.variant).toBe("populated");
-    if (state.variant === "populated") {
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-14")),
-      ).toHaveLength(1);
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-15")),
-      ).toHaveLength(1);
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-16")),
-      ).toHaveLength(1);
-      expect(state.data.items).toHaveLength(1);
-    }
-  });
-
-  it("indexes known-end time-bounded entries through every touched Tokyo date", async () => {
-    server.use(
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "77777777-7777-4777-8777-777777777777",
-              owner_id: USER_ID,
-              memo: null,
-              is_all_day: false,
-              starts_on: null,
-              ends_on: null,
-              starts_at: "2026-03-05T14:00:00Z",
-              ends_at: "2026-03-06T00:00:00Z",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              title: "夜行予定",
-              blocking: false,
-            },
-            {
-              id: "88888888-8888-4888-8888-888888888888",
-              owner_id: USER_ID,
-              memo: null,
-              is_all_day: false,
-              starts_on: null,
-              ends_on: null,
-              starts_at: "2026-03-07T14:00:00Z",
-              ends_at: null,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              title: "終了時刻未定",
-              blocking: true,
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadCalendarSchedule(
-      createTestClient(),
-      GRID_START,
-      GRID_END,
-    );
-
-    expect(state.variant).toBe("populated");
-    if (state.variant === "populated") {
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-05")),
-      ).toHaveLength(1);
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-06")),
-      ).toHaveLength(1);
-      expect(
-        state.data.byDate.get(tokyoCalendarDateSchema.parse("2026-03-07")),
-      ).toHaveLength(1);
-      expect(state.data.items).toHaveLength(2);
-    }
-  });
-
-  it("classifies a failure response as error", async () => {
-    server.use(
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json(
-          { message: "boom", details: "", hint: "", code: "XX000" },
-          { status: 500 },
-        ),
-      ),
-    );
-
-    const state = await loadCalendarSchedule(
-      createTestClient(),
-      GRID_START,
-      GRID_END,
-    );
-
-    expect(state.variant).toBe("error");
-  });
-});
-
-describe("calendar's 2 blocks are independent (P4)", () => {
-  it("keeps 個人の予定 populated when 参加予定's read fails, and vice versa", async () => {
+describe("personal schedule is no longer read (Issue #1038)", () => {
+  it("never reads personal_schedule_entries", async () => {
+    let scheduleReads = 0;
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          { message: "boom", details: "", hint: "", code: "XX000" },
-          { status: 500 },
-        ),
+        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "77777777-7777-4777-8777-777777777777",
-              owner_id: USER_ID,
-              memo: null,
-              is_all_day: true,
-              starts_on: "2026-03-14",
-              ends_on: "2026-03-14",
-              starts_at: null,
-              ends_at: null,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              title: "旅行",
-              blocking: true,
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
+      http.get(`${REST_URL}/personal_schedule_entries`, () => {
+        scheduleReads += 1;
+        return HttpResponse.json([], { headers: { "content-range": "*/0" } });
+      }),
     );
 
-    const client = createTestClient();
-    const [occurrenceState, scheduleState] = await Promise.all([
-      loadCalendarOccurrences(client, USER_ID, GRID_START, GRID_END),
-      loadCalendarSchedule(client, GRID_START, GRID_END),
-    ]);
+    const state = await loadCalendarOccurrences(
+      createTestClient(),
+      USER_ID,
+      GRID_START,
+      GRID_END,
+    );
 
-    expect(occurrenceState.variant).toBe("error");
-    expect(scheduleState.variant).toBe("populated");
+    expect(state).toEqual({ variant: "empty" });
+    expect(scheduleReads).toBe(0);
   });
 });

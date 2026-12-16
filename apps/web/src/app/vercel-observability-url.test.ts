@@ -23,7 +23,7 @@ describe("redactObservabilityUrl", () => {
     ).toBe("https://stage-tracker.example/notifications");
   });
 
-  it("normalizes event and schedule IDs while preserving route identity", () => {
+  it("normalizes event IDs while preserving route identity", () => {
     expect(
       redactObservabilityUrl(
         "https://stage-tracker.example/catalog/events/event-secret?occurrence=occurrence-secret",
@@ -34,17 +34,11 @@ describe("redactObservabilityUrl", () => {
         "https://stage-tracker.example/catalog/events/event-secret/edit?month=2026-09",
       ),
     ).toBe("https://stage-tracker.example/catalog/events/[eventId]/edit");
-    expect(
-      redactObservabilityUrl(
-        "https://stage-tracker.example/schedule/entry-secret/edit?month=2026-09",
-      ),
-    ).toBe("https://stage-tracker.example/schedule/[entryId]/edit");
   });
 
   it("leaves non-sensitive routes and their date filters unchanged", () => {
     const urls = [
       "https://stage-tracker.example/catalog/events/new?month=2026-09",
-      "https://stage-tracker.example/schedule/new?date=2026-09-25",
       "https://stage-tracker.example/calendar?month=2026-09",
     ];
     for (const url of urls) {

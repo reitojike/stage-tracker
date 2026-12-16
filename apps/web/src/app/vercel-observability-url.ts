@@ -32,15 +32,5 @@ export function redactObservabilityUrl(rawUrl: string): string | null {
     return url.toString();
   }
 
-  if (/^\/schedule\/(?!new\/?$)[^/]+\/?(?:edit\/?)?$/.test(url.pathname)) {
-    url.pathname = url.pathname.replace(
-      /^\/schedule\/[^/]+/,
-      "/schedule/[entryId]",
-    );
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  }
-
   return rawUrl;
 }
