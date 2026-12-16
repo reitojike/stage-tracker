@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
   // disabled so the selected Spec Kit surface remains the only project guidance
   // materialized by the active development harness.
   agentRules: false,
+  serverExternalPackages: ["pdfjs-dist"],
 };
 
 export default withWorkflow(nextConfig);
