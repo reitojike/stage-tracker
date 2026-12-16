@@ -147,6 +147,37 @@ describe("official source registry", () => {
     }
   });
 
+  it("routes the ピューパ!! calendar feed without enabling or scheduling it", () => {
+    const source = getOfficialSource("event.pupa.schedule");
+    if (source === null) throw new Error("test source is missing");
+    expect(source).toMatchObject({
+      canonicalUrl: "https://pupa11.com/schedule/",
+      adapter: "calendar_feed",
+      extractor: "google_calendar_ics",
+      enabled: false,
+      scheduledEnabled: false,
+      shadow: true,
+      policyState: "planned",
+      fetchCadenceHint: "weekly",
+    });
+    expect(isScheduledShadowSource(source)).toBe(false);
+    expect(() => requireEnabledShadowSource(source.id)).toThrow(
+      /not enabled for shadow runs/,
+    );
+    const feed =
+      "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics";
+    expect(assertAllowedSourceUrl(source, feed)).toBe(feed);
+    expect(() =>
+      assertAllowedSourceUrl(
+        source,
+        feed.replace("pupa11music%40gmail.com", "other%40gmail.com"),
+      ),
+    ).toThrow(OfficialSourceRegistryError);
+    expect(() =>
+      assertAllowedSourceUrl(source, feed.replace("basic.ics", "full.ics")),
+    ).toThrow(OfficialSourceRegistryError);
+  });
+
   it("schedules the MEME TOKYO SKIYAKI calendar weekly while keeping ARCANA PROJECT manual-only", () => {
     const meme = requireEnabledShadowSource("event.meme-tokyo.calendar");
     expect(meme).toMatchObject({
