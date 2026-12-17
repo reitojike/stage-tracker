@@ -65,34 +65,26 @@ global default にしません。特定 OS 専用ではなく cross-platform の
 
 ## Primary interaction pattern
 
-> この節は current runtime の記述です。個人予定と `/calendar` の撤去に伴う最終形への
-> 書き換えは、撤去する段階（Issue #1061 の手順8）と仕上げ（同 手順9）で行います。
-> それまでは下記の記述を変えません。
+stage-tracker はイベントとチケット販売情報を集めた共有カタログです。
+ホームでは申し込み期限を、チケット一覧では受付ごとの販売情報を確認できます。
+個人の参加状態や申込状態は保持しません。
 
-primary time granularity は day-level です。month view を primary view とし、
-hourly timeline / week scheduler を global center にしません。
+イベント（`/catalog`）は日単位で探します。月表示を起点に、日付を選んで
+その日のイベント一覧から詳細を開きます。
 
-global な primary interaction pattern は次です。
-
-```text
-month calendar → selected-day list → event detail
-```
-
-この pattern は次の context で共通に使います。ただし query、empty state、action
-などの domain semantics は分離し、shared catalog と personal participation を
-同じ意味として混在させません。
-
-1. **Event Catalog** (`/catalog`) — authenticated users 間の shared catalog を見る・探す
-2. **My Calendar** (`/calendar`) — participation 登録した occurrence と、
-   event-independent な personal schedule entry を見る
+> **決定済みの方針だが未提供（未実装）**
+>
+> 公演回の「参加する」で、操作時点の公演情報を本人の専用 Google カレンダーへ
+> 一度だけ一方向に登録する方針です。登録結果は保持せず、登録後の変更も同期しません。
+> 詳細は [Spec 014](../specs/014-attendance-google-calendar-registration/spec.md) を参照してください。
 
 ## Navigation principle
 
-PrimaryNav は **ホーム / イベント / チケット** の3項目です。
+下部の PrimaryNav は **ホーム / イベント / チケット** の3項目だけです。
 現在地は色だけに依存せず、label の強調、上辺の indicator、`aria-current="page"`
-を併用します。My Pageは nav の同列に置かず、AppBar から開きます。
+を併用します。マイページは AppBar から開きます。
 
-AppBar は中央にロゴ、右に My Page へのリンクを置き、本文とは細い境界で区切ります。
+AppBar は中央にロゴ、右にマイページへのリンクだけを置き、本文とは細い境界で区切ります。
 
 `/sign-in` は PrimaryNav と AppBar actions を表示しない認証外側の画面です。
 Search の独立 tab、Settings の配置、future feature nav は追加の product decision
@@ -116,26 +108,13 @@ date cell は装飾より情報認識を優先します。
 - それ以外（操作、説明、利用者が入力した項目名など）はゴシックにします。書体は
   「BIZ UDPゴシック」（400、700）です。
 - どちらも SIL Open Font License 1.1 です。
-- 公演名用に font-family のトークンを1つ追加し、公演名の要素に当てます。typography
-  role（下表）は現行のまま変えません。
+- 公演名には専用の font-family トークンを使います。
 - BIZ UDPゴシックは一般的なシステムのゴシックより字幅が広く、デザインのモックは
   この書体の字幅で折り返しを確認しています。ゴシックの字幅を前提にした箇所
   （半券の幅 68px、公演回の日付の列 76px）は狭くしません。
 
-書体の配信方法（自前配信か、代替案 A〜D のどれか）は未決であり、書体を入れる段階
-（Issue #1061 の手順3）の開始前に決めます。代替案は次のとおりです。
-
-| 案                                | 内容                                                                                                                                                                       |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A. 端末の書体を使う（第一候補）   | ゴシックは現行のシステムフォントのまま。公演名だけ端末の明朝を指定する。例: `"Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", serif` |
-| B. 明朝だけ自前配信する           | ゴシックはシステムフォント。明朝（1ウェイト、700）だけを `next/font/local` で配信する                                                                                      |
-| C. 実行時に Google Fonts から読む | `<link>` で Google Fonts の CSS を実行時に読み込む。`next/font/google` はビルド時に取得するので使わない                                                                    |
-| D. 明朝をやめる                   | 公演名もゴシックにし、太さと文字サイズで区別する                                                                                                                           |
-
-自前配信を採る場合は webfont を許可します。その場合はサブセット化した woff2 を
-リポジトリに置き、`next/font/local` で読み込みます。Google Fonts をビルド時に取得
-しません（ビルド時のネットワークアクセスを避けるため）。いずれの案でも、UI font の
-ためだけに上記以外の webfont dependency を増やしません。
+両書体ともサブセット化した woff2 を自前配信し、`next/font/local` で読み込みます。
+ビルド時に Google Fonts から取得せず、UI 用の webfont 依存を増やしません。
 
 typography role は次の ladder に限定します。
 
@@ -224,7 +203,7 @@ touch interaction は scroll、pinch zoom、単発 activation を妨げない形
 
 ## Form field vocabulary
 
-Event / Occurrence / Personal Schedule の management form は、required / optional の
+Event / Occurrence の management form は、required / optional の
 表示、label と control の association、fieldset / legend の semantics を共有します。
 視覚的な required marker は補助であり、assistive technology には native required
 semantics を伝えます。任意であることだけを説明する helper text は増やしません。
@@ -287,7 +266,7 @@ copy、toast や notification framework は所有しません。
 irreversible な操作は本文の下部の独立した destructive section に隔離します。1件の
 occurrence を扱う Sheet では、その対象の action を Sheet 内に置けます。
 
-ここでいう削除は Event、Occurrence、Personal Schedule entry の hard delete を指します。
+ここでいう削除は Event と Occurrence の hard delete を指します。
 対象を明記した confirmation Sheet とし、close affordance を出さず、footer の danger
 action だけで実行します。認証 credential など別の security flow の削除はこの rule の
 対象に含めず、その operation-specific rule に従います。overlay tap と Escape は
@@ -353,8 +332,6 @@ README「色」の表を転記したものです。
 | 押下の面       | `#DADDD7`                   | `--surface-active`                                                        | 中立的な control の押下            |
 | アイコン       | `#737B75`                   | `--icon-affordance`                                                       | 行の chevron（文字には使わない）   |
 
-- `globals.css` への反映は、色のトークンを差し替える段階（Issue #1061 の手順2）で
-  行います。
 - `--band-outline` の値（`#5E7F6C`）は仮です。枠だけの期間帯の見た目を実画面で
   確認して決めます。
 - コントラスト比（WCAG の式で計算）は次のとおりで、どれも本文 4.5:1、非テキスト
@@ -363,7 +340,7 @@ README「色」の表を転記したものです。
 
 ### Badge
 
-Badge は色の名前ではなく、次の固定した意味を持つ semantic variant です。
+Badge は分類や受付状況、期限を示す次の4種類に限定します。個人の申込状態は表示しません。
 
 | variant  | 意味                                          | 例                                     |
 | -------- | --------------------------------------------- | -------------------------------------- |
@@ -510,11 +487,9 @@ runtime と不要に coupling せず、static build と relevant a11y verificati
 次の項目は実装都合で先行確定しません。関連する product task / PO checkpoint で決めます。
 
 - `--band-outline` の最終値（現在の値は仮）
-- 書体の配信方法（自前配信か、代替案 A〜D のどれか）
 - feature-specific calendar marker semantics
 - Event range 内で occurrence が存在しない日の表示方法
-- event / occurrence / personal schedule /
-  TicketOpportunity planning の persistence shape / table naming
+- event / occurrence / TicketOpportunity の persistence shape / table naming
 - budget 集計の期間基準
 - classification taxonomy の具体形、canonical venue identity、server-side saved filter
 - Search tab 化、Settings placement、future navigation item
