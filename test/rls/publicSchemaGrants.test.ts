@@ -86,9 +86,7 @@ interface ExactGrantExpectation {
   columns?: Partial<Record<'INSERT' | 'UPDATE', string[]>>;
 }
 
-// Exact-set assertions for the four tables 20260822120000 hardens
-// (events, event_occurrences, personal_schedule_entries,
-// personal_schedule_shares). Asserted as an exact set, not "at least
+// Catalog and per-user grants are asserted as an exact set, not "at least
 // SELECT" / "no INSERT", for the same reason as catalogCreators.test.ts:
 // anything unexpected appearing here - including a residual privilege the
 // first test above would also catch, or a product-intended grant silently
@@ -118,40 +116,14 @@ const EXACT_GRANTS: ExactGrantExpectation[] = [
       UPDATE: ['starts_at', 'ends_at', 'doors_at', 'canceled_at'],
     },
   },
-  { table: 'personal_schedule_entries', grantee: 'anon', privileges: [] },
+  { table: 'google_calendar_targets', grantee: 'anon', privileges: [] },
+  { table: 'google_calendar_targets', grantee: 'authenticated', privileges: ['SELECT'] },
+  { table: 'user_ticket_opportunity_states', grantee: 'anon', privileges: [] },
   {
-    table: 'personal_schedule_entries',
+    table: 'user_ticket_opportunity_states',
     grantee: 'authenticated',
     privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
-    columns: {
-      INSERT: [
-        'owner_id',
-        'memo',
-        'is_all_day',
-        'starts_on',
-        'ends_on',
-        'starts_at',
-        'ends_at',
-        'title',
-        'blocking',
-      ],
-      UPDATE: [
-        'memo',
-        'is_all_day',
-        'starts_on',
-        'ends_on',
-        'starts_at',
-        'ends_at',
-        'title',
-        'blocking',
-      ],
-    },
-  },
-  { table: 'personal_schedule_shares', grantee: 'anon', privileges: [] },
-  {
-    table: 'personal_schedule_shares',
-    grantee: 'authenticated',
-    privileges: ['SELECT', 'DELETE'],
+    columns: { INSERT: ['user_id', 'opportunity_id', 'status'], UPDATE: ['status'] },
   },
 ];
 

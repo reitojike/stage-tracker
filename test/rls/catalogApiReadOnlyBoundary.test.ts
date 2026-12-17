@@ -160,7 +160,7 @@ void test('catalog_api_reader reads only catalog_api views and receives 42501 on
         'select 1 from public.event_occurrences limit 1',
         'select 1 from public.occurrence_participations limit 1',
         'select 1 from public.user_ticket_opportunity_states limit 1',
-        'select 1 from public.personal_schedule_entries limit 1',
+        'select 1 from public.google_calendar_targets limit 1',
         'select 1 from auth.users limit 1',
         `update public.events set title = 'x' where id = '${eventId}'`,
         `delete from public.events where id = '${eventId}'`,

@@ -70,7 +70,9 @@ async function fixture(run: (f: Fixture) => Promise<void>): Promise<void> {
       .replaceAll('private.', `${secret}.`)
       .replaceAll('auth.users', `${secret}.users`);
   const publicGate = (
-    await admin.query('select public.schedule_contact_registration_enabled() as enabled')
+    await admin.query(
+      "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+    )
   ).rows[0].enabled;
   try {
     await admin.query(`create schema ${name}; create schema ${secret};
@@ -120,8 +122,11 @@ async function fixture(run: (f: Fixture) => Promise<void>): Promise<void> {
       `drop schema if exists ${name} cascade; drop schema if exists ${secret} cascade`,
     );
     assert.equal(
-      (await admin.query('select public.schedule_contact_registration_enabled() as enabled'))
-        .rows[0].enabled,
+      (
+        await admin.query(
+          "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+        )
+      ).rows[0].enabled,
       publicGate,
       'real public gate stays at its initial value',
     );

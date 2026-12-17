@@ -14,6 +14,7 @@
 
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { importOpportunity } from './support/ticketOpportunityFixtures.ts';
 import {
   createTestActor,
   deleteTestActorsSequentially,
@@ -48,99 +49,6 @@ async function createEventAsOwner(client) {
   });
   if (error || !data) {
     throw new Error(`fixture create_event failed: ${error?.message}`);
-  }
-  return data;
-}
-
-// Issue #31: personal_schedule_entries has no atomicity invariant, so a
-// plain INSERT (unlike events' RPC) is the fixture create path. Takes the
-// full actor (not just its client) because owner_id is an explicit column.
-async function createScheduleEntryAsOwner(actor) {
-  const startsOn = new Date().toISOString().slice(0, 10);
-  const { data, error } = await actor.client
-    .from('personal_schedule_entries')
-    .insert({
-      owner_id: actor.user.id,
-      title: 'guardrail proof fixture',
-      blocking: true,
-      is_all_day: true,
-      starts_on: startsOn,
-      ends_on: startsOn,
-    })
-    .select()
-    .single();
-  if (error || !data) {
-    throw new Error(`fixture personal_schedule_entries insert failed: ${error?.message}`);
-  }
-  return data;
-}
-
-async function ensureAcceptedScheduleContactAsOwner(owner, recipient) {
-  const ownerEmail = owner.user.email;
-  const recipientEmail = recipient.user.email;
-  if (!ownerEmail || !recipientEmail) {
-    throw new Error(`fixture actor ${owner.user.id} or ${recipient.user.id} has no email`);
-  }
-
-  const { data: existingContacts, error: contactsError } =
-    await owner.client.rpc('list_schedule_contacts');
-  if (contactsError) {
-    throw new Error(`fixture list_schedule_contacts failed: ${contactsError.message}`);
-  }
-  const existingContact = existingContacts.find(
-    (contact) => contact.counterpart_email.toLowerCase() === recipientEmail.toLowerCase(),
-  );
-  if (existingContact) return existingContact.contact_id;
-
-  const { error: requestError } = await owner.client.rpc('request_schedule_contact_by_email', {
-    p_recipient_email: recipientEmail,
-  });
-  if (requestError) {
-    throw new Error(`fixture request_schedule_contact_by_email failed: ${requestError.message}`);
-  }
-
-  const { data: requests, error: requestsError } = await recipient.client.rpc(
-    'list_received_schedule_contact_requests',
-  );
-  if (requestsError) {
-    throw new Error(
-      `fixture list_received_schedule_contact_requests failed: ${requestsError.message}`,
-    );
-  }
-  const request = requests.find(
-    (item) => item.requester_email.toLowerCase() === ownerEmail.toLowerCase(),
-  );
-  if (!request) throw new Error(`fixture contact request from ${ownerEmail} was not received`);
-
-  const { error: acceptError } = await recipient.client.rpc('accept_schedule_contact_request', {
-    p_request_id: request.request_id,
-  });
-  if (acceptError) {
-    throw new Error(`fixture accept_schedule_contact_request failed: ${acceptError.message}`);
-  }
-
-  const { data: acceptedContacts, error: acceptedContactsError } =
-    await owner.client.rpc('list_schedule_contacts');
-  if (acceptedContactsError) {
-    throw new Error(`fixture list_schedule_contacts failed: ${acceptedContactsError.message}`);
-  }
-  const acceptedContact = acceptedContacts.find(
-    (contact) => contact.counterpart_email.toLowerCase() === recipientEmail.toLowerCase(),
-  );
-  if (!acceptedContact) {
-    throw new Error(`fixture accepted contact with ${recipientEmail} was not listed`);
-  }
-  return acceptedContact.contact_id;
-}
-
-async function shareScheduleEntryWithContactAsOwner(owner, entryId, recipient) {
-  const contactId = await ensureAcceptedScheduleContactAsOwner(owner, recipient);
-  const { data, error } = await owner.client.rpc('share_schedule_entry_with_contact', {
-    p_schedule_entry_id: entryId,
-    p_contact_id: contactId,
-  });
-  if (error || !data) {
-    throw new Error(`fixture share_schedule_entry_with_contact failed: ${error?.message}`);
   }
   return data;
 }
@@ -549,203 +457,62 @@ try {
     },
   );
 
-  // 10. personal_schedule_entries_select_owner_or_shared (Issue #31):
-  // without it, RLS default-denies SELECT entirely (there is no
-  // `using (true)` catch-all on this table, unlike events), so even the
-  // owner would lose read access. Restoring to `using (true)` instead
-  // proves the opposite direction: that the private-by-default boundary
-  // (a stranger with no share cannot read) actually depends on this
-  // policy's owner-or-shared condition, not on some other mechanism.
+  // 10-13. Add permissive policies alongside the real owner policies.
+  // UPDATE and DELETE also need visibility of the target row.
   {
-    const created = await createScheduleEntryAsOwner(actorA);
-    await withBrokenPolicy(
-      'personal_schedule_entries_select_owner_or_shared',
-      `drop policy personal_schedule_entries_select_owner_or_shared on public.personal_schedule_entries;
-       create policy personal_schedule_entries_select_owner_or_shared
-         on public.personal_schedule_entries for select to authenticated using (true);`,
-      `drop policy personal_schedule_entries_select_owner_or_shared on public.personal_schedule_entries;
-       create policy personal_schedule_entries_select_owner_or_shared
-         on public.personal_schedule_entries for select to authenticated using (
-           owner_id = auth.uid()
-           or exists (
-             select 1 from public.personal_schedule_shares s
-             where s.schedule_entry_id = personal_schedule_entries.id
-               and s.shared_with_user_id = auth.uid()
-           )
-         );`,
-      async () => {
-        const { data } = await actorB.client
-          .from('personal_schedule_entries')
-          .select()
-          .eq('id', created.id);
-        assert.equal(
-          data?.length,
-          1,
-          'expected a stranger with no share to go red (able to read) with the select policy broken',
-        );
-      },
-    );
+    const table = 'user_ticket_opportunity_states';
+    const event = await createEventAsOwner(actorA.client);
+    const opportunity = await importOpportunity(event.id);
+    const row = { user_id: actorA.user.id, opportunity_id: opportunity.id, status: 'planned' };
+    const read = () => actorB.client.from(table).select().eq('opportunity_id', opportunity.id);
+    const verify = async (expected) => {
+      const result = await actorA.client
+        .from(table)
+        .select('status')
+        .eq('opportunity_id', opportunity.id);
+      assert.equal(result.error, null);
+      assert.deepEqual(result.data, expected);
+    };
+    const relax = (operation, prove) => {
+      const commands = ['update', 'delete'].includes(operation)
+        ? ['select', operation]
+        : [operation];
+      return withBrokenPolicy(
+        table + '_' + operation + '_own',
+        commands
+          .map((cmd) => {
+            const clause = cmd === 'insert' ? 'with check (true)' : 'using (true)';
+            return `create policy proof_${cmd} on public.${table} for ${cmd} to authenticated ${clause};`;
+          })
+          .join(' '),
+        commands.map((cmd) => `drop policy if exists proof_${cmd} on public.${table};`).join(' '),
+        prove,
+      );
+    };
+    await relax('insert', async () => {
+      assert.equal((await actorB.client.from(table).insert(row)).error, null);
+      await verify([{ status: 'planned' }]);
+    });
+    await relax('select', async () => {
+      const result = await read();
+      assert.equal(result.error, null);
+      assert.equal(result.data.length, 1);
+      assert.equal(result.data[0].user_id, actorA.user.id);
+    });
+    await relax('update', async () => {
+      const result = await actorB.client
+        .from(table)
+        .update({ status: 'applied' })
+        .eq('opportunity_id', opportunity.id);
+      assert.equal(result.error, null);
+      await verify([{ status: 'applied' }]);
+    });
+    await relax('delete', async () => {
+      const result = await actorB.client.from(table).delete().eq('opportunity_id', opportunity.id);
+      assert.equal(result.error, null);
+      await verify([]);
+    });
   }
-
-  // 11. personal_schedule_entries_insert_own: replacing its WITH CHECK with
-  // `true` must let a caller insert an entry with a spoofed owner_id,
-  // proving "owner_id cannot be spoofed on insert" depends on this policy.
-  await withBrokenPolicy(
-    'personal_schedule_entries_insert_own',
-    `drop policy personal_schedule_entries_insert_own on public.personal_schedule_entries;
-     create policy personal_schedule_entries_insert_own
-       on public.personal_schedule_entries for insert to authenticated with check (true);`,
-    `drop policy personal_schedule_entries_insert_own on public.personal_schedule_entries;
-     create policy personal_schedule_entries_insert_own
-       on public.personal_schedule_entries for insert to authenticated with check (owner_id = auth.uid());`,
-    async () => {
-      const startsOn = new Date().toISOString().slice(0, 10);
-      // Unique per-run so the direct-connection existence check below
-      // can't match some other fixture row actorA happens to own with the
-      // same shape (e.g. from guardrail item 10 above), which would make
-      // this assertion pass or fail for the wrong reason.
-      const marker = `guardrail-proof spoofed-owner marker ${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      // No .select() here: personal_schedule_entries' SELECT policy
-      // (owner-or-shared, private-by-default) is independent of this
-      // INSERT policy and stays intact throughout this proof, so a
-      // RETURNING clause would correctly deny actorB visibility of a row
-      // it just spoofed to actorA's ownership - entangling that unrelated,
-      // unbroken SELECT policy into this INSERT-only proof via .select()
-      // would fail this assertion for the wrong reason (RLS still working,
-      // just on a different policy than the one under test).
-      const { error } = await actorB.client.from('personal_schedule_entries').insert({
-        owner_id: actorA.user.id,
-        title: 'guardrail proof spoofed-owner fixture',
-        blocking: true,
-        memo: marker,
-        is_all_day: true,
-        starts_on: startsOn,
-        ends_on: startsOn,
-      });
-      assert.equal(
-        error,
-        null,
-        'expected a spoofed-owner insert to go red (succeed) with the insert policy broken',
-      );
-
-      // Confirm the spoofed row actually landed via a direct (RLS-
-      // bypassing) connection instead, since actorB's own client can never
-      // read it back.
-      const spoofedRow = await withPgClient((client) =>
-        client.query(
-          `select 1 from public.personal_schedule_entries where owner_id = $1 and memo = $2`,
-          [actorA.user.id, marker],
-        ),
-      );
-      assert.equal(
-        spoofedRow.rowCount,
-        1,
-        'expected the spoofed-owner row to actually exist once the insert policy is broken',
-      );
-    },
-  );
-
-  // 12. personal_schedule_entries_update_own: replacing USING/WITH CHECK
-  // with `true` must let a recipient the entry was shared with update
-  // someone else's entry, proving "a recipient cannot update the shared
-  // entry" depends on this policy, not merely on the UI. The fixture below
-  // must actually share the entry with actorB first: for UPDATE, Postgres
-  // requires a row to also pass the table's SELECT policy (not just the
-  // UPDATE policy's own USING clause) before it can even be found to
-  // update - an actorB with no share at all has no SELECT visibility into
-  // actorA's private entry regardless of this policy, so the UPDATE would
-  // silently match zero rows even with this policy fully broken, proving
-  // nothing about the policy under test.
-  await withBrokenPolicy(
-    'personal_schedule_entries_update_own',
-    `drop policy personal_schedule_entries_update_own on public.personal_schedule_entries;
-     create policy personal_schedule_entries_update_own
-       on public.personal_schedule_entries for update to authenticated using (true) with check (true);`,
-    `drop policy personal_schedule_entries_update_own on public.personal_schedule_entries;
-     create policy personal_schedule_entries_update_own
-       on public.personal_schedule_entries for update to authenticated
-       using (owner_id = auth.uid()) with check (owner_id = auth.uid());`,
-    async () => {
-      const created = await createScheduleEntryAsOwner(actorA);
-      await shareScheduleEntryWithContactAsOwner(actorA, created.id, actorB);
-      const hijackedMemo = `hijacked while policy is broken ${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      // No .select() here, for the same reason as guardrail item 11 above:
-      // personal_schedule_entries' SELECT policy stays intact throughout,
-      // and a RETURNING clause would be evaluated against it too - moot
-      // here since actorB does have SELECT visibility via the share, but
-      // kept consistent with the other UPDATE/DELETE proofs in this file.
-      const { error } = await actorB.client
-        .from('personal_schedule_entries')
-        .update({ memo: hijackedMemo })
-        .eq('id', created.id);
-      assert.equal(error, null);
-
-      // Confirm the hijacked memo actually landed via a direct (RLS-
-      // bypassing) connection instead, since actorB's own client can never
-      // read the row back.
-      const hijackedRow = await withPgClient((client) =>
-        client.query(`select 1 from public.personal_schedule_entries where id = $1 and memo = $2`, [
-          created.id,
-          hijackedMemo,
-        ]),
-      );
-      assert.equal(
-        hijackedRow.rowCount,
-        1,
-        'expected a non-owner update to go red (succeed) with the update policy broken',
-      );
-    },
-  );
-
-  // personal_schedule_shares_delete_owner_or_self (relaxed together with
-  // its SELECT policy, like guardrail item 2 above): replacing DELETE's
-  // USING with `true` must let a stranger (neither the entry owner nor the
-  // share's own recipient) delete someone else's share row, proving "a
-  // recipient cannot remove another recipient's share" depends on this
-  // policy's owner-or-self condition, not on some other mechanism.
-  // personal_schedule_shares_select_owner_or_recipient has to be relaxed
-  // to `true` in the same breakSql: DELETE (like UPDATE - see guardrail
-  // item 12 above) can only affect rows that also pass the table's SELECT
-  // policy, and that policy is the exact same owner-or-recipient condition
-  // - a genuine stranger has no SELECT visibility into someone else's
-  // share row at all, so DELETE would still silently match zero rows with
-  // only its own USING clause broken, proving nothing about this policy.
-  await withBrokenPolicy(
-    'personal_schedule_shares_delete_owner_or_self',
-    `drop policy personal_schedule_shares_select_owner_or_recipient on public.personal_schedule_shares;
-     create policy personal_schedule_shares_select_owner_or_recipient
-       on public.personal_schedule_shares for select to authenticated using (true);
-     drop policy personal_schedule_shares_delete_owner_or_self on public.personal_schedule_shares;
-     create policy personal_schedule_shares_delete_owner_or_self
-       on public.personal_schedule_shares for delete to authenticated using (true);`,
-    `drop policy personal_schedule_shares_select_owner_or_recipient on public.personal_schedule_shares;
-     create policy personal_schedule_shares_select_owner_or_recipient
-       on public.personal_schedule_shares for select to authenticated using (
-         shared_with_user_id = auth.uid()
-         or public.is_personal_schedule_entry_owner(schedule_entry_id)
-       );
-     drop policy personal_schedule_shares_delete_owner_or_self on public.personal_schedule_shares;
-     create policy personal_schedule_shares_delete_owner_or_self
-       on public.personal_schedule_shares for delete to authenticated using (
-         shared_with_user_id = auth.uid()
-         or public.is_personal_schedule_entry_owner(schedule_entry_id)
-       );`,
-    async () => {
-      const created = await createScheduleEntryAsOwner(actorA);
-      const share = await shareScheduleEntryWithContactAsOwner(actorA, created.id, actorB);
-      const { data, error } = await stranger.client
-        .from('personal_schedule_shares')
-        .delete()
-        .eq('id', share.id)
-        .select();
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected a stranger delete to go red (succeed) with the delete policy broken',
-      );
-    },
-  );
 
   // 15. The designated catalog creator gate (Issue #29). Unlike the items
   // above, the mechanism under test is data (a public.catalog_creators

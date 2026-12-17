@@ -4,7 +4,7 @@
 -- through 20260908000025):
 -- shared catalog data (events.owner_id) is kept - deleting its owner is
 -- refused while the Event still references them - and personal data
--- (personal_schedule_entries / personal_schedule_shares / occurrence_
+-- (google_calendar_targets / catalog_creators / occurrence_
 -- participations / occurrence_invitations / user_ticket_opportunity_states)
 -- is deleted alongside the user it belongs to.
 --
@@ -58,68 +58,21 @@ select is(
 );
 
 -- --------------------------------------------------------------------
--- 2. personal_schedule_entries.owner_id: ON DELETE CASCADE (personal data
---    is deleted with its owner).
--- --------------------------------------------------------------------
-select pg_temp.create_test_user() as schedule_owner_id \gset
+-- 2-3. Account deletion clears both personal settings and creator membership
+-- without disturbing another user's mapping.
+select pg_temp.create_test_user() as target_owner \gset
+select pg_temp.create_test_user() as other_owner \gset
+insert into public.google_calendar_targets (user_id, calendar_id)
+values (:'target_owner', 'first@example.test'), (:'other_owner', 'second@example.test');
+insert into public.catalog_creators (user_id) values (:'target_owner');
+delete from auth.users where id = :'target_owner';
+select is((select count(*) from public.google_calendar_targets where user_id = :'target_owner'),
+  0::bigint, 'account deletion cascades to its calendar target');
+select is((select count(*) from public.catalog_creators where user_id = :'target_owner'),
+  0::bigint, 'account deletion cascades to creator membership');
+select is((select calendar_id from public.google_calendar_targets where user_id = :'other_owner'),
+  'second@example.test', 'another account retains its calendar target');
 
-insert into personal_schedule_entries (owner_id, title, is_all_day, starts_on, ends_on, blocking)
-values (:'schedule_owner_id', 'fk fixture: schedule entry', true, '2026-11-02', '2026-11-02', true)
-returning id as schedule_entry_id \gset
-
-delete from auth.users where id = :'schedule_owner_id';
-
-select is(
-  (select count(*) from personal_schedule_entries where id = :'schedule_entry_id'),
-  0::bigint,
-  'deleting the owner cascades to their personal_schedule_entries row'
-);
-
--- --------------------------------------------------------------------
--- 3. personal_schedule_shares.shared_with_user_id: ON DELETE CASCADE
---    (only the share link is personal to the recipient; the entry itself
---    belongs to its owner and must survive). The fixture relationship and
---    share use the current request/accept/contact-share RPCs.
--- --------------------------------------------------------------------
-select pg_temp.create_test_user() as share_entry_owner_id \gset
-select pg_temp.create_test_user() as share_recipient_id \gset
-
-insert into personal_schedule_entries (owner_id, title, is_all_day, starts_on, ends_on, blocking)
-values (:'share_entry_owner_id', 'fk fixture: shared entry', true, '2026-11-03', '2026-11-03', false)
-returning id as shared_entry_id \gset
-
-select email as share_recipient_email from auth.users where id = :'share_recipient_id' \gset
-call pg_temp.auth_as_user(:'share_entry_owner_id');
-select public.request_schedule_contact_by_email(:'share_recipient_email');
-call pg_temp.auth_as_admin();
-select id as share_contact_request_id from public.schedule_contact_requests
-where requester_id = :'share_entry_owner_id' and recipient_id = :'share_recipient_id' \gset
-call pg_temp.auth_as_user(:'share_recipient_id');
-select public.accept_schedule_contact_request(:'share_contact_request_id');
-call pg_temp.auth_as_admin();
-select id as share_contact_id from public.schedule_contacts
-where user_low_id = least(:'share_entry_owner_id'::uuid, :'share_recipient_id'::uuid)
-  and user_high_id = greatest(:'share_entry_owner_id'::uuid, :'share_recipient_id'::uuid) \gset
-call pg_temp.auth_as_user(:'share_entry_owner_id');
-select id as share_id from public.share_schedule_entry_with_contact(
-  :'shared_entry_id', :'share_contact_id') \gset
-call pg_temp.auth_as_admin();
-
-delete from auth.users where id = :'share_recipient_id';
-
-select is(
-  (select count(*) from personal_schedule_shares where id = :'share_id'),
-  0::bigint,
-  'deleting the recipient cascades to their personal_schedule_shares row'
-);
-
-select is(
-  (select count(*) from personal_schedule_entries where id = :'shared_entry_id'),
-  1::bigint,
-  'the shared entry itself survives - only the recipient link was personal to them'
-);
-
--- --------------------------------------------------------------------
 -- 4. occurrence_participations.user_id: ON DELETE CASCADE.
 -- --------------------------------------------------------------------
 select pg_temp.create_test_user() as occ_owner_id \gset

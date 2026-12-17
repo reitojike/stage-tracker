@@ -273,94 +273,6 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"personal_schedule_entries": {
-                  Row: {
-                    "blocking": boolean,"created_at": string,"ends_at": string | null,"ends_on": string | null,"id": string,"is_all_day": boolean,"memo": string | null,"owner_id": string,"starts_at": string | null,"starts_on": string | null,"title": string,"updated_at": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "blocking": boolean,"created_at"?: string,"ends_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_all_day": boolean,"memo"?: string | null,"owner_id": string,"starts_at"?: string | null,"starts_on"?: string | null,"title": string,"updated_at"?: string
-                  }
-                  Update: {
-                    "blocking"?: boolean,"created_at"?: string,"ends_at"?: string | null,"ends_on"?: string | null,"id"?: string,"is_all_day"?: boolean,"memo"?: string | null,"owner_id"?: string,"starts_at"?: string | null,"starts_on"?: string | null,"title"?: string,"updated_at"?: string
-                  }
-                  Relationships: [
-
-                  ]
-                },"personal_schedule_shares": {
-                  Row: {
-                    "contact_id": string,"created_at": string,"id": string,"schedule_entry_id": string,"shared_with_user_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "contact_id": string,"created_at"?: string,"id"?: string,"schedule_entry_id": string,"shared_with_user_id": string
-                  }
-                  Update: {
-                    "contact_id"?: string,"created_at"?: string,"id"?: string,"schedule_entry_id"?: string,"shared_with_user_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "personal_schedule_shares_contact_id_fkey"
-      columns: ["contact_id"]
-isOneToOne: false
-      referencedRelation: "schedule_contacts"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "personal_schedule_shares_schedule_entry_id_fkey"
-      columns: ["schedule_entry_id"]
-isOneToOne: false
-      referencedRelation: "personal_schedule_entries"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"schedule_contact_aliases": {
-                  Row: {
-                    "alias": string,"contact_id": string,"owner_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "alias": string,"contact_id": string,"owner_id": string
-                  }
-                  Update: {
-                    "alias"?: string,"contact_id"?: string,"owner_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "schedule_contact_aliases_contact_id_fkey"
-      columns: ["contact_id"]
-isOneToOne: false
-      referencedRelation: "schedule_contacts"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"schedule_contact_requests": {
-                  Row: {
-                    "created_at": string,"id": string,"recipient_id": string,"requested_email": string,"requester_id": string,"user_high_id": string | null,"user_low_id": string | null
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"recipient_id": string,"requested_email": string,"requester_id": string,"user_high_id"?: never,"user_low_id"?: never
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"recipient_id"?: string,"requested_email"?: string,"requester_id"?: string,"user_high_id"?: never,"user_low_id"?: never
-                  }
-                  Relationships: [
-
-                  ]
-                },"schedule_contacts": {
-                  Row: {
-                    "created_at": string,"id": string,"user_high_id": string,"user_low_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"user_high_id": string,"user_low_id": string
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"user_high_id"?: string,"user_low_id"?: string
-                  }
-                  Relationships: [
-
-                  ]
                 },"ticket_opportunities": {
                   Row: {
                     "created_at": string,"display_name": string,"event_id": string,"id": string,"memo": string | null,"source_key": string,"source_url": string | null,"target_scope": string,"updated_at": string
@@ -453,10 +365,7 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "accept_schedule_contact_request":
-{ Args: { "p_request_id": string }; Returns: undefined
-                           },
-"apply_import_event_plan":
+            "apply_import_event_plan":
 { Args: { "p_action": string,"p_ends_on": string,"p_event_id": string,"p_genre_key": string,"p_groups": Json,"p_memo": string,"p_occurrence_fixes": Json,"p_occurrences": Json,"p_owner_id": string,"p_set_genre": boolean,"p_set_groups": boolean,"p_source_key": string,"p_source_url": string,"p_starts_on": string,"p_title": string,"p_venue": string }; Returns: {
               "canceled_at": string | null,
 "created_at": string,
@@ -564,9 +473,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"cancel_schedule_contact_request_by_email":
-{ Args: { "p_recipient_email": string }; Returns: undefined
-                           },
 "claim_official_import_candidate_apply":
 { Args: { "p_attempt_token": string,"p_candidate_id": string,"p_lease_seconds": number }; Returns: string
                            },
@@ -622,9 +528,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"decline_schedule_contact_request":
-{ Args: { "p_request_id": string }; Returns: undefined
-                           },
 "delete_event":
 { Args: { "p_event_id": string }; Returns: undefined
                            },
@@ -735,24 +638,6 @@ isOneToOne: false
 "invite_to_occurrence_by_email":
 { Args: { "p_invitee_email": string,"p_occurrence_id": string }; Returns: undefined
                            },
-"is_personal_schedule_entry_owner":
-{ Args: { "p_entry_id": string }; Returns: boolean
-                           },
-"list_received_schedule_contact_requests":
-{ Args: Record<PropertyKey, never>; Returns: {
-              "request_id": string,"requested_at": string,"requester_email": string
-            }[]
-                           },
-"list_schedule_contacts":
-{ Args: Record<PropertyKey, never>; Returns: {
-              "accepted_at": string,"contact_id": string,"counterpart_email": string,"own_alias": string
-            }[]
-                           },
-"list_schedule_share_recipient_emails":
-{ Args: { "p_schedule_entry_id": string }; Returns: {
-              "recipient_email": string,"share_id": string,"shared_at": string
-            }[]
-                           },
 "mark_notification_read":
 { Args: { "p_notification_id": string }; Returns: {
               "created_at": string,
@@ -770,9 +655,6 @@ isOneToOne: false
       } },
 "release_official_import_run_attempt":
 { Args: { "p_attempt_token": string,"p_run_id": string,"p_source_id": string }; Returns: string
-                           },
-"request_schedule_contact_by_email":
-{ Args: { "p_recipient_email": string }; Returns: undefined
                            },
 "reschedule_event":
 { Args: { "p_ends_on": string,"p_event_id": string,"p_occurrences"?: Json,"p_starts_on": string }; Returns: {
@@ -833,30 +715,7 @@ isOneToOne: false
         to: "official_import_candidates"
         isOneToOne: true
         isSetofReturn: false
-      } },
-"schedule_contact_registration_enabled":
-{ Args: Record<PropertyKey, never>; Returns: boolean
-                           },
-"set_schedule_contact_alias":
-{ Args: { "p_alias": string,"p_contact_id": string }; Returns: undefined
-                           },
-"share_schedule_entry_with_contact":
-{ Args: { "p_contact_id": string,"p_schedule_entry_id": string }; Returns: {
-              "contact_id": string,
-"created_at": string,
-"id": string,
-"schedule_entry_id": string,
-"shared_with_user_id": string
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "personal_schedule_shares"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
-"unlink_schedule_contact":
-{ Args: { "p_contact_id": string }; Returns: undefined
-                           }
+      } }
           }
           Enums: {
             "notification_kind": "invitation_received","participation_status": "considering"|"attending","participation_visibility": "private"|"public"
