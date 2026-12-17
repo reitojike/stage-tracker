@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { AppShell } from "@stage-tracker/ui";
-import { hasUnreadNotifications } from "@/lib/data/reads/notifications";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { resolveMyPageAppBarIdentity } from "./_lib/app-bar-identity";
 
@@ -27,19 +26,9 @@ export default async function AppShellLayout({
   const supabase = await createSupabaseServerClient();
   const { myPageHref, myPageInitial } =
     await resolveMyPageAppBarIdentity(supabase);
-  const unreadResult = await hasUnreadNotifications(supabase);
-  // A failed unread read is only a presentation fallback: it must not turn
-  // into a cached or persisted "zero unread" product fact. The inbox remains
-  // the screen-level authority for explaining and retrying read failures.
-  const hasUnread = unreadResult.ok ? unreadResult.value : false;
 
   return (
-    <AppShell
-      myPageHref={myPageHref}
-      myPageInitial={myPageInitial}
-      notificationsHref="/notifications"
-      hasUnreadNotifications={hasUnread}
-    >
+    <AppShell myPageHref={myPageHref} myPageInitial={myPageInitial}>
       {children}
     </AppShell>
   );

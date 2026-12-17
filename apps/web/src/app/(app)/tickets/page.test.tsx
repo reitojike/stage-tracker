@@ -36,13 +36,15 @@ beforeEach(() => {
 describe("TicketsPage route mode", () => {
   it("uses the existing list without selection", async () => {
     render(
-      await TicketsPage({ searchParams: Promise.resolve({ view: "planned" }) }),
+      await TicketsPage({
+        searchParams: Promise.resolve({ view: "upcoming" }),
+      }),
     );
     expect(screen.getByText("一覧表示")).toBeInTheDocument();
     expect(mocks.list).toHaveBeenCalledOnce();
     expect(mocks.selected).not.toHaveBeenCalled();
   });
-  it("selection precedes the list view and passes only current user and public ID", async () => {
+  it("selection precedes the list view and passes only public ID", async () => {
     render(
       await TicketsPage({
         searchParams: Promise.resolve({ opportunity: ID, view: "past" }),
@@ -51,7 +53,6 @@ describe("TicketsPage route mode", () => {
     expect(screen.getByText("受付表示")).toBeInTheDocument();
     expect(mocks.selected).toHaveBeenCalledWith(
       expect.anything(),
-      USER,
       ID,
       expect.anything(),
     );

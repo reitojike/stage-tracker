@@ -49,9 +49,7 @@ timeline projectionは
 この一覧に現れないことは、実装対象から外れることを意味しません。
 
 - **event** — 公演・イベントそのものの情報
-- **participation / personal schedule** — 自分がそのeventにどう関わる予定か
-- **TicketOpportunity planning** — チケットの抽選・先行・販売開始などの
-  販売機会と、自分の `planned` / `applied` state
+- **TicketOpportunity** — チケットの抽選・先行・販売開始などの共有の販売機会
 - **expense** — そのeventに関する支出
 - **budget** — 支出を横断した予算
 
@@ -61,13 +59,7 @@ Completed baseline参照）。これはcurrent baselineとして成立してい�
 あり、将来の専用product Taskで見直せないことを意味しません。
 
 **expense・budget**は未実装です。
-event-independent **personal schedule**、occurrence-level
-**participation / invitation**、および **TicketOpportunity planning** は、
-persistence / RLS baseline と、UIがad-hocなSupabase table/RPC accessを
-せずに済む typed feature-level read/write boundary が実装済みです
-（personal schedule は sharing も含む。詳細は
-[現在確定済みのscope](#現在確定済みのscope) 参照）。この3 domainの
-user-facing UI journeyも実装済みです。詳細な申込・acquired Ticket inventory・
+販売機会はカタログから参照します。個人の参加状態・招待・お知らせ・申込状態はアプリから撤去しました。詳細な申込・acquired Ticket inventory・
 ownership transfer は Issue #234 で current schema / runtime から撤去しており、
 現行PRDのdomainではありません。
 
@@ -81,10 +73,7 @@ ownership transfer は Issue #234 で current schema / runtime から撤去し�
 - **TicketOpportunity** の販売機会も共有情報です。現在の authenticated users は、
   この deployment のオペレーター本人と事前プロビジョニングされた家族のアカウントに
   限られます。
-- **participation / personal schedule**、TicketOpportunity の personal
-  planning state、および **expense / budget** は、event catalog とは分離
-  された personal concept です。同じ event に対して、ユーザーごとに独立
-  した participation / planning state / expense を持ちます。
+- 個人ごとの申込状況の把握と催促は Muse が担います。
 
 この分離は、screen構成やDB schemaの形を固定するものではなく、conceptとして
 の責務分離を表します。
@@ -99,11 +88,6 @@ Personal Schedule lifecycleのnormativeなconstraintは
 参照します。
 その他の current domain constraint も該当する Living Spec
 (`specs/**/spec.md`)を参照します。
-Occurrence Participation とその直接の Invitation convergence / cancellation
-behavior は [Living Spec](../specs/001-occurrence-participation/spec.md) が正本です。
-Invitation の pending-only lifecycle、targeting、privacy / opacity などの broader
-behavior は [Invitation Living Spec](../specs/006-invitation-coordination-opacity/spec.md)
-が正本であり、このPRDでは詳細を複製しません。
 TicketOpportunity planningのbroader current semanticsは
 [TicketOpportunity planning Living Spec](../specs/008-ticket-opportunity-planning/spec.md)が正本であり、
 timeline projectionは[Spec 003](../specs/003-ticket-opportunity-timeline/spec.md)が正本です。
@@ -131,24 +115,12 @@ Personal Schedule lifecycleのcurrent behavior詳細は
 recipient privacyのcurrent semanticsは
 [Personal Schedule sharing / recipient privacy Living Spec](../specs/012-personal-schedule-sharing-privacy/spec.md)
 を参照します。
-occurrence-level Participation は `considering` / `attending` と private/
-public visibility を持ち、Invitation は pending-only の独立 coordination
-recordです。Participation側から見た直接的な収束は
-[Occurrence Participation Living Spec](../specs/001-occurrence-participation/spec.md)、
-Invitation lifecycleの詳細は [Invitation Living Spec](../specs/006-invitation-coordination-opacity/spec.md)
-を参照します。Personal ScheduleやTicketOpportunityの詳細は本PRDの各scopeに
-属し、これらの仕様を再掲しません。
-
-TicketOpportunity planningは、sharedな販売機会とuser-ownedなplanning stateを
-提供するcurrent capabilityです。詳細なidentity、target scope、milestone、
-`planned` / `applied`、row absence、およびout-of-scopeは
+ホームは全受付を対象に直近の締切を表示します。販売機会の識別、対象範囲、日程の詳細は
 [TicketOpportunity planning Living Spec](../specs/008-ticket-opportunity-planning/spec.md)
 に集約します。`/tickets`とHomeのdeadline blockはこのcurrent capabilityを利用します。
 
 上記の各domainには、generated `Database` typesをinfrastructure層だけで
-consumeするtyped feature-level read/write boundaryがあります。My Calendar
-は Participation + Personal Schedule を、Homeは TicketOpportunity deadlines
-と Participation + Personal Schedule を、それぞれ既存boundaryから合成します。
+consumeするtyped feature-level read/write boundaryがあります。
 app UIからのdirect Supabase table/RPC accessはlint guardrailで抑止します。
 
 従来の詳細なticket acquisition / inventory / assignment / ownership transfer
@@ -158,8 +130,7 @@ modelは、Issue #234でcurrent schema・runtime・専用テストから撤去�
 product Taskで再設計します。
 
 詳細なcurrent product semanticsは、Event / Occurrenceについては
-[`Living Spec`](../specs/005-event-occurrence-lifecycle/spec.md)、Occurrence
-Participationについては[Living Spec](../specs/001-occurrence-participation/spec.md)を
+[Living Spec](../specs/005-event-occurrence-lifecycle/spec.md)を
 参照します。その他の current semantics も各 topic の Living Spec を参照し、
 schema / RLS / runtime / test の mechanics はそれぞれの実装側 authority に残します。
 Personal Schedule lifecycleについては

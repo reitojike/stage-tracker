@@ -1,18 +1,16 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { userIdSchema } from "@stage-tracker/domain";
+
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import {
   buildTicketOpportunityAggregates,
-  listMyTicketOpportunityStates,
   listTicketOpportunities,
 } from "./tickets";
 
 const SUPABASE_URL = "https://example-project.supabase.test";
 const REST_URL = `${SUPABASE_URL}/rest/v1`;
-const userId = userIdSchema.parse("11111111-1111-4111-8111-111111111111");
 
 function createTestClient(): SupabaseClient<Database> {
   return createClient<Database>(SUPABASE_URL, "anon-key", {
@@ -117,13 +115,6 @@ function opportunityRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/**
- * `listTicketOpportunities`（shared catalog）と
- * `listMyTicketOpportunityStates`（personal, own only）は
- * 独立した read として意図的に分離している（`./tickets.ts` の docstring）。
- * ここではその独立性を、
- * 片方が失敗しても他方の分類結果に影響しないことで検証する。
- */
 describe("listTicketOpportunities (shared catalog)", () => {
   it("classifies a 0-row success as empty", async () => {
     server.use(
@@ -531,7 +522,7 @@ describe("listTicketOpportunities (shared catalog)", () => {
     }
   });
 
-  it("classifies a permission-denied response as unavailable, independent of the personal-state read", async () => {
+  it("classifies a permission-denied response as unavailable", async () => {
     server.use(
       http.get(`${REST_URL}/ticket_opportunities`, () =>
         HttpResponse.json(
@@ -555,206 +546,7 @@ describe("listTicketOpportunities (shared catalog)", () => {
   });
 });
 
-describe("listMyTicketOpportunityStates (personal, own only)", () => {
-  it("classifies a 0-row success as empty (not registered as a planning target)", async () => {
-    server.use(
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], {
-          status: 200,
-          headers: { "content-range": "*/0" },
-        }),
-      ),
-    );
-
-    const result = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-
-    expect(result).toEqual({ ok: true, value: [] });
-  });
-
-  it("maps a populated success", async () => {
-    server.use(
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "55555555-5555-4555-8555-555555555555",
-              user_id: userId,
-              opportunity_id: opportunityId,
-              status: "planned",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-            },
-          ],
-          { status: 200, headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const result = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.value[0]?.status).toBe("planned");
-    }
-  });
-
-  it("classifies an unauthenticated response as unavailable, independent of the shared catalog read", async () => {
-    server.use(
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json(
-          { message: "JWT expired", details: "", hint: "", code: "PGRST301" },
-          { status: 401 },
-        ),
-      ),
-    );
-
-    const result = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe("unauthenticated");
-    }
-  });
-
-  it("pages the caller's states through the final row with a UUID cursor", async () => {
-    const rows = Array.from({ length: 501 }, (_, index) => ({
-      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-      user_id: userId,
-      opportunity_id: opportunityId,
-      status: "planned",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    }));
-    server.use(
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, ({ request }) => {
-        const url = new URL(request.url);
-        expect(url.searchParams.get("order")).toBe("id.asc");
-        expect(url.searchParams.get("limit")).toBe("500");
-        const idFilter = url.searchParams.get("id");
-        const cursor = idFilter?.startsWith("gt.")
-          ? idFilter.slice("gt.".length)
-          : null;
-        const remaining =
-          cursor === null ? rows : rows.filter((row) => row.id > cursor);
-        const page = remaining.slice(0, 500);
-        return HttpResponse.json(page, {
-          status: 200,
-          headers: {
-            "content-range": `0-${page.length - 1}/${remaining.length}`,
-          },
-        });
-      }),
-    );
-
-    const result = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.value).toHaveLength(501);
-      expect(result.value.at(-1)?.id).toBe(rows.at(-1)?.id);
-      expect(new Set(result.value.map((state) => state.id)).size).toBe(501);
-    }
-  });
-
-  it("does not skip a stable state when a row before the cursor is deleted", async () => {
-    const rows = Array.from({ length: 501 }, (_, index) => ({
-      id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
-      user_id: userId,
-      opportunity_id: opportunityId,
-      status: "planned",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    }));
-    let requestCount = 0;
-    server.use(
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, ({ request }) => {
-        requestCount += 1;
-        const url = new URL(request.url);
-        const idFilter = url.searchParams.get("id");
-        const cursor = idFilter?.startsWith("gt.")
-          ? idFilter.slice("gt.".length)
-          : null;
-        const currentRows = requestCount === 2 ? rows.slice(1) : rows;
-        const remaining =
-          cursor === null
-            ? currentRows
-            : currentRows.filter((row) => row.id > cursor);
-        const page = remaining.slice(0, 500);
-        return HttpResponse.json(page, {
-          status: 200,
-          headers: {
-            "content-range": `0-${page.length - 1}/${remaining.length}`,
-          },
-        });
-      }),
-    );
-
-    const result = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-
-    expect(result.ok).toBe(true);
-    expect(requestCount).toBe(2);
-    if (result.ok) {
-      expect(result.value).toHaveLength(501);
-      expect(new Set(result.value.map((state) => state.id)).size).toBe(501);
-      expect(result.value.at(-1)?.id).toBe(rows.at(-1)?.id);
-    }
-  });
-});
-
 describe("buildTicketOpportunityAggregates", () => {
-  it("joins each opportunity with the caller's own state (null when not registered)", async () => {
-    server.use(
-      http.get(`${REST_URL}/ticket_opportunities`, () =>
-        HttpResponse.json([opportunityRow()], {
-          status: 200,
-          headers: { "content-range": "0-0/1" },
-        }),
-      ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], {
-          status: 200,
-          headers: { "content-range": "*/0" },
-        }),
-      ),
-    );
-
-    const opportunities = await listTicketOpportunities(createTestClient());
-    const myStates = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-    expect(opportunities.ok && myStates.ok).toBe(true);
-    if (opportunities.ok && myStates.ok) {
-      const aggregates = buildTicketOpportunityAggregates(
-        opportunities.value,
-        myStates.value,
-      );
-      expect(aggregates).toHaveLength(1);
-      expect(aggregates[0]?.myState).toBeNull();
-      expect(aggregates[0]?.milestones).toHaveLength(1);
-      // PR #381 review finding 2: the aggregate must not drop the source
-      // Opportunity's own `displayName` - without it, two Opportunities
-      // due on the same day are indistinguishable once reduced to
-      // "milestone type + date" (see the dedicated test below).
-      expect(aggregates[0]?.displayName).toBe("FC先行");
-    }
-  });
-
   it("carries each opportunity's own displayName into its aggregate, disambiguating two opportunities that would otherwise collapse to the same milestone type + date (PR #381 review finding 2)", async () => {
     const otherOpportunityId = "66666666-6666-4666-8666-666666666666";
     server.use(
@@ -770,25 +562,12 @@ describe("buildTicketOpportunityAggregates", () => {
           { status: 200, headers: { "content-range": "0-1/2" } },
         ),
       ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], {
-          status: 200,
-          headers: { "content-range": "*/0" },
-        }),
-      ),
     );
 
     const opportunities = await listTicketOpportunities(createTestClient());
-    const myStates = await listMyTicketOpportunityStates(
-      createTestClient(),
-      userId,
-    );
-    expect(opportunities.ok && myStates.ok).toBe(true);
-    if (opportunities.ok && myStates.ok) {
-      const aggregates = buildTicketOpportunityAggregates(
-        opportunities.value,
-        myStates.value,
-      );
+    expect(opportunities.ok).toBe(true);
+    if (opportunities.ok) {
+      const aggregates = buildTicketOpportunityAggregates(opportunities.value);
       expect(aggregates).toHaveLength(2);
       expect(aggregates.map((aggregate) => aggregate.displayName)).toEqual([
         "FC先行",

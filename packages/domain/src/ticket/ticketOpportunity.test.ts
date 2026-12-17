@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { eventIdSchema, occurrenceIdSchema, userIdSchema } from '../ids';
+import { eventIdSchema, occurrenceIdSchema } from '../ids';
 import { instantSchema } from '../time/instant';
-import { ticketOpportunityIdSchema, userTicketOpportunityStateIdSchema } from './ids';
-import {
-  ticketOpportunitySchema,
-  ticketOpportunityWithTargetsSchema,
-  userTicketOpportunityStateSchema,
-} from './ticketOpportunity';
+import { ticketOpportunityIdSchema } from './ids';
+import { ticketOpportunitySchema, ticketOpportunityWithTargetsSchema } from './ticketOpportunity';
 
 const opportunityId = ticketOpportunityIdSchema.parse('11111111-1111-4111-8111-111111111111');
 const eventId = eventIdSchema.parse('22222222-2222-4222-8222-222222222222');
@@ -97,47 +93,6 @@ describe('ticketOpportunityWithTargetsSchema - selected_occurrences', () => {
     const result = ticketOpportunityWithTargetsSchema.safeParse({
       opportunity: baseOpportunity({ targetScope: 'selected_occurrences' }),
       targetOccurrenceIds: [],
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe('userTicketOpportunityStateSchema', () => {
-  const userId = userIdSchema.parse('55555555-5555-4555-8555-555555555555');
-  const stateId = userTicketOpportunityStateIdSchema.parse('66666666-6666-4666-8666-666666666666');
-
-  it('accepts status: planned', () => {
-    const result = userTicketOpportunityStateSchema.safeParse({
-      id: stateId,
-      userId,
-      opportunityId,
-      status: 'planned',
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('accepts status: applied', () => {
-    const result = userTicketOpportunityStateSchema.safeParse({
-      id: stateId,
-      userId,
-      opportunityId,
-      status: 'applied',
-      createdAt: now,
-      updatedAt: now,
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects a status outside planned/applied (e.g. a would-be detailed application status)', () => {
-    const result = userTicketOpportunityStateSchema.safeParse({
-      id: stateId,
-      userId,
-      opportunityId,
-      status: 'won',
-      createdAt: now,
-      updatedAt: now,
     });
     expect(result.success).toBe(false);
   });

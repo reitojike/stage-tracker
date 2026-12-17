@@ -1,16 +1,9 @@
 import { UNKNOWN_RETRY_HINT_JA as READ_FAILURE_RETRY_HINT_JA } from "@/lib/user-facing-copy";
 import Link from "next/link";
-import type { ReactNode } from "react";
+
+import { type TokyoCalendarDate } from "@stage-tracker/domain";
 import {
-  instantToTokyoCalendarDate,
-  isEffectivelyCanceled,
-  type TokyoCalendarDate,
-} from "@stage-tracker/domain";
-import {
-  Badge,
   LinkButton,
-  CompactList,
-  ListRowLink,
   PageHeading,
   SectionHeading,
   StatePanel,
@@ -18,107 +11,24 @@ import {
 import { TicketStub } from "@/app/_components/TicketStub";
 import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import {
-  occurrenceTimeRangeLabel,
-  participationStatusLabel,
-} from "@/app/_lib/format";
-import { formatTokyoCalendarDateJa } from "@/lib/tokyo-format";
-import {
-  ticketPersonalStateBadgeDisplay,
   ticketStubDisplay,
   ticketStubKindTimeLabel,
 } from "@/app/_lib/ticket-display";
-import {
-  type BlockState,
-  type OptionalPartBlockState,
-} from "@/app/_lib/read-state";
-import type {
-  HomeTicketDeadlineRow,
-  HomeUpcomingItem,
-} from "../_lib/home-loader";
+import { type BlockState } from "@/app/_lib/read-state";
+import type { HomeTicketDeadlineRow } from "../_lib/home-loader";
 
 export interface HomeViewProps {
-  readonly ticketState: OptionalPartBlockState<
-    readonly HomeTicketDeadlineRow[]
-  >;
-  readonly scheduleState: BlockState<readonly HomeUpcomingItem[]>;
+  readonly ticketState: BlockState<readonly HomeTicketDeadlineRow[]>;
   readonly today: TokyoCalendarDate;
 }
 
-/**
- * `/` home's presentational layer. The cross-screen independent-read
- * convention is documented in `docs/ux-ui.md`; this component takes both
- * blocks' already-classified state as props - it
- * component makes no `empty`/RLS judgment of its own, it only chooses which
- * `StatePanel` variant/copy to show for a variant it is handed
- * (that judgment belongs to `../_lib/home-loader.ts`, already made before this
- * component ever runs).
- *
- * The 2 blocks are rendered independently: a
- * failure in one never prevents the other from rendering its own state. The
- * *only* place the 2 blocks' states are compared against each other is the
- * "both empty -> 1 merged empty panel" rule below - `unavailable`/`error` is
- * deliberately never folded into that merge (unavailable はこの統合に絶対に
- * 含めない). `ticketState.block`/`scheduleState` are compared
- * for that merge, never `ticketState.optional` - a failed non-backbone read
- * must never turn a genuinely-populated block into part of the "both empty"
- * merge (PR #381 P4 follow-up review finding).
- *
- * P4 applies *within* the ticket block too (PR #381 P4 follow-up review
- * finding): `ticketState.optional` carries a non-backbone read's own
- * failure status, kept visible next to whatever data the surviving read
- * produced, instead of that failure silently collapsing into the same
- * "no data"/"0 rows" shape a caller would see with no failure at all.
- * The upcoming block is backed by a single read since the screen
- * reduction (Issue #1038), so it has no partial variant.
- */
-export function HomeView({ ticketState, scheduleState, today }: HomeViewProps) {
-  const bothEmpty =
-    ticketState.optional.ok &&
-    ticketState.block.variant === "empty" &&
-    scheduleState.variant === "empty";
-
+export function HomeView({ ticketState, today }: HomeViewProps) {
   return (
     <div className="flex flex-col gap-section">
       <PageHeading>ホーム</PageHeading>
 
-      {bothEmpty ? (
-        <StatePanel
-          variant="empty"
-          title="期限が近い申し込みも、直近の予定もありません"
-        />
-      ) : (
-        <>
-          <TicketDeadlineSection state={ticketState} today={today} />
-          <UpcomingScheduleSection state={scheduleState} />
-        </>
-      )}
+      <TicketDeadlineSection state={ticketState} today={today} />
     </div>
-  );
-}
-
-/**
- * Compact, non-blocking inline note for a single failed non-backbone read
- * (PR #381 P4 follow-up review finding). Deliberately not a `StatePanel` -
- * `StatePanel` replaces a block's *entire* content, but this renders
- * alongside a sibling read's real data, so it needs to stay small. Mirrors
- * `StatePanel`'s own `role="alert"` rule (only for `error`, never
- * `unavailable`) for the same reason: a raw fetch failure is more actionable
- * ("retry") than a permission denial.
- */
-function PartFailureNote({
-  variant,
-  children,
-}: {
-  readonly variant: "unavailable" | "error";
-  readonly children: ReactNode;
-}) {
-  return (
-    <p
-      role={variant === "error" ? "alert" : undefined}
-      className="text-body-sm text-muted-foreground"
-    >
-      {children}
-    </p>
   );
 }
 
@@ -126,11 +36,9 @@ function TicketDeadlineSection({
   state,
   today,
 }: {
-  readonly state: OptionalPartBlockState<readonly HomeTicketDeadlineRow[]>;
+  readonly state: BlockState<readonly HomeTicketDeadlineRow[]>;
   readonly today: TokyoCalendarDate;
 }) {
-  const { block, optional } = state;
-
   return (
     <section
       aria-labelledby="home-ticket-deadlines-heading"
@@ -145,42 +53,21 @@ function TicketDeadlineSection({
         </LinkButton>
       </div>
 
-      {block.variant === "error" || block.variant === "unavailable" ? (
-        <>
-          {optional.ok === false ? (
-            <PartFailureNote variant={optional.variant}>
-              {optional.variant === "unavailable"
-                ? "申し込み状態を確認できません"
-                : "申し込み状態を取得できませんでした"}
-            </PartFailureNote>
-          ) : null}
-          <StatePanel
-            variant={block.variant}
-            title={
-              block.variant === "unavailable"
-                ? "申し込み期限を確認できません"
-                : "申し込み期限を読み込めませんでした"
-            }
-            {...(block.variant === "error"
-              ? { description: READ_FAILURE_RETRY_HINT_JA }
-              : {})}
-          />
-        </>
-      ) : optional.ok === false ? (
+      {state.variant === "error" || state.variant === "unavailable" ? (
         <StatePanel
-          variant={optional.variant}
+          variant={state.variant}
           title={
-            optional.variant === "unavailable"
-              ? "申し込み状態を確認できないため、期限を表示できません"
-              : "申し込み状態を読み込めないため、期限を表示できません"
+            state.variant === "unavailable"
+              ? "申し込み期限を確認できません"
+              : "申し込み期限を読み込めませんでした"
           }
-          {...(optional.variant === "error"
+          {...(state.variant === "error"
             ? { description: READ_FAILURE_RETRY_HINT_JA }
             : {})}
         />
-      ) : block.variant === "populated" ? (
+      ) : state.variant === "populated" ? (
         <ul aria-label="申込期限一覧" className="flex flex-col gap-[10px]">
-          {block.data.map((deadline) => {
+          {state.data.map((deadline) => {
             const { row } = deadline;
             const stub = ticketStubDisplay(
               {
@@ -190,10 +77,6 @@ function TicketDeadlineSection({
               today,
             );
             const kindTime = ticketStubKindTimeLabel(row.milestone, stub);
-            const personalStateBadge = ticketPersonalStateBadgeDisplay(
-              row.myState,
-              false,
-            );
             return (
               <li key={`${row.opportunityId}-${row.milestone.id}`}>
                 <TicketStub
@@ -210,13 +93,6 @@ function TicketDeadlineSection({
                   }
                   title={deadline.eventTitle}
                   meta={deadline.eventVenue}
-                  badges={
-                    personalStateBadge !== null ? (
-                      <Badge variant={personalStateBadge.variant}>
-                        {personalStateBadge.label}
-                      </Badge>
-                    ) : null
-                  }
                   actions={
                     <Link
                       href={`/catalog/events/${row.eventId}`}
@@ -234,79 +110,5 @@ function TicketDeadlineSection({
         <StatePanel variant="empty" title="近日中の申し込み期限はありません" />
       )}
     </section>
-  );
-}
-
-function UpcomingScheduleSection({
-  state,
-}: {
-  readonly state: BlockState<readonly HomeUpcomingItem[]>;
-}) {
-  return (
-    <section
-      aria-labelledby="home-upcoming-schedule-heading"
-      className="flex flex-col gap-sm"
-    >
-      <SectionHeading id="home-upcoming-schedule-heading">
-        直近の予定
-      </SectionHeading>
-
-      {state.variant === "populated" ? (
-        <CompactList>
-          {state.data.map((item) => (
-            <li key={item.participation.id}>
-              <UpcomingScheduleRow item={item} />
-            </li>
-          ))}
-        </CompactList>
-      ) : (
-        <StatePanel
-          variant={state.variant}
-          title={
-            state.variant === "empty"
-              ? "直近の予定はありません"
-              : state.variant === "unavailable"
-                ? "予定を確認できません"
-                : "予定を読み込めませんでした"
-          }
-          {...(state.variant === "error"
-            ? { description: READ_FAILURE_RETRY_HINT_JA }
-            : {})}
-        />
-      )}
-    </section>
-  );
-}
-
-function UpcomingScheduleRow({ item }: { readonly item: HomeUpcomingItem }) {
-  const canceled = isEffectivelyCanceled(item.event, item.occurrence);
-  return (
-    <ListRowLink
-      href={`/catalog/events/${item.event.id}?occurrence=${item.occurrence.id}`}
-    >
-      <span className="flex flex-col gap-2xs">
-        <span className="flex flex-wrap items-center gap-2xs text-body-sm text-muted-foreground">
-          {formatTokyoCalendarDateJa(
-            instantToTokyoCalendarDate(item.occurrence.startsAt),
-          )}{" "}
-          {occurrenceTimeRangeLabel(
-            item.occurrence.startsAt,
-            item.occurrence.endsAt,
-          )}
-          <Badge variant="subtle">
-            {participationStatusLabel(item.participation.status)}
-          </Badge>
-          {canceled ? <Badge variant="terminal">中止</Badge> : null}
-        </span>
-        <span className="font-performance text-title font-medium text-foreground">
-          {item.event.title}
-        </span>
-        {item.event.venue !== null ? (
-          <span className="text-body-sm text-muted-foreground">
-            {item.event.venue}
-          </span>
-        ) : null}
-      </span>
-    </ListRowLink>
   );
 }

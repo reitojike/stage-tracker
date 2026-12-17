@@ -9,8 +9,8 @@ describe('Badge', () => {
     expect(screen.getByText('組')).toBeInTheDocument();
   });
 
-  it('stamps data-variant for each of the 5 semantic variants', () => {
-    const variants = ['outline', 'subtle', 'done', 'deadline', 'terminal'] as const;
+  it('stamps data-variant for each of the 4 semantic variants', () => {
+    const variants = ['outline', 'subtle', 'deadline', 'terminal'] as const;
     for (const variant of variants) {
       const { container, unmount } = render(<Badge variant={variant}>x</Badge>);
       expect(container.querySelector("[data-slot='badge']")).toHaveAttribute(
@@ -21,11 +21,8 @@ describe('Badge', () => {
     }
   });
 
-  it('only the done variant renders its own checkmark glyph', () => {
-    const { container: doneContainer } = render(<Badge variant="done">申し込み済み</Badge>);
-    expect(doneContainer.querySelector('svg')).toBeInTheDocument();
-
-    const { container: subtleContainer } = render(<Badge variant="subtle">申し込む予定</Badge>);
+  it('renders subtle without a checkmark', () => {
+    const { container: subtleContainer } = render(<Badge variant="subtle">受付中</Badge>);
     expect(subtleContainer.querySelector('svg')).not.toBeInTheDocument();
   });
 

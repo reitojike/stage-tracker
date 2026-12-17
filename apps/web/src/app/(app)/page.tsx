@@ -3,10 +3,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { requireAuthenticatedUserId } from "@/app/_lib/require-authenticated-user-id";
 import { resolveScreenNow } from "@/app/_lib/now";
 import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
-import {
-  loadHomeTicketDeadlines,
-  loadHomeUpcomingSchedule,
-} from "./_lib/home-loader";
+import { loadHomeTicketDeadlines } from "./_lib/home-loader";
 import { HomeView } from "./_components/HomeView";
 
 /**
@@ -34,16 +31,7 @@ export default async function HomePage() {
   }
 
   const now = resolveScreenNow();
-  const [ticketState, scheduleState] = await Promise.all([
-    loadHomeTicketDeadlines(supabase, userResult.value, now),
-    loadHomeUpcomingSchedule(supabase, userResult.value, now),
-  ]);
+  const ticketState = await loadHomeTicketDeadlines(supabase, now);
 
-  return (
-    <HomeView
-      ticketState={ticketState}
-      scheduleState={scheduleState}
-      today={now.todayTokyoDate}
-    />
-  );
+  return <HomeView ticketState={ticketState} today={now.todayTokyoDate} />;
 }

@@ -11,10 +11,7 @@ layout / state rendering は current runtime と tests が所有します。
   semantics、accessibility baseline など、screen 横断の UX/UI rule は本書で
   固定します。
 - product / domain semantics は relevant Living Spec が所有し、本書では画面単位・domain
-  単位に再掲しません。Occurrence Participation の
-  current behavior は
-  [`specs/001-occurrence-participation/spec.md`](../specs/001-occurrence-participation/spec.md)、
-  その他の current semantics も各 topic の Living Spec を参照します。
+  単位に再掲しません。
 - cross-screen UX/UI convention は本書が所有します。feature-local な exact
   presentation、copy、layout、state rendering とその deterministic exactness は
   current runtime / action と tests を参照します。exact literal の一覧を本書へ複製しません。
@@ -91,24 +88,11 @@ month calendar → selected-day list → event detail
 
 ## Navigation principle
 
-> この節は current runtime の記述です。デザイン見直しでは PrimaryNav を
-> **ホーム / イベント / チケット** の3項目にし、AppBar をロゴと My Page だけにして
-> お知らせのベルを外しますが、この書き換えは各機能を撤去する段階で行います。
-> ベルとお知らせは個人の状態と招待を撤去する段階（Issue #1061 の手順7）、
-> カレンダー項目は個人予定を撤去する段階（同 手順8）、最終形の記述は仕上げ
-> （同 手順9）で書き換えます。それまでは下記の記述を変えません。
-
-mobile で shared catalog と personal schedule の間を自然に移動できる IA とします。
-current PrimaryNav は **ホーム / イベント / チケット / カレンダー** の4項目です。
+PrimaryNav は **ホーム / イベント / チケット** の3項目です。
 現在地は色だけに依存せず、label の強調、上辺の indicator、`aria-current="page"`
-を併用します。My Page とお知らせは nav の同列に置かず、AppBar から開きます。
+を併用します。My Pageは nav の同列に置かず、AppBar から開きます。
 
-AppBar は画面上部に残り、左のお知らせ affordance、中央の logotype、右の My Page
-affordance という3領域で構成します。左右の affordance の位置を揃え、本文とは
-面を増やさず細い境界で区切ります。お知らせ affordance は current `/notifications`
-への link として扱い、お知らせの product semantics は
-[`specs/002-notifications-screen/spec.md`](../specs/002-notifications-screen/spec.md) が、
-feature-local な exact UI は current runtime / tests が所有します。
+AppBar は中央にロゴ、右に My Page へのリンクを置き、本文とは細い境界で区切ります。
 
 `/sign-in` は PrimaryNav と AppBar actions を表示しない認証外側の画面です。
 Search の独立 tab、Settings の配置、future feature nav は追加の product decision
@@ -379,21 +363,16 @@ README「色」の表を転記したものです。
 
 ### Badge
 
-> Badge の variant は current runtime の記述です。done（申し込み済み）は個人の状態の
-> 撤去に伴い廃止しますが、下表の書き換えは個人の状態を撤去する段階（Issue #1061 の
-> 手順7）と仕上げ（同 手順9）で行います。それまでは下表を変えません。
-
 Badge は色の名前ではなく、次の固定した意味を持つ semantic variant です。
 
-| variant  | 意味                                          | 例                                       |
-| -------- | --------------------------------------------- | ---------------------------------------- |
-| outline  | neutral な補助 metadata / 分類 / 低強調の情報 | 宝塚、月組、一般発売、不明、非blocking   |
-| subtle   | active / ongoing / non-terminal の状態・文脈  | 参加する、気になる、申し込む予定、所有者 |
-| done     | 自分が終えたこと                              | 申し込み済み                             |
-| deadline | まだ間に合う期限                              | 残り1日                                  |
-| terminal | もう行動できない終了状態                      | 中止、受付終了                           |
+| variant  | 意味                                          | 例                                     |
+| -------- | --------------------------------------------- | -------------------------------------- |
+| outline  | neutral な補助 metadata / 分類 / 低強調の情報 | 宝塚、月組、一般発売、不明、非blocking |
+| subtle   | active / ongoing / non-terminal の状態・文脈  | 受付中                                 |
+| deadline | まだ間に合う期限                              | 残り1日                                |
+| terminal | もう行動できない終了状態                      | 中止、受付終了                         |
 
-text label と必要な非色 cue を併用し、done は check cue と組み合わせます。
+text label と必要な非色 cue を併用します。
 temporary な selection / focus state は classification Badge に載せず、
 control の ring / border / background と必要な plain text cue で表します。
 
@@ -417,7 +396,7 @@ domain-independent で実際に複数の screen が使う presentation / interac
 固定 inventory を作りません。
 
 domain semantics、feature-specific query、screen-specific layout、calendar marker、
-participation / invitation / filter の state を持つものは `apps/web` の feature-local
+filter の state を持つものは `apps/web` の feature-local
 boundary に残します。将来の feature component を先行して大量に作りません。
 
 component API sharing と presentation value sharing は別軸です。DOM / state semantics
@@ -452,8 +431,7 @@ unavailable は現在の component API が ARIA role を固定していないた
 
 補助的な件数だけは、(1) page の主データではなく、(2) 件数が0でも導線が残り、
 (3) 導線の先で通常の失敗表示とともに実値を確認できる、の3条件をすべて満たす場合に
-限り読み取り失敗を0として表示できます。current 該当は My Page の招待一覧 row の
-未対応件数だけです。この例外を画面本体や一覧へ広げません。
+限り読み取り失敗を0として表示できます。この例外を画面本体や一覧へ広げません。
 
 ### Retry / auth copy
 
@@ -535,7 +513,7 @@ runtime と不要に coupling せず、static build と relevant a11y verificati
 - 書体の配信方法（自前配信か、代替案 A〜D のどれか）
 - feature-specific calendar marker semantics
 - Event range 内で occurrence が存在しない日の表示方法
-- event / occurrence / participation / invitation / personal schedule /
+- event / occurrence / personal schedule /
   TicketOpportunity planning の persistence shape / table naming
 - budget 集計の期間基準
 - classification taxonomy の具体形、canonical venue identity、server-side saved filter

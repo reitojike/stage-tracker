@@ -24,7 +24,6 @@ const authProbeAction = authActionClient
     return {
       message: parsedInput.message,
       userId: typedUserId,
-      userEmail: ctx.userEmail,
     };
   });
 
@@ -134,7 +133,7 @@ describe("authActionClient identity boundary", () => {
     expect(authProbeBodyCalls).toBe(0);
   });
 
-  it("passes a valid branded identity and bounded email to the action body", async () => {
+  it("passes a valid branded identity to the action body", async () => {
     mockGetUser.mockResolvedValue({
       data: { user: { id: USER_ID, email: "user@example.com" } },
       error: null,
@@ -145,7 +144,6 @@ describe("authActionClient identity boundary", () => {
     expect(result.data).toEqual({
       message: "ping",
       userId: USER_ID,
-      userEmail: "user@example.com",
     });
     expect(authProbeBodyCalls).toBe(1);
     expect(mockGetUser).toHaveBeenCalledTimes(1);

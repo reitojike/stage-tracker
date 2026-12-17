@@ -2,16 +2,10 @@ import { revalidatePath } from "next/cache";
 
 /**
  * Read surfaces that can be affected by a supported write.
- *
- * The descriptors deliberately describe product surfaces rather than exposing
- * route strings to each action. Notifications and the authenticated AppShell
- * are represented here as bounded read-surface descriptors; their mutation
- * contract uses the same `revalidateReadSurfaces` boundary.
  */
 export type ReadSurface =
   | "home"
   | "catalog"
-  | "invitations"
   | "myPage"
   | "tickets"
   | "eventDetail"
@@ -19,42 +13,29 @@ export type ReadSurface =
   | "scheduleDetail"
   | "scheduleDetails"
   | "scheduleContacts"
-  | "notifications"
-  | "officialImportReview"
-  | "appShell";
+  | "officialImportReview";
 
 export type ReadSurfaceDescriptor =
   | {
       readonly surface: Exclude<
         ReadSurface,
-        | "eventDetail"
-        | "eventEdit"
-        | "scheduleDetail"
-        | "scheduleDetails"
-        | "appShell"
+        "eventDetail" | "eventEdit" | "scheduleDetail" | "scheduleDetails"
       >;
     }
   | { readonly surface: "eventDetail" | "eventEdit"; readonly eventId: string }
   | { readonly surface: "scheduleDetail"; readonly entryId: string }
-  | { readonly surface: "scheduleDetails" }
-  | { readonly surface: "appShell" };
+  | { readonly surface: "scheduleDetails" };
 
 type StaticSurface = Exclude<
   ReadSurface,
-  | "eventDetail"
-  | "eventEdit"
-  | "scheduleDetail"
-  | "scheduleDetails"
-  | "appShell"
+  "eventDetail" | "eventEdit" | "scheduleDetail" | "scheduleDetails"
 >;
 
 const STATIC_SURFACE_PATHS: Readonly<Record<StaticSurface, string>> = {
   home: "/",
   catalog: "/catalog",
-  invitations: "/catalog/invitations",
   myPage: "/mypage",
   tickets: "/tickets",
-  notifications: "/notifications",
   officialImportReview: "/catalog/imports",
   scheduleContacts: "/mypage/schedule-contacts",
 };
@@ -67,11 +48,8 @@ function pathForSurface(descriptor: ReadSurfaceDescriptor): string {
       return `/catalog/events/${descriptor.eventId}/edit`;
     case "scheduleDetail":
       return `/schedule/${descriptor.entryId}`;
-    case "appShell":
     case "scheduleDetails":
-      throw new Error(
-        "Pattern and layout surfaces require explicit revalidation types",
-      );
+      throw new Error("Pattern surfaces require explicit revalidation types");
     default:
       return STATIC_SURFACE_PATHS[descriptor.surface];
   }
@@ -92,13 +70,6 @@ export function revalidateReadSurfaces(
       revalidatePath("/(app)/schedule/[entryId]", "page");
       continue;
     }
-    if (surface.surface === "appShell") {
-      // The authenticated routes use the `(app)` route-group layout for the
-      // AppShell. Revalidate that layout only; the root layout also contains
-      // unauthenticated routes and does not own the unread source.
-      revalidatePath("/(app)", "layout");
-      continue;
-    }
     revalidatePath(pathForSurface(surface));
   }
 }
@@ -117,7 +88,6 @@ const EVENT_SHARED_SURFACES = [
   staticSurface("catalog"),
   staticSurface("tickets"),
   staticSurface("home"),
-  staticSurface("invitations"),
 ] as const satisfies readonly ReadSurfaceDescriptor[];
 
 const EVENT_DETAIL_SURFACES = (eventId: string) =>
@@ -125,12 +95,6 @@ const EVENT_DETAIL_SURFACES = (eventId: string) =>
     eventSurface("eventEdit", eventId),
     eventSurface("eventDetail", eventId),
   ] as const satisfies readonly ReadSurfaceDescriptor[];
-
-const PARTICIPATION_SHARED_SURFACES = [
-  staticSurface("home"),
-  staticSurface("invitations"),
-  staticSurface("myPage"),
-] as const satisfies readonly ReadSurfaceDescriptor[];
 
 const EVENT_CONTENT_SURFACES = (eventId: string) =>
   [
@@ -164,22 +128,6 @@ export const affectedReadSurfaces = {
       staticSurface("home"),
     ] as const satisfies readonly ReadSurfaceDescriptor[],
 
-  participationWrite: (
-    eventId: string,
-    choice: "attending" | "considering" | "withdraw",
-  ) =>
-    choice === "attending"
-      ? [eventSurface("eventDetail", eventId), ...PARTICIPATION_SHARED_SURFACES]
-      : [eventSurface("eventDetail", eventId), staticSurface("home")],
-
-  participationConvergence: () => PARTICIPATION_SHARED_SURFACES,
-
-  invitationCreate: () =>
-    [staticSurface("invitations"), staticSurface("myPage")] as const,
-
-  invitationDecline: () =>
-    [staticSurface("invitations"), staticSurface("myPage")] as const,
-
   scheduleEntryCreate: () => [staticSurface("home")] as const,
 
   scheduleEntryWrite: (entryId: string) =>
@@ -205,13 +153,7 @@ export const affectedReadSurfaces = {
       { surface: "scheduleDetails" },
     ] as const,
 
-  ticketOpportunityStateWrite: () =>
-    [staticSurface("tickets"), staticSurface("home")] as const,
-
   passkeyDelete: () => [staticSurface("myPage")] as const,
-
-  notificationRead: () =>
-    [staticSurface("notifications"), { surface: "appShell" }] as const,
 
   officialImportReview: () => [staticSurface("officialImportReview")] as const,
 };

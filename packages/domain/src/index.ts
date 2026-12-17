@@ -11,14 +11,6 @@ export * from './event/occurrence';
 export * from './event/eventOccurrenceInvariants';
 export * from './event/cancellation';
 
-export * from './participation/participation';
-export * from './participation/participationVisibility';
-export * from './participation/participationCancellationGate';
-
-export * from './invitation/invitation';
-export * from './invitation/inviteEligibility';
-export * from './invitation/inviteOpacity';
-
 export * from './schedule/ids';
 export * from './schedule/scheduleEntry';
 export * from './schedule/scheduleShare';

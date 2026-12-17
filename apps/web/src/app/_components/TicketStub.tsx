@@ -45,8 +45,6 @@ export interface TicketStubProps {
   readonly title: string;
   /** 会場の行。 */
   readonly meta?: ReactNode;
-  /** Non-interactive extras such as the personal planning-state badge. */
-  readonly badges?: ReactNode;
   /** Non-interactive caption lines below the venue line. */
   readonly details?: ReactNode;
   /** Interactive siblings of the row link (rendered above its hit area). */
@@ -151,7 +149,6 @@ export function TicketStub({
   kind,
   title,
   meta,
-  badges,
   details,
   actions,
 }: TicketStubProps) {
@@ -221,9 +218,6 @@ export function TicketStub({
             </span>
           ) : null}
         </Link>
-        {badges !== undefined && badges !== null ? (
-          <span className="flex flex-wrap items-center gap-2xs">{badges}</span>
-        ) : null}
         {details}
         {actions !== undefined && actions !== null ? (
           <div className="relative z-10 mt-xs flex flex-wrap items-center gap-xs">

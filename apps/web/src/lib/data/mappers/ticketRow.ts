@@ -3,11 +3,9 @@ import {
   ok,
   ticketOpportunityMilestoneSchema,
   ticketOpportunitySchema,
-  userTicketOpportunityStateSchema,
   type Result,
   type TicketOpportunity,
   type TicketOpportunityMilestone,
-  type UserTicketOpportunityState,
 } from "@stage-tracker/domain";
 import { invalidRowSchemaError } from "../row-mapping";
 
@@ -120,39 +118,6 @@ export function mapTicketOpportunityMilestoneRow(
     return err(
       invalidRowSchemaError(
         "ticket_opportunity_milestones",
-        row.id,
-        parsed.error,
-      ),
-    );
-  }
-  return ok(parsed.data);
-}
-
-/** Raw `user_ticket_opportunity_states` row shape, validated by this mapper. */
-export interface UserTicketOpportunityStateRow {
-  readonly id: string;
-  readonly user_id: string;
-  readonly opportunity_id: string;
-  readonly status: string;
-  readonly created_at: string;
-  readonly updated_at: string;
-}
-
-export function mapUserTicketOpportunityStateRow(
-  row: UserTicketOpportunityStateRow,
-): Result<UserTicketOpportunityState, string> {
-  const parsed = userTicketOpportunityStateSchema.safeParse({
-    id: row.id,
-    userId: row.user_id,
-    opportunityId: row.opportunity_id,
-    status: row.status,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  });
-  if (!parsed.success) {
-    return err(
-      invalidRowSchemaError(
-        "user_ticket_opportunity_states",
         row.id,
         parsed.error,
       ),

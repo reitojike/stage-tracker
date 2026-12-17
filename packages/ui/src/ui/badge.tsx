@@ -1,10 +1,9 @@
 import type { ComponentProps } from 'react';
-import { Check } from 'lucide-react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from 'cn';
 
 /**
- * stage-tracker's Badge is a 5-variant, shape-based semantic vocabulary, not
+ * stage-tracker's Badge is a 4-variant, shape-based semantic vocabulary, not
  * shadcn's default default/secondary/destructive/outline/ghost/link set -
  * see `docs/ux-ui.md` for the shared Badge and color rules. Every variant maps
  * to exactly one existing design token; no new color was invented here.
@@ -12,15 +11,10 @@ import { cn } from 'cn';
  * - `outline`  : neutral secondary metadata, classification, or a low-emphasis
  *                informational state (組 / 一般発売 / unknown, etc.).
  * - `subtle`   : an active, ongoing, or contextual non-terminal state.
- * - `done`     : an action the *user* completed. Distinguished from
- *                `subtle` by tone *and* by an always-rendered checkmark
- *                glyph (docs: "トーン＋component側チェックマークで区別") -
- *                this is why `done` renders its own icon rather than
- *                leaving that to the caller.
  * - `deadline` : a deadline that is still reachable (in time).
  * - `terminal` : ended / no longer actionable.
  *
- * The shared UI contract is explicit that these 5 are *not* told apart by color alone
+ * The shared UI contract is explicit that these 4 are *not* told apart by color alone
  * (`terminal` and `deadline` are both "serious" tones); each variant's
  * meaning must be read from its label text, same principle as StatePanel.
  */
@@ -31,7 +25,6 @@ const badgeVariants = cva(
       variant: {
         outline: 'border-input bg-transparent text-text-tertiary',
         subtle: 'bg-muted text-text-tertiary',
-        done: 'bg-band-fill text-band-text',
         deadline: 'bg-destructive text-danger-on',
         terminal: 'bg-terminal text-terminal-on',
       },
@@ -56,7 +49,6 @@ function Badge({ className, variant, children, ...props }: BadgeProps) {
       className={cn(badgeVariants({ variant }), className)}
       {...props}
     >
-      {variant === 'done' ? <Check aria-hidden /> : null}
       {children}
     </span>
   );

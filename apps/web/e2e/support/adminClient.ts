@@ -11,7 +11,7 @@ import { readLocalSupabaseStatus } from "./localSupabase";
  * admin-provisioning is the only way to create an account for a journey to
  * sign in with. It also seeds shared-catalog rows (Event/
  * Occurrence) directly for journeys whose subject is *not* Event creation
- * itself (participation/invitation) so each journey stays self-contained
+ * itself so each journey stays self-contained
  * instead of depending on another journey's writes.
  */
 export function createE2eAdminClient(): SupabaseClient<Database> {

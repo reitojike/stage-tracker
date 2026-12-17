@@ -78,7 +78,7 @@ describe("classifyListReadResult", () => {
 /**
  * `classifyReadResult` is the single canonical classification primitive
  * (PR #381 review finding 3) - `classifyListReadResult` above and
- * `@/app/_lib/read-state.ts`'s `classifyBlock1`/`classifyBlock2Optional`/
+ * `@/app/_lib/read-state.ts`'s `classifyBlock1`/
  * `classifyMergedListBlock2` all build on this rather than reimplementing
  * the same 4-way split.
  */

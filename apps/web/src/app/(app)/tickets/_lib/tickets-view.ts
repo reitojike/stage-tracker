@@ -1,11 +1,6 @@
 import type { TicketsTimelineMonthGroup } from "./tickets-loader";
 
-export const TICKETS_VIEWS = [
-  "upcoming",
-  "planned",
-  "applied",
-  "past",
-] as const;
+export const TICKETS_VIEWS = ["upcoming", "past"] as const;
 
 export type TicketsView = (typeof TICKETS_VIEWS)[number];
 
@@ -25,10 +20,6 @@ export function filterTicketsTimelineGroups(
       switch (view) {
         case "upcoming":
           return !row.isPostFinalRetainedHistory;
-        case "planned":
-          return !row.isPostFinalRetainedHistory && row.myState === "planned";
-        case "applied":
-          return !row.isPostFinalRetainedHistory && row.myState === "applied";
         case "past":
           return row.isPostFinalRetainedHistory;
       }

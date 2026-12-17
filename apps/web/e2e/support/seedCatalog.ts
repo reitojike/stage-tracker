@@ -3,11 +3,11 @@ import type { Database } from "../../src/lib/data/database.types";
 
 /**
  * Direct-DB catalog seeding for journeys whose subject is *not* Event
- * creation itself (participation/invitation - `event-management.spec.ts`
+ * creation itself (`event-management.spec.ts`
  * covers real Event creation through the app UI). Uses the service-role
  * client so it needs no designated-catalog-creator grant of its own; this
  * is deliberately a privileged shortcut around `create_event`/RLS for test
- * *setup* only; the behavior under test (participation/invitation writes)
+ * *setup* only; the behavior under test
  * always goes through the real app UI and its RLS/RPC boundary.
  */
 export interface SeededEventOccurrence {
@@ -60,8 +60,7 @@ export async function seedEventWithOccurrence(
 }
 
 /**
- * Best-effort teardown, ordered to satisfy FKs that carry no cascade: participations/
- * invitations first, then the occurrence, then the event. Logs rather than
+ * Delete occurrences before the event. Logs rather than
  * throws so one leftover fixture never masks the journey's own pass/fail
  * result.
  */
@@ -82,26 +81,6 @@ export async function cleanupSeededEvent(
 
   const occurrenceIds = (occurrences ?? []).map((row) => row.id);
   if (occurrenceIds.length > 0) {
-    const { error: participationsError } = await admin
-      .from("occurrence_participations")
-      .delete()
-      .in("occurrence_id", occurrenceIds);
-    if (participationsError) {
-      console.warn(
-        `[e2e cleanup] failed to delete participations for event ${eventId}: ${participationsError.message}`,
-      );
-    }
-
-    const { error: invitationsError } = await admin
-      .from("occurrence_invitations")
-      .delete()
-      .in("occurrence_id", occurrenceIds);
-    if (invitationsError) {
-      console.warn(
-        `[e2e cleanup] failed to delete invitations for event ${eventId}: ${invitationsError.message}`,
-      );
-    }
-
     const { error: deleteOccurrencesError } = await admin
       .from("event_occurrences")
       .delete()

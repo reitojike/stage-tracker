@@ -39,7 +39,7 @@ export type ReadState<T> =
 /**
  * `ReadErrorKind` を StatePanel の variant へ写像する唯一の場所
  * （PR #381 review finding 3: この mapping を複数箇所で再実装しない -
- * `@/app/_lib/read-state.ts` の `classifyBlock1`/`classifyBlock2Optional`/
+ * `@/app/_lib/read-state.ts` の `classifyBlock1`/
  * `classifyMergedListBlock2` もこの関数を import して使う、この codebase
  * 全体で唯一の primitive）。`unauthenticated`/`permission-denied` はどちらも
  * 「権限が無い/見えない」という同じ product 概念（`unavailable`）に属する

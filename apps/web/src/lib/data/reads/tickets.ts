@@ -16,14 +16,11 @@ import {
   type TicketOpportunityAggregate,
   type TicketOpportunityMilestone,
   type TicketOpportunityWithTargets,
-  type UserId,
-  type UserTicketOpportunityState,
 } from "@stage-tracker/domain";
 import type { Database } from "../database.types";
 import {
   mapTicketOpportunityMilestoneRow,
   mapTicketOpportunityRow,
-  mapUserTicketOpportunityStateRow,
   type TicketOpportunityMilestoneRow,
   type TicketOpportunityRow,
 } from "../mappers/ticketRow";
@@ -362,22 +359,13 @@ function mapTicketOpportunityListRow(
 
 /**
  * TicketOpportunity + milestones + target occurrences を shared catalog
- * data として読む（`/tickets`・`/` home の両方が使う。TicketOpportunity
- * planning semantics are in Spec 008 and timeline semantics in Spec 003;
- * `listTicketOpportunitiesWithDetails` is a data-layer read strategy。
- * の shared 部分）。
+ * data として読む。販売機会の意味は Spec 008、日程の扱いは Spec 003 に従う。
  *
  * `ticket_opportunities`/`ticket_opportunity_target_occurrences`/
  * `ticket_opportunity_milestones` はいずれも `using (true)` の shared
  * read-only catalog（current schema/RLS contract）なので、
  * authenticated である限り0件は常に「本当に0件」。全3 resource は
  * exact-count keyset paging で読む。
- *
- * 個人の planning state（`user_ticket_opportunity_states`）は意図的に
- * 別関数（`listMyTicketOpportunityStates`）に分離した。
- * Shared catalog and personal planning reads remain independently degradable:
- * catalog の読み込みと自分の planning state の読み込みのどちらか片方が
- * 失敗しても、他方は独立して表示継続できるようにするため。
  *
  * `events` と target occurrence の `event_occurrences` は各 parent に
  * 1件の to-one embed なので parent/child pagingで完全性を保てる。一方、
@@ -478,50 +466,9 @@ export async function listTicketOpportunities(
   return err(readError("failure"));
 }
 
-/**
- * 自分の personal planning state（`planned`/`applied`）を読む。
- * `user_id = userId` フィルタは RLS の「本人の行のみ」
- * （current RLS policy）と完全に一致するため、0件は常に
- * 「本当に登録していない」であり、unavailable が empty へ化ける余地は
- * ない。
- */
-export async function listMyTicketOpportunityStates(
-  client: SupabaseClient<Database>,
-  userId: UserId,
-): Promise<ReadResult<readonly UserTicketOpportunityState[]>> {
-  const rowsResult = await runKeysetSupabaseSelect((cursor, limit) => {
-    const query = client
-      .from("user_ticket_opportunity_states")
-      .select("*", { count: "exact" })
-      .eq("user_id", userId);
-    const afterCursor = cursor === null ? query : query.gt("id", cursor);
-    return afterCursor.order("id", { ascending: true }).limit(limit);
-  });
-  if (!rowsResult.ok) {
-    return rowsResult;
-  }
-  return mapRows(rowsResult.value, mapUserTicketOpportunityStateRow);
-}
-
-/**
- * `listTicketOpportunities` + `listMyTicketOpportunityStates` の結果を
- * `@stage-tracker/domain` の `TicketOpportunityAggregate`
- * （`ticketOpportunityTimeline.ts` の timeline 計算の入力形）へ純粋に
- * 組み立てる pure combinator。
- *
- * 意図的に `ReadResult` を返さない（例外も投げない、常に成功する）:
- * 呼び出し元は両方の read が独立して成功した場合にのみこれを呼ぶことを
- * 想定するが、「片方が失敗した場合にどう縮退表示するか」は screen 層の
- * 判断であり、この data 層では決めない（P4 の独立劣化の精神を壊さない
- * ため、失敗時のフォールバック仕様をここへ埋め込まない）。
- */
 export function buildTicketOpportunityAggregates(
   opportunities: readonly TicketOpportunityDetail[],
-  myStates: readonly UserTicketOpportunityState[],
 ): readonly TicketOpportunityAggregate[] {
-  const myStateByOpportunityId = new Map(
-    myStates.map((state) => [state.opportunityId, state.status] as const),
-  );
   return opportunities.map((detail) => ({
     opportunityId: detail.opportunityWithTargets.opportunity.id,
     eventId: detail.opportunityWithTargets.opportunity.eventId,
@@ -532,9 +479,5 @@ export function buildTicketOpportunityAggregates(
     // `TicketOpportunityDetail.eventTitle` を表示文脈として使う)。
     displayName: detail.opportunityWithTargets.opportunity.displayName,
     milestones: detail.milestones,
-    myState:
-      myStateByOpportunityId.get(
-        detail.opportunityWithTargets.opportunity.id,
-      ) ?? null,
   }));
 }

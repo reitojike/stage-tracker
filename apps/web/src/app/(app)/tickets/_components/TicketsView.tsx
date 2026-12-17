@@ -1,12 +1,11 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+
 import {
   isRenderableHttpUrl,
   type TokyoCalendarDate,
 } from "@stage-tracker/domain";
 import {
   AnchorButton,
-  Badge,
   PageHeading,
   SectionHeading,
   StatePanel,
@@ -15,14 +14,13 @@ import { TicketStub } from "@/app/_components/TicketStub";
 import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import { formatMonthJa } from "@/app/_lib/format";
 import {
-  ticketPersonalStateBadgeDisplay,
   ticketStubDisplay,
   ticketStubKindTimeLabel,
   ticketTargetScopeLabel,
 } from "@/app/_lib/ticket-display";
 import {
   READ_FAILURE_RETRY_HINT_JA,
-  type OptionalPartBlockState,
+  type BlockState,
 } from "@/app/_lib/read-state";
 import type {
   TicketsTimelineRow,
@@ -32,10 +30,9 @@ import {
   filterTicketsTimelineGroups,
   type TicketsView as TicketsViewFilter,
 } from "../_lib/tickets-view";
-import { TicketOpportunityStateControls } from "./TicketOpportunityStateControls";
 
 export interface TicketsViewProps {
-  readonly state: OptionalPartBlockState<TicketsTimelineState>;
+  readonly state: BlockState<TicketsTimelineState>;
   readonly today: TokyoCalendarDate;
   readonly view?: TicketsViewFilter;
 }
@@ -54,99 +51,45 @@ function ticketTimelineMonthGroupKey(
 
 /**
  * `/tickets`'s presentational layer. TicketOpportunity planning semantics are
- * defined by Spec 008 and timeline date/month semantics by Spec 003. Takes the
+ * defined by Spec 008 and timeline date/month semantics by Spec 003. The
  * shared read boundary supplies the canonical effective-cancellation result,
  * while the component applies the exact presentation priority owned by this
  * runtime component.
  *
- * `state.optional` (PR #381 P4 follow-up review finding 2) is the personal
- * planning-state read's own status, kept separate from `state.block`'s data:
- * when it failed, every row's badge renders as "不明" rather than silently
- * omitting the badge (which would be indistinguishable from every row
- * genuinely having no personal state - the exact silent-empty failure mode
- * this fix closes), and a small inline note says so next to the still-
- * rendered shared timeline.
- *
- * Planning-state controls (`TicketOpportunityStateControls`, the runtime's
- * "planning state 変更" per-row buttons) are rendered too. This exact
- * per-row control presentation is runtime-owned; the M8 note records
- * historical provenance for the correction. Rendered once per Opportunity via
- * `row.isFirstRowForOpportunity`, and only when the personal-state read
- * itself succeeded (`!personalStateUnknown`) - offering a state toggle while
- * the caller's actual current state is unknown could silently overwrite it
- * incorrectly.
  */
 export function TicketsView({
   state,
   today,
   view = "upcoming",
 }: TicketsViewProps) {
-  const { block, optional } = state;
-  const personalStateUnknown = optional.ok === false;
-  const personalStateView = view === "planned" || view === "applied";
-  const personalFilterFailed = personalStateView && personalStateUnknown;
-  const displayedView: TicketsViewFilter = personalFilterFailed
-    ? "upcoming"
-    : view;
   const visibleGroups =
-    block.variant === "populated"
-      ? filterTicketsTimelineGroups(block.data.groups, displayedView)
+    state.variant === "populated"
+      ? filterTicketsTimelineGroups(state.data.groups, view)
       : [];
 
   return (
     <div className="flex flex-col gap-section">
       <PageHeading>チケット</PageHeading>
-      <TicketsViewFilters
-        view={displayedView}
-        personalStateKnown={!personalStateUnknown}
-      />
+      <TicketsViewFilters view={view} />
 
-      {block.variant !== "populated" ? (
-        <>
-          <StatePanel
-            variant={block.variant}
-            title={
-              block.variant === "empty"
-                ? emptyTitle(displayedView)
-                : block.variant === "unavailable"
-                  ? "チケット情報を確認できません"
-                  : "チケット情報を読み込めませんでした"
-            }
-            {...(block.variant === "error"
-              ? { description: READ_FAILURE_RETRY_HINT_JA }
-              : {})}
-          />
-          {personalFilterFailed ? (
-            <PersonalStateFilterFallbackNote
-              view={view}
-              variant={optional.variant}
-            />
-          ) : personalStateUnknown ? (
-            <PersonalStateFailureNote variant={optional.variant} />
-          ) : null}
-        </>
+      {state.variant !== "populated" ? (
+        <StatePanel
+          variant={state.variant}
+          title={
+            state.variant === "empty"
+              ? emptyTitle(view)
+              : state.variant === "unavailable"
+                ? "チケット情報を確認できません"
+                : "チケット情報を読み込めませんでした"
+          }
+          {...(state.variant === "error"
+            ? { description: READ_FAILURE_RETRY_HINT_JA }
+            : {})}
+        />
       ) : visibleGroups.length === 0 ? (
-        <>
-          {personalFilterFailed ? (
-            <PersonalStateFilterFallbackNote
-              view={view}
-              variant={optional.variant}
-            />
-          ) : personalStateUnknown ? (
-            <PersonalStateFailureNote variant={optional.variant} />
-          ) : null}
-          <StatePanel variant="empty" title={emptyTitle(displayedView)} />
-        </>
+        <StatePanel variant="empty" title={emptyTitle(view)} />
       ) : (
         <div className="flex flex-col gap-lg">
-          {personalFilterFailed ? (
-            <PersonalStateFilterFallbackNote
-              view={view}
-              variant={optional.variant}
-            />
-          ) : personalStateUnknown ? (
-            <PersonalStateFailureNote variant={optional.variant} />
-          ) : null}
           {visibleGroups.map((group) => (
             <section
               key={ticketTimelineMonthGroupKey(group)}
@@ -160,11 +103,7 @@ export function TicketsView({
                     key={`${row.opportunityId}-${row.milestone.id}`}
                     id={`ticket-opportunity-${row.opportunityId}`}
                   >
-                    <TicketTimelineRow
-                      row={row}
-                      personalStateUnknown={optional.ok === false}
-                      today={today}
-                    />
+                    <TicketTimelineRow row={row} today={today} />
                   </li>
                 ))}
               </ul>
@@ -179,42 +118,24 @@ export function TicketsView({
 const TICKET_VIEW_FILTERS: readonly {
   readonly value: TicketsViewFilter;
   readonly label: string;
-  readonly requiresPersonalState: boolean;
 }[] = [
-  { value: "upcoming", label: "今後", requiresPersonalState: false },
-  { value: "planned", label: "自分の申込予定", requiresPersonalState: true },
-  { value: "applied", label: "自分の申込済み", requiresPersonalState: true },
-  { value: "past", label: "過去（7日）", requiresPersonalState: false },
+  { value: "upcoming", label: "今後" },
+  { value: "past", label: "過去（7日）" },
 ];
 
-function TicketsViewFilters({
-  view,
-  personalStateKnown,
-}: {
-  readonly view: TicketsViewFilter;
-  readonly personalStateKnown: boolean;
-}) {
+function TicketsViewFilters({ view }: { readonly view: TicketsViewFilter }) {
   return (
     <nav aria-label="チケット一覧の絞り込み">
       <ul className="flex flex-wrap gap-2xs">
         {TICKET_VIEW_FILTERS.map((filter) => (
           <li key={filter.value}>
-            {filter.requiresPersonalState && !personalStateKnown ? (
-              <span
-                aria-disabled="true"
-                className="inline-flex rounded-md border border-border px-sm py-xs text-body-sm text-muted-foreground opacity-60"
-              >
-                {filter.label}
-              </span>
-            ) : (
-              <Link
-                href={`/tickets?view=${filter.value}`}
-                aria-current={view === filter.value ? "page" : undefined}
-                className={`inline-flex rounded-md border border-border px-sm py-xs text-body-sm focus-visible:outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring/50 ${view === filter.value ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-              >
-                {filter.label}
-              </Link>
-            )}
+            <Link
+              href={`/tickets?view=${filter.value}`}
+              aria-current={view === filter.value ? "page" : undefined}
+              className={`inline-flex rounded-md border border-border px-sm py-xs text-body-sm focus-visible:outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring/50 ${view === filter.value ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {filter.label}
+            </Link>
           </li>
         ))}
       </ul>
@@ -226,93 +147,16 @@ function emptyTitle(view: TicketsViewFilter): string {
   switch (view) {
     case "upcoming":
       return "今後の抽選・販売スケジュールはありません";
-    case "planned":
-      return "自分の申込予定はありません";
-    case "applied":
-      return "自分の申込済みの受付はありません";
     case "past":
       return "直近7日以内に表示できる過去の日程はありません";
   }
 }
 
-function personalStateFilterLabel(view: "planned" | "applied"): string {
-  return view === "planned" ? "自分の申込予定" : "自分の申込済み";
-}
-
-function PersonalStateFilterFallbackNote({
-  view,
-  variant,
-}: {
-  readonly view: "planned" | "applied";
-  readonly variant: "unavailable" | "error";
-}) {
-  return (
-    <p
-      role={variant === "error" ? "alert" : undefined}
-      className="text-body-sm text-muted-foreground"
-    >
-      「{personalStateFilterLabel(view)}
-      」では絞り込めないため、フィルターを「今後」に切り替えました。申込状態は不明です。
-      {variant === "error" ? ` ${READ_FAILURE_RETRY_HINT_JA}` : null}
-    </p>
-  );
-}
-
-/**
- * Compact, non-blocking inline note for the personal planning-state read
- * failing while the shared timeline still renders (PR #381 P4 follow-up
- * review finding). Not a `StatePanel` - this renders alongside the still-
- * displayed shared timeline rather than replacing it.
- */
-function PersonalStateFailureNote({
-  variant,
-}: {
-  readonly variant: "unavailable" | "error";
-}): ReactNode {
-  return (
-    <p
-      role={variant === "error" ? "alert" : undefined}
-      className="text-body-sm text-muted-foreground"
-    >
-      {variant === "unavailable"
-        ? "申し込み状態を確認できません"
-        : "申し込み状態を取得できませんでした"}
-    </p>
-  );
-}
-
-/**
- * Badge priority is an exact runtime presentation rule: effective cancellation
- * (中止) is the objective terminal fact and outranks retained post-final
- * history (受付終了), personal-state degradation (不明), and planned/applied
- * badges. At most 1 status is ever shown, matching "1つだけ表示". The terminal
- * statuses (中止・受付終了・過去) are shown by the ticket stub's face
- * (`ticketStubDisplay`, same priority), so this only returns the personal
- * planning-state badge for non-terminal rows.
- */
-function personalBadgeForRow(
-  row: TicketsTimelineRow,
-  personalStateUnknown: boolean,
-) {
-  if (row.isEffectivelyCanceled || row.isPostFinalRetainedHistory) {
-    return null;
-  }
-  const display = ticketPersonalStateBadgeDisplay(
-    row.myState,
-    personalStateUnknown,
-  );
-  return display === null ? null : (
-    <Badge variant={display.variant}>{display.label}</Badge>
-  );
-}
-
 function TicketTimelineRow({
   row,
-  personalStateUnknown,
   today,
 }: {
   readonly row: TicketsTimelineRow;
-  readonly personalStateUnknown: boolean;
   readonly today: TokyoCalendarDate;
 }) {
   const stub = ticketStubDisplay(row, today);
@@ -323,17 +167,6 @@ function TicketTimelineRow({
     row.sourceUrl !== null && showOfficialLink
       ? new URL(row.sourceUrl).hostname
       : null;
-  // Opportunity につき1回だけ（`isFirstRowForOpportunity`）。ボタンを行リンクの
-  // 子にすると invalid HTML かつクリックがリンクの遷移と衝突するため、半券の
-  // actions（リンクの兄弟要素）に置く。personalStateUnknown の場合は現在の
-  // 状態が分からないまま操作させない（M8 で確定した v2 の不具合の修正）。
-  // post-final（受付終了確定後）行はコントロール自体を非表示にする（Spec 008
-  // の post-final planning boundary; review finding: 受付終了後に planning
-  // state を変更・解除できてしまっていた）。
-  const showStateControls =
-    row.isFirstRowForOpportunity &&
-    !personalStateUnknown &&
-    !row.isPostFinalRetainedHistory;
   return (
     <TicketStub
       id={`ticket-stub-${row.opportunityId}-${row.milestone.id}`}
@@ -349,7 +182,6 @@ function TicketTimelineRow({
       }
       title={row.eventTitle}
       meta={row.eventVenue}
-      badges={personalBadgeForRow(row, personalStateUnknown)}
       details={
         <>
           {sourceHost !== null ? (
@@ -365,26 +197,16 @@ function TicketTimelineRow({
         </>
       }
       actions={
-        showOfficialLink || showStateControls ? (
-          <>
-            {showOfficialLink ? (
-              <AnchorButton
-                href={row.sourceUrl ?? undefined}
-                target="_blank"
-                rel="noreferrer noopener"
-                variant="link"
-                size="xs"
-              >
-                公式情報
-              </AnchorButton>
-            ) : null}
-            {showStateControls ? (
-              <TicketOpportunityStateControls
-                opportunityId={row.opportunityId}
-                initialState={row.myState}
-              />
-            ) : null}
-          </>
+        showOfficialLink ? (
+          <AnchorButton
+            href={row.sourceUrl ?? undefined}
+            target="_blank"
+            rel="noreferrer noopener"
+            variant="link"
+            size="xs"
+          >
+            公式情報
+          </AnchorButton>
         ) : null
       }
     />

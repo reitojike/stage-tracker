@@ -10,17 +10,12 @@ describe("redactObservabilityUrl", () => {
     ).toBeNull();
   });
 
-  it("removes sign-in values and notification cursors", () => {
+  it("removes sign-in values", () => {
     expect(
       redactObservabilityUrl(
         "https://stage-tracker.example/sign-in?email=a%40b.test",
       ),
     ).toBe("https://stage-tracker.example/sign-in");
-    expect(
-      redactObservabilityUrl(
-        "https://stage-tracker.example/notifications?cursor=private&snapshot=private",
-      ),
-    ).toBe("https://stage-tracker.example/notifications");
   });
 
   it("normalizes event IDs while preserving route identity", () => {
