@@ -28,13 +28,7 @@ function firstValue(value: string | string[] | undefined): string | undefined {
  * classification/filter semantics follow Spec 011. Read-only - no
  * Server Action/mutation on this screen (this Task's scope).
  *
- * `month`/`date` resolution reuses `/calendar`'s own
- * `resolveCalendarMonthAndDate` (`@/app/_lib/calendar-grid.ts`) rather than
- * re-deriving it: this runtime's malformed-value fallback and
- * "date が勝つ" precedence rule are identical for both screens (both port
- * the same legacy `resolveCatalogParams`/`resolveMyCalendarParams`
- * contract), and `/catalog` previously ignored `date` entirely (a confirmed
- * gap this Task fixes - see this Task's report).
+ * `resolveCalendarMonthAndDate` gives a valid date precedence over month.
  */
 export default async function CatalogPage({ searchParams }: CatalogPageProps) {
   const supabase = await createSupabaseServerClient();
@@ -64,8 +58,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
   // from adjacent months the month calendar renders - `MonthCalendar.tsx`),
   // not just the calendar month itself - matching legacy's own
   // `tokyoCalendarDateRangeUtc(grid.gridFirstDate, grid.gridLastDate)`
-  // from the historical M8 comparison and this app's own
-  // `/calendar` (`(app)/calendar/page.tsx`'s `gridStart`/`gridEnd`). Without
+  // from the historical M8 comparison. Without
   // this, a lead/trail cell's band/dot would always render empty even when
   // an adjacent-month Event's range actually covers that date.
   const gridDays = buildMonthGridDays(month);
@@ -75,7 +68,7 @@ export default async function CatalogPage({ searchParams }: CatalogPageProps) {
     // Unreachable: `buildMonthGridDays` always returns a non-empty (multiple
     // of 7) array for a month `resolveCalendarMonthAndDate` already
     // constrained to `isRenderableMonth`. Guarded only to satisfy
-    // `noUncheckedIndexedAccess` (mirrors `/calendar/page.tsx`'s same guard).
+    // `noUncheckedIndexedAccess`.
     return (
       <StatePanel
         variant="error"

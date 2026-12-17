@@ -31,16 +31,16 @@ export const Empty: Story = {
   },
 };
 
-/** カレンダー（`/calendar`）: 選択日 0 件 + primary の追加導線。 */
+/** チケット一覧が空のときの追加導線。 */
 export const EmptyWithAction: Story = {
   args: {
     variant: 'empty',
-    title: 'この日の予定はまだありません',
-    action: <Button variant="default">+ 予定を追加</Button>,
+    title: 'チケットはまだありません',
+    action: <Button variant="default">+ チケットを追加</Button>,
   },
 };
 
-/** ホーム全体 / カレンダー全体の読込失敗。role="alert" が付く唯一の variant。 */
+/** ホーム全体の読込失敗。role="alert" が付く唯一の variant。 */
 export const Error: Story = {
   args: {
     variant: 'error',

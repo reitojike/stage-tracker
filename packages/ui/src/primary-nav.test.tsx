@@ -8,17 +8,16 @@ const { usePathname } = vi.hoisted(() => ({ usePathname: vi.fn() }));
 vi.mock('next/navigation', () => ({ usePathname }));
 
 describe('PrimaryNav', () => {
-  it('renders exactly the 4 fixed navigation items', () => {
+  it('renders exactly the 3 fixed navigation items', () => {
     usePathname.mockReturnValue('/');
     render(<PrimaryNav />);
 
     const nav = screen.getByRole('navigation', { name: '主要ナビゲーション' });
     const links = nav.querySelectorAll('a');
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(3);
     expect(screen.getByRole('link', { name: /ホーム/ })).toHaveAttribute('href', '/');
     expect(screen.getByRole('link', { name: /イベント/ })).toHaveAttribute('href', '/catalog');
     expect(screen.getByRole('link', { name: /チケット/ })).toHaveAttribute('href', '/tickets');
-    expect(screen.getByRole('link', { name: /カレンダー/ })).toHaveAttribute('href', '/calendar');
   });
 
   it('marks the current location with aria-current AND a non-color cue (bold text)', () => {

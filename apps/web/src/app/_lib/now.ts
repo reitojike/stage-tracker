@@ -7,7 +7,7 @@ import {
 
 /**
  * The single clock-read boundary shared by every screen implemented in this
- * Task (`/`, `/calendar`, `/catalog`, `/tickets`).
+ * Task (`/`, `/catalog`, `/tickets`).
  *
  * The domain package stays clock-free, so this file is the single application
  * collection point for the 4 screens built here (a screen-loader takes

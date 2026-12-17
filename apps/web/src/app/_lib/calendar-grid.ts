@@ -7,7 +7,7 @@ import { dayOfWeek } from "@/lib/tokyo-format";
 export { dayOfWeek, weekdayLabelJa } from "@/lib/tokyo-format";
 
 /**
- * Month-grid calendar arithmetic shared by `/calendar` and `/catalog`. This is
+ * Month-grid calendar arithmetic for `/catalog`. This is
  * deliberately *not* in `@stage-tracker/domain`: it is UI-layer "which cells
  * does a calendar grid need" arithmetic, not a product invariant - unlike
  * `@stage-tracker/domain`'s `TokyoCalendarDate` parsing (which exists to
@@ -56,9 +56,7 @@ export function tokyoYearMonthOf(date: TokyoCalendarDate): TokyoYearMonth {
 }
 
 /** Parses a `?date=YYYY-MM-DD` search param via the domain's own validator.
- * Returns `null` (never throws) for a missing/malformed value. Callers decide
- * their own fallback: `/calendar` uses a month landing state, while
- * `/catalog` treats it as no day selected. */
+ * Returns `null` (no selected day) for a missing/malformed value. */
 export function parseDateParam(
   raw: string | undefined,
 ): TokyoCalendarDate | null {
@@ -69,10 +67,8 @@ export function parseDateParam(
   return parsed.success ? parsed.data : null;
 }
 
-/** The month/selected-day pair `/calendar` renders, resolved from a
- * possibly missing/malformed `month`/`date` search param pair (contract:
- * M8 `resolveCatalogParams`/`resolveMyCalendarParams`, reused verbatim by
- * `/calendar` there). A valid `date` always wins for the displayed month -
+/** Resolve the catalog month and selected day from search params.
+ * A valid `date` always wins for the displayed month -
  * a `month` param that disagreed with it would otherwise let the grid and
  * the selected-day section drift onto different months. Only when `date`
  * is missing/invalid does `month` (or, failing that, `fallback`) apply, and

@@ -98,7 +98,6 @@ describe("acceptInvitationAction", () => {
     });
     expect(mockRevalidatePath.mock.calls.map(([path]) => path)).toEqual([
       `/catalog/events/${EVENT_ID}`,
-      "/calendar",
       "/",
       "/catalog/invitations",
       "/mypage",

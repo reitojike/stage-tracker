@@ -30,10 +30,6 @@ export const TicketsActive: Story = {
   parameters: { nextjs: { navigation: { pathname: '/tickets' } } },
 };
 
-export const CalendarActive: Story = {
-  parameters: { nextjs: { navigation: { pathname: '/calendar' } } },
-};
-
 /** ネストしたルート（例: Event 詳細）でも「イベント」がハイライトされる。 */
 export const NestedRouteStillHighlightsEvents: Story = {
   parameters: {

@@ -20,7 +20,7 @@ export function catalogMonthHref(month: TokyoYearMonth): string {
 /** A day-cell href always carries `date`'s own month (not necessarily the
  * currently displayed `month`) - a lead/trail cell from an adjacent month
  * must navigate the grid onto that month, not stay pinned to the currently
- * displayed one. Matches `/calendar`'s own `dayHref` (`CalendarView.tsx`). */
+ * displayed one. */
 export function catalogDayHref(date: TokyoCalendarDate): string {
   return `/catalog?month=${formatMonthParam(tokyoYearMonthOf(date))}&date=${date}`;
 }

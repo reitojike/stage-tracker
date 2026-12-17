@@ -10,11 +10,6 @@ import {
  * Weekday / Japanese-holiday calendar presentation role owned by this shared
  * helper and its tests.
  *
- * This is a *global* month-calendar rule, not `/catalog`-specific - kept in
- * `app/_lib` (like `./calendar-grid.ts`, whose own header already documents
- * being "shared by `/calendar` and `/catalog`") because both My Calendar and
- * Catalog use the same day-role coloring.
- *
  * Implemented rule:
  *   - Saturday is the "blue" role, Sunday and a Japanese national holiday
  *     are both the "red" role.

@@ -34,7 +34,7 @@ describe("MonthGrid", () => {
               key={day.date}
               {...day}
               columnIndex={columnIndex}
-              href={`/calendar?date=${day.date}`}
+              href={`/catalog?date=${day.date}`}
               ariaLabel={`${day.date}${isToday ? "、今日" : ""}${day.role === "holiday" ? "、祝日" : day.role === "saturday" ? "、土曜日" : day.role === "sunday" ? "、日曜日" : ""}`}
               isToday={isToday}
               isSelected={

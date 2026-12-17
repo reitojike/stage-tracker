@@ -32,7 +32,6 @@ describe("affected read-surface contracts", () => {
       ["/mypage"],
       ["/mypage/schedule-contacts"],
       ["/"],
-      ["/calendar"],
       ["/(app)/schedule/[entryId]", "page"],
     ]);
   });
@@ -57,7 +56,6 @@ describe("affected read-surface contracts", () => {
       `/catalog/events/${EVENT_ID}`,
       "/catalog",
       "/tickets",
-      "/calendar",
       "/",
       "/catalog/invitations",
     ]);
@@ -83,7 +81,6 @@ describe("affected read-surface contracts", () => {
     );
     expect(revalidatedPaths(genericAttending)).toEqual([
       `/catalog/events/${EVENT_ID}`,
-      "/calendar",
       "/",
       "/catalog/invitations",
       "/mypage",
@@ -95,7 +92,7 @@ describe("affected read-surface contracts", () => {
       revalidatedPaths(
         affectedReadSurfaces.participationWrite(EVENT_ID, "considering"),
       ),
-    ).toEqual([`/catalog/events/${EVENT_ID}`, "/calendar", "/"]);
+    ).toEqual([`/catalog/events/${EVENT_ID}`, "/"]);
   });
 
   it("uses the same pending-invitation contract for create and decline", () => {
@@ -111,7 +108,7 @@ describe("affected read-surface contracts", () => {
   it("materializes dynamic schedule paths without broad route patterns", () => {
     expect(
       revalidatedPaths(affectedReadSurfaces.scheduleEntryWrite(ENTRY_ID)),
-    ).toEqual(["/calendar", "/", `/schedule/${ENTRY_ID}`]);
+    ).toEqual(["/", `/schedule/${ENTRY_ID}`]);
     expect(revalidatePathMock.mock.calls).not.toContainEqual([
       "/(app)/schedule/[entryId]",
       "page",

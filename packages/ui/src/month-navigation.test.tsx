@@ -22,8 +22,8 @@ describe('MonthNavigation', () => {
     render(
       <MonthNavigation
         label="2026年9月"
-        previousHref="/calendar?month=2026-08"
-        nextHref="/calendar?month=2026-10"
+        previousHref="/catalog?month=2026-08"
+        nextHref="/catalog?month=2026-10"
       />,
     );
 
@@ -38,8 +38,8 @@ describe('MonthNavigation', () => {
     render(
       <MonthNavigation
         label="2026年9月"
-        previousHref="/calendar?month=2026-08"
-        nextHref="/calendar?month=2026-10"
+        previousHref="/catalog?month=2026-08"
+        nextHref="/catalog?month=2026-10"
       />,
     );
 
