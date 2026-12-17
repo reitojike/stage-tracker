@@ -7,7 +7,6 @@ import { readLocalSupabaseStatus } from './support/localSupabase.ts';
 
 // Replay the actual P1/P3/P4 SQL, with real roles, auth.uid(), triggers, FKs,
 // and locks, in disposable schemas. Never alter public tables or auth.users.
-// HTTP behavior is covered separately by scheduleContactAccess.test.ts.
 const status = readLocalSupabaseStatus();
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(status.dbUrl).hostname));
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
@@ -96,7 +95,9 @@ async function fixture(
       .replaceAll('private.', `${secret}.`)
       .replaceAll('auth.users', `${secret}.users`);
   const gate = (
-    await admin.query('select public.schedule_contact_registration_enabled() as enabled')
+    await admin.query(
+      "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+    )
   ).rows;
   try {
     await admin.query(`create schema ${name}; create schema ${secret};
@@ -198,7 +199,11 @@ async function fixture(
       `drop schema if exists ${name} cascade; drop schema if exists ${secret} cascade`,
     );
     assert.deepEqual(
-      (await admin.query('select public.schedule_contact_registration_enabled() as enabled')).rows,
+      (
+        await admin.query(
+          "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+        )
+      ).rows,
       gate,
     );
     await admin.end();

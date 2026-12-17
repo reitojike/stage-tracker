@@ -143,7 +143,7 @@ function idBatches(ids: readonly string[]): string[][] {
  * the identical teardown - specifically the Issue #278 browser write
  * journeys, whose users sign in through the app's magic-link flow rather
  * than the password path createTestActor uses, but which write exactly the
- * same participation / invitation / personal-schedule / ticket-planning
+ * same participation / invitation / ticket-planning
  * rows this teardown has always been responsible for.
  *
  * Admin-path setup/teardown, not an RLS assertion: it does not decide
@@ -151,56 +151,6 @@ function idBatches(ids: readonly string[]): string[][] {
  */
 export async function deleteUserAndOwnedFixtures(userId: string): Promise<void> {
   const admin = createAdminClient();
-
-  // personal_schedule_entries.owner_id and personal_schedule_shares.
-  // shared_with_user_id both reference auth.users(id) with no ON DELETE
-  // action (Issue #31), and personal_schedule_shares.schedule_entry_id
-  // references personal_schedule_entries(id), also with no ON DELETE
-  // action. A test actor can appear as either an entry owner or a share
-  // recipient (or both), so clean up every angle before the events/
-  // occurrences cleanup below and before deleting the user itself.
-  const { error: deleteSharesAsRecipientError } = await admin
-    .from('personal_schedule_shares')
-    .delete()
-    .eq('shared_with_user_id', userId);
-  if (deleteSharesAsRecipientError) {
-    throw new Error(
-      `failed to delete fixture schedule shares received by test user ${userId}: ${deleteSharesAsRecipientError.message}`,
-    );
-  }
-
-  const { data: ownedScheduleEntries, error: selectScheduleEntriesError } = await admin
-    .from('personal_schedule_entries')
-    .select('id')
-    .eq('owner_id', userId);
-  if (selectScheduleEntriesError) {
-    throw new Error(
-      `failed to list fixture schedule entries for test user ${userId}: ${selectScheduleEntriesError.message}`,
-    );
-  }
-
-  const ownedScheduleEntryIds = ownedScheduleEntries.map((entry) => entry.id);
-  for (const batch of idBatches(ownedScheduleEntryIds)) {
-    const { error: deleteSharesOnOwnedEntriesError } = await admin
-      .from('personal_schedule_shares')
-      .delete()
-      .in('schedule_entry_id', batch);
-    if (deleteSharesOnOwnedEntriesError) {
-      throw new Error(
-        `failed to delete fixture schedule shares on entries owned by test user ${userId}: ${deleteSharesOnOwnedEntriesError.message}`,
-      );
-    }
-  }
-
-  const { error: deleteScheduleEntriesError } = await admin
-    .from('personal_schedule_entries')
-    .delete()
-    .eq('owner_id', userId);
-  if (deleteScheduleEntriesError) {
-    throw new Error(
-      `failed to delete fixture schedule entries for test user ${userId}: ${deleteScheduleEntriesError.message}`,
-    );
-  }
 
   // Every FK reaching these tables is declared with no ON DELETE action, so
   // fixture teardown has to delete innermost-first or the FK check fails:

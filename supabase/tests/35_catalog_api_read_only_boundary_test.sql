@@ -298,8 +298,8 @@ returning id as inherited_canceled_occ_id \gset
 insert into public.occurrence_participations (occurrence_id, user_id, status)
 values (:'active_occ_id', :'member_id', 'attending');
 
-insert into public.personal_schedule_entries (owner_id, title, is_all_day, starts_on, ends_on, blocking)
-values (:'member_id', 'Private Schedule', true, '2026-12-20', '2026-12-20', true);
+insert into public.google_calendar_targets (user_id, calendar_id)
+values (:'member_id', 'private@example.test');
 
 -- TicketOpportunities covering event_wide, selected_occurrences (all canceled),
 -- selected_occurrences (partially canceled), and parent event canceled.
@@ -499,10 +499,10 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.personal_schedule_entries limit 1') $$,
+  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.google_calendar_targets limit 1') $$,
   '42501',
   null,
-  'catalog_api_reader cannot read public.personal_schedule_entries'
+  'catalog_api_reader cannot read public.google_calendar_targets'
 );
 
 select throws_ok(

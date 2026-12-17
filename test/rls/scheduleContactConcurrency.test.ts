@@ -9,8 +9,6 @@ import { readLocalSupabaseStatus } from './support/localSupabase.ts';
 // gate is enabled by the real P3 cutover; public release state is unchanged.
 // auth.uid(), roles, row/advisory locks and FK cascades are real PostgreSQL.
 // A surrogate users table avoids DDL locks on auth.users in the parallel suite.
-// Actual auth.users/RLS/PostgREST integration is covered separately by pgTAP
-// and scheduleContactAccess.test.ts; this is not HTTP timing evidence.
 const status = readLocalSupabaseStatus();
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(status.dbUrl).hostname));
 const foundation = readFileSync(
@@ -64,7 +62,9 @@ async function fixture(run: (f: Fixture) => Promise<void>, legacyShares = false)
     reverse: randomUUID(),
   };
   const publicGate = (
-    await admin.query('select public.schedule_contact_registration_enabled() as enabled')
+    await admin.query(
+      "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+    )
   ).rows[0].enabled;
   try {
     await admin.query(`create schema ${name}; create schema ${secret};
@@ -132,8 +132,11 @@ async function fixture(run: (f: Fixture) => Promise<void>, legacyShares = false)
       `drop schema if exists ${name} cascade; drop schema if exists ${secret} cascade`,
     );
     assert.equal(
-      (await admin.query('select public.schedule_contact_registration_enabled() as enabled'))
-        .rows[0].enabled,
+      (
+        await admin.query(
+          "select to_regprocedure('public.schedule_contact_registration_enabled()') as enabled",
+        )
+      ).rows[0].enabled,
       publicGate,
       'the public gate remains at its initial value',
     );
