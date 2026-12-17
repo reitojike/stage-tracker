@@ -18,13 +18,14 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, and Shochiku Ticket sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
       "event.cynhn.calendar",
       "event.meme-tokyo.calendar",
       "event.sayostay.schedule",
+      "event.arcana-project.calendar",
       "ticket.shochiku.schedule",
     ]);
     expect(
@@ -36,6 +37,7 @@ describe("official source registry", () => {
             source.id !== "event.cynhn.calendar" &&
             source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "event.sayostay.schedule" &&
+            source.id !== "event.arcana-project.calendar" &&
             source.id !== "ticket.shochiku.schedule",
         )
         .every((source) => !source.scheduledEnabled),
@@ -182,7 +184,7 @@ describe("official source registry", () => {
     ).toThrow(OfficialSourceRegistryError);
   });
 
-  it("schedules the CYNHN and MEME TOKYO SKIYAKI calendars weekly while keeping ARCANA PROJECT manual-only", () => {
+  it("schedules the CYNHN, MEME TOKYO, and ARCANA PROJECT SKIYAKI calendars weekly", () => {
     const cynhn = requireEnabledShadowSource("event.cynhn.calendar");
     expect(cynhn).toMatchObject({
       id: "event.cynhn.calendar",
@@ -212,12 +214,12 @@ describe("official source registry", () => {
       id: "event.arcana-project.calendar",
       enabled: true,
       shadow: true,
-      scheduledEnabled: false,
+      scheduledEnabled: true,
       policyState: "approved",
       extractor: "skiyaki_calendar",
       fetchCadenceHint: "weekly",
     });
-    expect(isScheduledShadowSource(arcana)).toBe(false);
+    expect(isScheduledShadowSource(arcana)).toBe(true);
   });
 
   it("allowlists only the known Shochiku schedule pages", () => {
