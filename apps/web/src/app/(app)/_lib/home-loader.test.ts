@@ -639,17 +639,14 @@ describe("loadHomeUpcomingSchedule", () => {
     }
   });
 
-  it("does not include personal schedule entries even when they exist", async () => {
-    // Issue #1038: Home no longer composes personal schedule entries into
-    // 直近の予定. The loader must not read `personal_schedule_entries` at
-    // all - the counter below proves the request is never made.
-    let scheduleReads = 0;
+  it("returns an empty state without reading other tables", async () => {
+    const unexpectedReads: string[] = [];
     server.use(
       http.get(`${REST_URL}/occurrence_participations`, () =>
         HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
-      http.get(`${REST_URL}/personal_schedule_entries`, () => {
-        scheduleReads += 1;
+      http.get(`${REST_URL}/*`, ({ request }) => {
+        unexpectedReads.push(request.url);
         return HttpResponse.json([], { headers: { "content-range": "*/0" } });
       }),
     );
@@ -661,7 +658,7 @@ describe("loadHomeUpcomingSchedule", () => {
     );
 
     expect(state).toEqual({ variant: "empty" });
-    expect(scheduleReads).toBe(0);
+    expect(unexpectedReads).toEqual([]);
   });
 
   it("is unavailable when the participations read is permission-denied", async () => {
