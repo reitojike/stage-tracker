@@ -4,10 +4,7 @@ import type { TokyoCalendarDate } from "@stage-tracker/domain";
  * Generic multi-day "band" week-layout algorithm owned by this shared helper
  * and its tests.
  *
- * Kept generic and feature-agnostic (like `./calendar-grid.ts` and
- * `./calendar-day-role.ts`) rather than living under `(app)/catalog/_lib`:
- * both Catalog and My Calendar use this algorithm with the shared two-lane
- * cap for multi-day bands.
+ * Catalog uses a two-lane cap for multi-day bands.
  */
 
 export interface BandSegment {

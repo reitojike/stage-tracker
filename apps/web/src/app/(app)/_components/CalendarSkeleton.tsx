@@ -111,7 +111,7 @@ function CalendarSkeletonContent({
 }
 
 /**
- * Route fallback for both calendar-shaped screens. URL-derived context is
+ * Route fallback for the catalog. URL-derived context is
  * explicit-only: without a valid month/date, the server page's Tokyo "today"
  * default is unknowable here, so this does not guess with a browser clock.
  * A valid date wins over a disagreeing month, matching the destination pages.

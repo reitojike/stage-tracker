@@ -27,9 +27,7 @@ import {
  * `/catalog`'s month-calendar presentation derivation, retained from a
  * historical comparison. Exact month/band layout is runtime-owned; Event range
  * semantics follow `specs/005-event-occurrence-lifecycle/spec.md`:
- * the multi-day-band-only-for-
- * multi-day-Events rule is stated there for "Event Catalog" specifically,
- * distinct from My Calendar's own PersonalSchedule bands). Everything here
+ * only multi-day Events have bands. Everything here
  * is derived, read-only presentation computed from an already-fetched
  * `EventCatalogEntry[]` (`@/lib/data`'s `listEventCatalogInRange`) - it never
  * queries Supabase itself.

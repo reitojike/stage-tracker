@@ -84,8 +84,7 @@ function mapParticipationWithOccurrenceRow(
 
 /**
  * 自分の participation を、それが属する occurrence/event と併せて読む
- * (`/` home の「直近の予定」ブロック、`/calendar` の両方が使う -
- * Spec 001 の Participation semanticsを実装する `listMyParticipations`)。
+ * （Spec 001 の Participation semantics を実装する）。
  *
  * `user_id = userId` フィルタは `occurrence_participations` の RLS SELECT
  * policy（本人の行、または `visibility='public'` の行 -

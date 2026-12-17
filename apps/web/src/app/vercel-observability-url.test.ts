@@ -39,7 +39,7 @@ describe("redactObservabilityUrl", () => {
   it("leaves non-sensitive routes and their date filters unchanged", () => {
     const urls = [
       "https://stage-tracker.example/catalog/events/new?month=2026-09",
-      "https://stage-tracker.example/calendar?month=2026-09",
+      "https://stage-tracker.example/catalog?month=2026-09",
     ];
     for (const url of urls) {
       expect(redactObservabilityUrl(url)).toBe(url);

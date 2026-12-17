@@ -28,7 +28,6 @@ const setParticipationChoiceInputSchema = z.object({
  *
  * revalidate 対象（runtime contract）:
  * - `/catalog/events/[eventId]`: この画面自体の participation 表示
- * - `/calendar`: `listMyParticipations` を読む個人カレンダー
  * - `/`: ホームの「直近の予定」ブロックも同じ read を使う
  * - `/catalog/invitations`: `attending` への遷移は DB trigger
  *   (`resolve_pending_invitations_on_attending`) が同一

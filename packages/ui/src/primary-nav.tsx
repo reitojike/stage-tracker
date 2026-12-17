@@ -2,22 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CalendarDays, Home, Theater, Ticket } from 'lucide-react';
+import { Home, Theater, Ticket } from 'lucide-react';
 import { cn } from './lib/utils';
 
-/**
- * Fixed 4-item bottom navigation (see the shared navigation rules in
- * `docs/ux-ui.md`).
- * The current shared navigation rule keeps exactly these 4 items.
- * `/schedule` and `/mypage` are reached through contextual
- * entry points (the calendar's day picker, the AppBar avatar) rather than
- * from here - do not add items without a new PO decision superseding P2.
- */
 const PRIMARY_NAV_ITEMS = [
   { href: '/', label: 'ホーム', Icon: Home },
   { href: '/catalog', label: 'イベント', Icon: Theater },
   { href: '/tickets', label: 'チケット', Icon: Ticket },
-  { href: '/calendar', label: 'カレンダー', Icon: CalendarDays },
 ] as const;
 
 function isActive(pathname: string, href: string) {

@@ -22,11 +22,7 @@ import { UNKNOWN_RETRY_HINT_JA } from "@/lib/user-facing-copy";
  * change.
  *
  * Each independent read degrades on its own, never forcing a sibling read's
- * data to disappear because of an
- * unrelated failure. `/calendar`'s 2 fully-independent loaders
- * (`../calendar/_lib/calendar-loader.ts`) already apply this literally (2
- * separate `BlockState`s, each backed by exactly 1 read via
- * `classifyBlock1`). `BlockState<T>` alone is only correct for a block backed
+ * data to disappear. `BlockState<T>` alone is only correct for a block backed
  * by exactly 1 read: it has no way to say "read A succeeded, read B failed"
  * without collapsing one of them. `classifyBlock2Optional` and
  * `classifyMergedListBlock2` therefore do **not** return a plain

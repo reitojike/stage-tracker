@@ -10,7 +10,6 @@ import { revalidatePath } from "next/cache";
  */
 export type ReadSurface =
   | "home"
-  | "calendar"
   | "catalog"
   | "invitations"
   | "myPage"
@@ -51,7 +50,6 @@ type StaticSurface = Exclude<
 
 const STATIC_SURFACE_PATHS: Readonly<Record<StaticSurface, string>> = {
   home: "/",
-  calendar: "/calendar",
   catalog: "/catalog",
   invitations: "/catalog/invitations",
   myPage: "/mypage",
@@ -118,7 +116,6 @@ const scheduleSurface = (entryId: string) => ({
 const EVENT_SHARED_SURFACES = [
   staticSurface("catalog"),
   staticSurface("tickets"),
-  staticSurface("calendar"),
   staticSurface("home"),
   staticSurface("invitations"),
 ] as const satisfies readonly ReadSurfaceDescriptor[];
@@ -130,7 +127,6 @@ const EVENT_DETAIL_SURFACES = (eventId: string) =>
   ] as const satisfies readonly ReadSurfaceDescriptor[];
 
 const PARTICIPATION_SHARED_SURFACES = [
-  staticSurface("calendar"),
   staticSurface("home"),
   staticSurface("invitations"),
   staticSurface("myPage"),
@@ -144,8 +140,6 @@ const EVENT_CONTENT_SURFACES = (eventId: string) =>
 
 /**
  * Canonical affected-surface contracts for current supported mutations.
- * Keep these entries operation-specific: an event range does not change the
- * calendar's occurrence display, while occurrence timing does.
  */
 export const affectedReadSurfaces = {
   eventCreate: () => [staticSurface("catalog")] as const,
@@ -176,11 +170,7 @@ export const affectedReadSurfaces = {
   ) =>
     choice === "attending"
       ? [eventSurface("eventDetail", eventId), ...PARTICIPATION_SHARED_SURFACES]
-      : [
-          eventSurface("eventDetail", eventId),
-          staticSurface("calendar"),
-          staticSurface("home"),
-        ],
+      : [eventSurface("eventDetail", eventId), staticSurface("home")],
 
   participationConvergence: () => PARTICIPATION_SHARED_SURFACES,
 
@@ -190,29 +180,16 @@ export const affectedReadSurfaces = {
   invitationDecline: () =>
     [staticSurface("invitations"), staticSurface("myPage")] as const,
 
-  scheduleEntryCreate: () =>
-    [staticSurface("calendar"), staticSurface("home")] as const,
+  scheduleEntryCreate: () => [staticSurface("home")] as const,
 
   scheduleEntryWrite: (entryId: string) =>
-    [
-      staticSurface("calendar"),
-      staticSurface("home"),
-      scheduleSurface(entryId),
-    ] as const,
+    [staticSurface("home"), scheduleSurface(entryId)] as const,
 
   scheduleEntryDelete: (entryId: string) =>
-    [
-      staticSurface("calendar"),
-      staticSurface("home"),
-      scheduleSurface(entryId),
-    ] as const,
+    [staticSurface("home"), scheduleSurface(entryId)] as const,
 
   scheduleShareWrite: (entryId: string) =>
-    [
-      staticSurface("calendar"),
-      staticSurface("home"),
-      scheduleSurface(entryId),
-    ] as const,
+    [staticSurface("home"), scheduleSurface(entryId)] as const,
 
   scheduleContactWrite: () =>
     [
@@ -225,7 +202,6 @@ export const affectedReadSurfaces = {
       staticSurface("myPage"),
       staticSurface("scheduleContacts"),
       staticSurface("home"),
-      staticSurface("calendar"),
       { surface: "scheduleDetails" },
     ] as const,
 
