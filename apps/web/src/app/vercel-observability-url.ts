@@ -12,8 +12,8 @@ export function redactObservabilityUrl(rawUrl: string): string | null {
     return null;
   }
 
-  if (url.pathname === "/sign-in" || url.pathname === "/notifications") {
-    // Sign-in has only fixed UI-state queries; notification cursors encode IDs.
+  if (url.pathname === "/sign-in") {
+    // Sign-in has only fixed UI-state queries..
     url.search = "";
     url.hash = "";
     return url.toString();

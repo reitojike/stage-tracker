@@ -4,9 +4,7 @@ import { ScheduleAndEventSection } from "./ScheduleAndEventSection";
 
 describe("ScheduleAndEventSection", () => {
   it("shows both catalog-creator tools only to a designated creator", () => {
-    const { rerender } = render(
-      <ScheduleAndEventSection canCreateEvent pendingInvitationCount={0} />,
-    );
+    const { rerender } = render(<ScheduleAndEventSection canCreateEvent />);
 
     expect(
       screen.getByRole("link", { name: "イベントを追加" }),
@@ -15,12 +13,7 @@ describe("ScheduleAndEventSection", () => {
       screen.getByRole("link", { name: "公式情報の確認" }),
     ).toHaveAttribute("href", "/catalog/imports");
 
-    rerender(
-      <ScheduleAndEventSection
-        canCreateEvent={false}
-        pendingInvitationCount={0}
-      />,
-    );
+    rerender(<ScheduleAndEventSection canCreateEvent={false} />);
     expect(
       screen.queryByRole("link", { name: "イベントを追加" }),
     ).not.toBeInTheDocument();
@@ -30,9 +23,7 @@ describe("ScheduleAndEventSection", () => {
   });
 
   it("does not link to the removed schedule screens", () => {
-    render(
-      <ScheduleAndEventSection canCreateEvent pendingInvitationCount={0} />,
-    );
+    render(<ScheduleAndEventSection canCreateEvent />);
 
     expect(
       screen.queryByRole("link", { name: "個人予定の書き出し" }),

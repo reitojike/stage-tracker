@@ -23,8 +23,7 @@ import {
  * write form は `StatePanel` ではなく単一の `<p role="alert">` で
  * `result.serverError.message` をそのまま表示するため）へ、
  * `${title}。${description}` として結合する形で移植する。SQLSTATE
- * 分類自体は `./postgrest-error.ts` と共有する（invitations.ts 等、
- * Event 以外の write boundary はこのファイルの対象外で従来どおり）。
+ * 分類は ./postgrest-error.ts の定数を使う。
  */
 
 interface EventWriteFeedback {

@@ -1,7 +1,7 @@
 import { PageHeading } from "@stage-tracker/ui";
 import { isDesignatedCatalogCreator } from "@/lib/data";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { countMyPendingInvitations, getMyPageAccount } from "./_data/identity";
+import { getMyPageAccount } from "./_data/identity";
 import { AccountSection } from "./_components/AccountSection";
 import { PasskeySection } from "./_components/PasskeySection";
 import { ScheduleAndEventSection } from "./_components/ScheduleAndEventSection";
@@ -15,21 +15,14 @@ import { ScheduleAndEventSection } from "./_components/ScheduleAndEventSection";
 export default async function MyPage() {
   const supabase = await createSupabaseServerClient();
   const account = await getMyPageAccount();
-  const [canCreateEvent, pendingInvitationCount] =
-    account === null
-      ? [false, 0]
-      : await Promise.all([
-          isDesignatedCatalogCreator(supabase, account.userId),
-          countMyPendingInvitations(supabase, account.userId),
-        ]);
+  const canCreateEvent =
+    account !== null &&
+    (await isDesignatedCatalogCreator(supabase, account.userId));
 
   return (
     <>
       <PageHeading>マイページ</PageHeading>
-      <ScheduleAndEventSection
-        canCreateEvent={canCreateEvent}
-        pendingInvitationCount={pendingInvitationCount}
-      />
+      <ScheduleAndEventSection canCreateEvent={canCreateEvent} />
       <AccountSection email={account?.email ?? null} />
       {account !== null ? <PasskeySection /> : null}
     </>

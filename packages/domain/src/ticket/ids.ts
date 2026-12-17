@@ -11,6 +11,3 @@ export type TicketOpportunityId = z.infer<typeof ticketOpportunityIdSchema>;
 
 export const ticketOpportunityMilestoneIdSchema = z.uuid().brand<'TicketOpportunityMilestoneId'>();
 export type TicketOpportunityMilestoneId = z.infer<typeof ticketOpportunityMilestoneIdSchema>;
-
-export const userTicketOpportunityStateIdSchema = z.uuid().brand<'UserTicketOpportunityStateId'>();
-export type UserTicketOpportunityStateId = z.infer<typeof userTicketOpportunityStateIdSchema>;

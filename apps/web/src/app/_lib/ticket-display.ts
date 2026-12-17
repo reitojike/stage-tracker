@@ -7,7 +7,6 @@ import {
   type TicketOpportunityTargetScope,
   type TicketOpportunityTimelineRow,
   type TokyoCalendarDate,
-  type UserTicketOpportunityStatus,
 } from "@stage-tracker/domain";
 import { occurrenceTimeRangeLabel } from "./format";
 import { formatMilestoneWhenJa } from "./ticket-milestone-format";
@@ -18,31 +17,9 @@ export interface TicketDeadlineBadgeDisplay {
   readonly label: string;
 }
 
-export interface TicketPersonalStateBadgeDisplay {
-  readonly variant: "outline" | "subtle" | "done";
-  readonly label: string;
-}
-
-/** Shared personal planning-state presentation for Home and Tickets. */
-export function ticketPersonalStateBadgeDisplay(
-  state: UserTicketOpportunityStatus | null,
-  personalStateUnknown: boolean,
-): TicketPersonalStateBadgeDisplay | null {
-  if (personalStateUnknown) {
-    return { variant: "outline", label: "不明" };
-  }
-  if (state === "planned") {
-    return { variant: "subtle", label: "自分：申込予定" };
-  }
-  if (state === "applied") {
-    return { variant: "done", label: "自分：申込済み" };
-  }
-  return null;
-}
-
 type TicketDeadlineRowInput = Pick<
   TicketOpportunityTimelineRow,
-  "milestone" | "myState" | "isPostFinalRetainedHistory"
+  "milestone" | "isPostFinalRetainedHistory"
 > & { readonly isEffectivelyCanceled: boolean };
 
 /**
@@ -60,7 +37,6 @@ export function ticketDeadlineCountdown(
   today: TokyoCalendarDate,
 ): TicketDeadlineCountdown | null {
   if (
-    row.myState !== "planned" ||
     row.milestone.milestoneType !== "application_close" ||
     row.isEffectivelyCanceled ||
     row.isPostFinalRetainedHistory

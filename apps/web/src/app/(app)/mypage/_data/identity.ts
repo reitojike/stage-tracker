@@ -1,6 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { userIdSchema, type UserId } from "@stage-tracker/domain";
-import type { Database } from "@/lib/data/database.types";
+
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
@@ -31,26 +30,4 @@ export async function getMyPageAccount(): Promise<MyPageAccount | null> {
     return null;
   }
   return { userId: parsedUserId.data, email: user.email ?? null };
-}
-
-/**
- * pending invitation バッジ用の件数のみの read。件数表示は低優先度の
- * badge であり、このページの主要データ surface ではないため、読込失敗は
- * 0 件へ degrade する（M8 の既存方針を踏襲。
- * `/catalog/invitations` 本体は別途 unavailable/error を
- * 正しく区別する - `@/lib/data/reads/invitations.ts`
- * 参照）。
- */
-export async function countMyPendingInvitations(
-  supabase: SupabaseClient<Database>,
-  userId: UserId,
-): Promise<number> {
-  const { count, error } = await supabase
-    .from("occurrence_invitations")
-    .select("id", { count: "exact", head: true })
-    .eq("invitee_id", userId);
-  if (error || count === null) {
-    return 0;
-  }
-  return count;
 }

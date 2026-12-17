@@ -405,8 +405,7 @@ pnpm run catalog:import -- ./data/catalog-imports --owner <catalog-creator-email
 
 ### 4. 確認
 
-catalog UI で対象 event を開き、公演回が日時順に並ぶこと、participation
-登録が可能なこと、My Calendar に反映されることを確認します。
+catalog UI で対象 event を開き、公演回が日時順に並ぶことを確認します。
 
 ## 次 session への依頼テンプレート
 

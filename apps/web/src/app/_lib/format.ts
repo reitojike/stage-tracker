@@ -1,15 +1,9 @@
 import {
   instantToTokyoCalendarDate,
   type Instant,
-  type ParticipationStatus,
 } from "@stage-tracker/domain";
 import { addDays, type TokyoYearMonth } from "./calendar-grid";
 import { formatTokyoCalendarDateJa, formatTokyoTime } from "@/lib/tokyo-format";
-
-/** Shared label for the same participation status across Home and Calendar. */
-export function participationStatusLabel(status: ParticipationStatus): string {
-  return status === "attending" ? "参加する" : "気になる";
-}
 
 const UNKNOWN_END_TIME_LABEL = "終了時刻未定";
 const NEXT_DAY_SUFFIX = "（翌日）";

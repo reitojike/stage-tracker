@@ -10,7 +10,6 @@ import {
 import {
   ticketDeadlineBadgeDisplay,
   ticketDeadlineCountdown,
-  ticketPersonalStateBadgeDisplay,
   ticketStubDisplay,
   ticketStubKindTimeLabel,
   ticketTargetScopeLabel,
@@ -40,7 +39,6 @@ function deadline(dateValue: string) {
 function row(dateValue: string) {
   return {
     milestone: deadline(dateValue),
-    myState: "planned" as const,
     isPostFinalRetainedHistory: false,
     isEffectivelyCanceled: false,
   };
@@ -62,13 +60,7 @@ describe("ticketDeadlineBadgeDisplay", () => {
     });
   });
 
-  it("does not imply urgency outside the planned active deadline case", () => {
-    expect(
-      ticketDeadlineBadgeDisplay(
-        { ...row("2026-03-11"), myState: "applied" },
-        TODAY,
-      ),
-    ).toBeNull();
+  it("does not imply urgency outside the active deadline case", () => {
     expect(
       ticketDeadlineBadgeDisplay(
         { ...row("2026-03-11"), isEffectivelyCanceled: true },
@@ -90,7 +82,7 @@ describe("ticketDeadlineBadgeDisplay", () => {
 describe("ticketStubDisplay", () => {
   it("keeps the remaining-days basis identical to ticketDeadlineBadgeDisplay at every boundary", () => {
     // -1 (past), 0 (today), 1, 3 (last urgent), 4 (first later), 13 (last in
-    // window), 14 (outside) and non-planned / canceled / post-final rows.
+    // window), 14 (outside) and canceled / post-final rows.
     const cases = [
       row("2026-03-09"),
       row("2026-03-10"),
@@ -99,8 +91,6 @@ describe("ticketStubDisplay", () => {
       row("2026-03-14"),
       row("2026-03-23"),
       row("2026-03-24"),
-      { ...row("2026-03-11"), myState: "applied" as const },
-      { ...row("2026-03-11"), myState: null },
       { ...row("2026-03-11"), isEffectivelyCanceled: true },
       { ...row("2026-03-11"), isPostFinalRetainedHistory: true },
     ];
@@ -207,24 +197,6 @@ describe("ticketStubDisplay", () => {
         TODAY,
       ),
     ).toEqual({ state: "terminal", label: "過去", date: "2026-03-09" });
-  });
-});
-
-describe("ticketPersonalStateBadgeDisplay", () => {
-  it("keeps Home and Tickets personal-state labels on one mapping", () => {
-    expect(ticketPersonalStateBadgeDisplay(null, true)).toEqual({
-      variant: "outline",
-      label: "不明",
-    });
-    expect(ticketPersonalStateBadgeDisplay("planned", false)).toEqual({
-      variant: "subtle",
-      label: "自分：申込予定",
-    });
-    expect(ticketPersonalStateBadgeDisplay("applied", false)).toEqual({
-      variant: "done",
-      label: "自分：申込済み",
-    });
-    expect(ticketPersonalStateBadgeDisplay(null, false)).toBeNull();
   });
 });
 

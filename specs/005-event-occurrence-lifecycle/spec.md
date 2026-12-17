@@ -63,8 +63,7 @@ fallbackとして重複表示しません。
 現行MVPでは、Eventの新規作成は指定されたdesignated catalog creatorに限ります。
 作成したauthenticated userがそのEventのownerになります。designationは作成能力
 だけを与え、他のuserが所有するEventの管理能力やcatalog全体の権限を与えません。
-Event ownerであることは管理能力の境界であり、それだけでParticipation stateや
-Invitation eligibilityを意味しません。
+Event ownerであることは管理能力の境界です。
 
 ### Scenario 5: ownerがEvent / Occurrenceを管理する
 
@@ -92,11 +91,6 @@ Occurrence自身がcancelされると、そのOccurrenceはeffective cancellatio
 なります。Eventをuncancelしても、Occurrence自身のcancellationは解除しません。
 ownerはcancel / uncancelを行えます。
 
-effective cancellation状態のOccurrenceでは、新規Invitationを作成できません。
-これはEvent / Occurrence cancellationがInvitation作成をgateするcross-domain invariant
-であり、Invitationのpending lifecycleや送信者・対象者のeligibility全体を定義するもの
-ではありません。
-
 Deletionは誤登録を除去するhard deleteです。soft delete、trash、restore、監査履歴
 としてのDeletionをこのcatalog lifecycleは提供しません。Cancellationによって
 既存のdownstream stateを削除・書き換えません。
@@ -113,7 +107,7 @@ Eventはownerだけが削除できます。OccurrenceがないEventは削除で�
 Occurrenceがある場合は、Participation / Invitationによる削除blockerがない子を
 対象にEventと子を一体として削除します。削除できない子が1件でもあれば全体を拒否し、
 部分削除を発生させません。selected TicketOpportunity targetの存在だけではwhole-Event
-削除をblockせず、TicketOpportunityとpersonal planning stateを含むEvent lifecycleの
+削除をblockせず、TicketOpportunityを含むEvent lifecycleの
 cross-domain consequenceはSpec 008が定義します。Participation / Invitationの
 downstream stateをEvent削除がcascadeで消すことはありません。
 
@@ -156,9 +150,7 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 
 - **EV-013**: Event-level / Occurrence-level cancellationは独立して可逆であり、
   effective cancellationは両者のいずれかがcancelされた状態である。
-- **EV-014**: EventまたはOccurrenceがeffective cancellation状態にある場合、その
-  Occurrenceへの新規Invitation作成は許可しない。これはEvent / Occurrence側の
-  cancellation gateであり、Invitation lifecycle全体の定義ではない。
+
 - **EV-015**: cancellationはdeletionと異なり、既存のParticipation / Invitationを
   保持し、cascadeで削除・書き換えない。
 - **EV-016**: Event / Occurrenceのhard deletionはowner-onlyで、依存Participation /
@@ -168,7 +160,7 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 - **EV-017**: Event削除は0件のEventを許可し、子を含む場合はParticipation / Invitation
   によるblockerがない子が全件そろったときにatomicに行い、Participation / Invitationを
   cascadeしない。selected TicketOpportunity targetの存在だけを理由にwhole-Event削除を
-  拒否せず、そのTicketOpportunityとpersonal planning stateのlifecycle consequenceは
+  拒否せず、そのTicketOpportunityのlifecycle consequenceは
   Spec 008に委譲する。
 
 ### Catalog read semantics
@@ -183,7 +175,7 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 - **EV-021**: 同日に複数のOccurrenceを持つことができ、各Occurrenceはdistinctなまま
   扱う。日ごとのOccurrence件数を一定とせず、Event単位へcollapseしない。
 - **EV-022**: Event ownerであることはEvent / Occurrenceのmanagement capabilityを
-  与えるが、それだけでParticipation stateやInvitation eligibilityを与えない。
+  与える。
 - **EV-023**: venueはEvent-level product informationであり、Occurrenceは独立した
   venueを持たない。独立したvenue / time identityが必要な並行公演は別Eventで表す。
 - **EV-024**: Event ownerは、Event rangeと影響するOccurrenceの時刻を、最終状態が
@@ -192,18 +184,8 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 
 ## Cross-domain Boundary
 
-- Participationのstatus・visibility・参加操作、および既存Invitationからの参加状態遷移は
-  [`specs/001-occurrence-participation/spec.md`](../001-occurrence-participation/spec.md)
-  がauthorityとして維持する。この文書は、Participation / Invitationが存在する場合の
-  Event / Occurrence deletion safety、cancellationによる既存stateの保持、および
-  effective cancellationが新規Invitation作成をgateするEvent / Occurrence側の境界だけを
-  定義する。Event ownerであること自体はParticipation stateを決めない。
-- Invitationのpending lifecycle、招待資格、targeting、opacityは
-  [`specs/006-invitation-coordination-opacity/spec.md`](../006-invitation-coordination-opacity/spec.md)
-  がauthorityです。この文書は、Invitation lifecycle全体を定義せず、effective
-  cancellation中のOccurrenceへの新規Invitation作成を拒否するcancellation gateと、
-  InvitationがOccurrence deletionを阻止するdependent stateであることだけを扱います。
-  Event ownerであること自体はInvitation eligibilityを決めません。
+- 参加・招待機能は廃止済み。既存の依存データに対する削除制約は維持する。
+
 - Event rangeとcatalog対象期間のoverlapによるEvent visibilityはこの文書が定義する。
   genre、group、venueのclassification、facet / filter composition、option universe、
   filter persistenceは [`Catalog classification / filter Living Spec`](../011-catalog-classification-filter/spec.md)
@@ -217,7 +199,7 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 
 この仕様は、共有Event catalogにおけるEvent / Occurrenceのidentity、temporal
 invariant、creation / ownership / update capability、selected-date / Event-detail catalog
-read semantics、cancellation、cancellation-side Invitation gate、Event rangeによるcatalog
+read semantics、cancellation、Event rangeによるcatalog
 visibility、deletion safety
 の現行semanticsを扱います。
 
@@ -240,9 +222,7 @@ migration history、classification/filter、Participation lifecycleの実装詳�
   重複して取り込まず、各authorityへの境界参照だけで現行責務を追跡できる。Catalog
   classification/filterは [Spec 011](../011-catalog-classification-filter/spec.md) が
   authorityである。
-- **SC-006**: effective cancellation中のOccurrenceへの新規Invitation作成拒否が、
-  Spec 001のParticipation transition semanticsと、Spec 006が定義するInvitationの
-  pending lifecycle / eligibility / targeting / opacityを吸収せず検証可能である。
+
 - **SC-007**: Event rangeとcatalog対象期間が重なるEventが、Occurrence 0件を含めて
   discoverableであり、classification / filter semanticsとは別のauthorityであることを
   検証可能である。
@@ -250,7 +230,7 @@ migration history、classification/filter、Participation lifecycleの実装詳�
   collapseせず、実在しない日はEvent-level fallbackだけを表示して架空Occurrenceを
   生成しないことを検証可能である。
 - **SC-009**: Event detailのOccurrence collectionも開始時刻順であり、Event ownerの
-  management capabilityとParticipation / Invitationのstatus・eligibility、および
+  management capability、および
   Event-level venueとOccurrence-level identityの境界を混同しないことを検証可能である。
 - **SC-010**: Event rangeと影響するOccurrenceの時刻を同時に別期間へ移す正当な
   coordinated rescheduleが、最終状態のcontainment invariantを満たす限り、中間状態の

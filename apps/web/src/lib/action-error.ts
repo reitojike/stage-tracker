@@ -3,33 +3,7 @@ import { UNKNOWN_RETRY_HINT_JA } from "@/lib/user-facing-copy";
 /**
  * Server Action の共通 error kind 語彙。
  *
- * 現行実装は `EventCatalogWriteErrorKind`（event catalog write boundary
- * 専用。`permission-denied`/`validation`/`duplicate-occurrence`/
- * `delete-blocked`/`failure` の5種）と `PlanningErrorKind`
- * （participation/invitation/personal schedule/ticket opportunity 共通。
- * `unauthenticated`/`not-found`/`permission-denied`/`validation`/
- * `failure` の5種）という、由来の異なる2つの Result 型に分裂している
- * This module keeps those result families in the shared current application
- * vocabulary.
- *
- * v2 ではこれを1つの共通語彙へ統一する。base kind は `PlanningErrorKind`
- * の5種をそのまま採用する（`EventCatalogWriteErrorKind` の
- * `permission-denied`/`validation`/`failure` はこの base に既に含まれる）。
- * `EventCatalogWriteErrorKind` 固有だった `duplicate-occurrence` /
- * `delete-blocked` のような feature 固有 kind は、この base を拡張する
- * discriminated union として個々の action が表現する
- * （`ActionErrorShape<"duplicate-occurrence" | "delete-blocked">` 等）。
- *
- * `occurrence-canceled`（Issue #500）は base kind へ昇格済み: SQLSTATE
- * `90002`（実質的に中止済みの occurrence への新規 active action 拒否）は
- * migration 上、actor/入力ではなく対象の現在状態を理由とする拒否として
- * 定義されており（`supabase/migrations/20260830000000_simplify_invitation_pending_only.sql`
- * 等）、participation/invitation/event write のいずれの write path でも
- * 同一の DB 事実を表す。以前は participation/invitation だけが feature 固有
- * `ExtraKind` として個別に宣言しており、event/common write boundary
- * （`postgrest-error.ts`）はこの成分を `validation` へ折り畳んでいたため、
- * 同一事実が経路により異なる kind へ分裂していた。base kind 化により、
- * 全 write path が同一の `occurrence-canceled` を参照する。
+ * Event 固有のエラーは共通の kind を拡張する。中止済みの公演回への書き込み拒否は occurrence-canceled で表す。
  */
 export const BASE_ACTION_ERROR_KINDS = [
   /** セッションが無い、または期限切れ。サインインへの誘導対象。 */

@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, within } from "storybook/test";
-import { Badge } from "@stage-tracker/ui";
 import { tokyoCalendarDateSchema } from "@stage-tracker/domain";
 import type { TicketStubDisplay } from "@/app/_lib/ticket-display";
 import { TicketStub, type TicketStubSize } from "./TicketStub";
@@ -171,8 +170,7 @@ export const List: Story = {
   },
 };
 
-/** The transitional personal badge and actions that Home/Tickets still pass. */
-export const WithBadgeAndActions: Story = {
+export const WithActions: Story = {
   render: () => (
     <TicketStub
       id="with-actions"
@@ -182,7 +180,6 @@ export const WithBadgeAndActions: Story = {
       kind="受付締切 18:00・一般発売"
       title="テスト公演"
       meta="テスト劇場"
-      badges={<Badge variant="subtle">自分：申込予定</Badge>}
       actions={
         <a href="https://example.com" className="text-body-sm underline">
           公式情報

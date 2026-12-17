@@ -2,32 +2,19 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   eventIdSchema,
-  eventSchema,
   instantSchema,
-  occurrenceIdSchema,
-  occurrenceSchema,
-  participationIdSchema,
-  participationSchema,
   ticketOpportunityIdSchema,
   ticketOpportunityMilestoneIdSchema,
   ticketOpportunityMilestoneSchema,
   tokyoCalendarDateSchema,
-  userIdSchema,
 } from "@stage-tracker/domain";
-import type { BlockState, OptionalPartBlockState } from "@/app/_lib/read-state";
-import type {
-  HomeTicketDeadlineRow,
-  HomeUpcomingItem,
-} from "../_lib/home-loader";
+import type { BlockState } from "@/app/_lib/read-state";
+import type { HomeTicketDeadlineRow } from "../_lib/home-loader";
 import { HomeView } from "./HomeView";
 
 const TODAY = tokyoCalendarDateSchema.parse("2026-03-01");
 
-const EMPTY_TICKET: OptionalPartBlockState<readonly HomeTicketDeadlineRow[]> = {
-  block: { variant: "empty" },
-  optional: { ok: true },
-};
-const EMPTY_SCHEDULE: BlockState<readonly HomeUpcomingItem[]> = {
+const EMPTY_TICKET: BlockState<readonly HomeTicketDeadlineRow[]> = {
   variant: "empty",
 };
 
@@ -57,117 +44,35 @@ const POPULATED_TICKET_ROWS: readonly HomeTicketDeadlineRow[] = [
         updatedAt: instantSchema.parse("2026-01-01T00:00:00Z"),
       },
       sortInstant: instantSchema.parse("2026-03-10T10:00:00Z"),
-      myState: "planned",
-      isFirstRowForOpportunity: true,
       isPostFinalRetainedHistory: false,
     },
   },
 ];
 
-const POPULATED_TICKET: OptionalPartBlockState<
-  readonly HomeTicketDeadlineRow[]
-> = {
-  block: { variant: "populated", data: POPULATED_TICKET_ROWS },
-  optional: { ok: true },
-};
-
-const event = eventSchema.parse({
-  id: "22222222-2222-4222-8222-222222222222",
-  ownerId: "11111111-1111-4111-8111-111111111111",
-  title: "テスト公演",
-  venue: null,
-  sourceUrl: null,
-  memo: null,
-  startsOn: "2026-03-10",
-  endsOn: "2026-03-20",
-  canceledAt: null,
-  createdAt: "2026-01-01T00:00:00Z",
-  updatedAt: "2026-01-01T00:00:00Z",
-});
-
-const occurrence = occurrenceSchema.parse({
-  id: occurrenceIdSchema.parse("33333333-3333-4333-8333-333333333333"),
-  eventId: event.id,
-  doorsAt: null,
-  startsAt: "2026-03-15T10:00:00Z",
-  endsAt: null,
-  canceledAt: null,
-  createdAt: "2026-01-01T00:00:00Z",
-  updatedAt: "2026-01-01T00:00:00Z",
-});
-
-const participation = participationSchema.parse({
-  id: participationIdSchema.parse("66666666-6666-4666-8666-666666666666"),
-  occurrenceId: occurrence.id,
-  userId: userIdSchema.parse("11111111-1111-4111-8111-111111111111"),
-  status: "attending",
-  visibility: "private",
-  createdAt: "2026-01-01T00:00:00Z",
-  updatedAt: "2026-01-01T00:00:00Z",
-});
-
-const POPULATED_SCHEDULE: BlockState<readonly HomeUpcomingItem[]> = {
+const POPULATED_TICKET: BlockState<readonly HomeTicketDeadlineRow[]> = {
   variant: "populated",
-  data: [
-    {
-      kind: "occurrence",
-      sortInstant: occurrence.startsAt,
-      participation,
-      occurrence,
-      event,
-    },
-  ],
+  data: POPULATED_TICKET_ROWS,
 };
 
 describe("HomeView", () => {
-  it("renders a single merged empty panel only when both blocks are empty", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={EMPTY_TICKET}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
+  it("renders an empty deadline panel", () => {
+    render(<HomeView today={TODAY} ticketState={EMPTY_TICKET} />);
 
     expect(
-      screen.getByText("期限が近い申し込みも、直近の予定もありません"),
+      screen.getByText("近日中の申し込み期限はありません"),
     ).toBeInTheDocument();
-    // The merged panel replaces the 2 section headings entirely.
-    expect(screen.queryByText("申し込み期限")).not.toBeInTheDocument();
-    expect(screen.queryByText("直近の予定")).not.toBeInTheDocument();
   });
 
-  it("renders each block's own error/unavailable panel independently when only one fails (P4)", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={{
-          block: { variant: "error" },
-          optional: { ok: true },
-        }}
-        scheduleState={POPULATED_SCHEDULE}
-      />,
-    );
+  it("renders the catalog error panel", () => {
+    render(<HomeView today={TODAY} ticketState={{ variant: "error" }} />);
 
-    // The failing block shows its own error panel...
     expect(screen.getByRole("alert")).toHaveTextContent(
       "申し込み期限を読み込めませんでした",
     );
-    // ...while the sibling block still renders its real, populated data.
-    expect(screen.getByText("テスト公演")).toBeInTheDocument();
   });
 
   it("renders the unavailable variant distinctly from error", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={{
-          block: { variant: "unavailable" },
-          optional: { ok: true },
-        }}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
+    render(<HomeView today={TODAY} ticketState={{ variant: "unavailable" }} />);
 
     expect(
       screen.getByText("申し込み期限を確認できません"),
@@ -176,19 +81,12 @@ describe("HomeView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("renders populated ticket rows with their planning-state badge", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={POPULATED_TICKET}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
+  it("renders populated ticket rows", () => {
+    render(<HomeView today={TODAY} ticketState={POPULATED_TICKET} />);
 
     // Fixture は当日以外の datetime 締切（2026-03-10 19:00 JST）なので、
     // 締切時刻は受付種別の行に出る（PR #1075 の Codex レビュー P2 指摘）。
     expect(screen.getByText(/^受付締切 19:00・/)).toBeInTheDocument();
-    expect(screen.getByText("自分：申込予定")).toBeInTheDocument();
     expect(screen.getByText("一般発売").closest("a")).toHaveAttribute(
       "href",
       "/tickets?opportunity=44444444-4444-4444-8444-444444444444",
@@ -229,11 +127,7 @@ describe("HomeView", () => {
     render(
       <HomeView
         today={TODAY}
-        ticketState={{
-          ...POPULATED_TICKET,
-          block: { variant: "populated", data: deadlines },
-        }}
-        scheduleState={POPULATED_SCHEDULE}
+        ticketState={{ variant: "populated", data: deadlines }}
       />,
     );
 
@@ -263,7 +157,6 @@ describe("HomeView", () => {
     expect(
       within(strip).getAllByRole("link", { name: "公演情報" }),
     ).toHaveLength(7);
-    expect(screen.getByText("直近の予定", { exact: true })).toBeInTheDocument();
   });
 
   it("renders the complete long Event and Opportunity names in the Home preview", () => {
@@ -273,26 +166,17 @@ describe("HomeView", () => {
     const eventTitle = "長い公演名の確認用テキスト".repeat(12);
     const opportunityName = "長い申込機会名の確認用テキスト".repeat(12);
     const ticketState: typeof POPULATED_TICKET = {
-      ...POPULATED_TICKET,
-      block: {
-        variant: "populated",
-        data: [
-          {
-            ...source,
-            eventTitle,
-            row: { ...source.row, displayName: opportunityName },
-          },
-        ],
-      },
+      variant: "populated",
+      data: [
+        {
+          ...source,
+          eventTitle,
+          row: { ...source.row, displayName: opportunityName },
+        },
+      ],
     };
 
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={ticketState}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
+    render(<HomeView today={TODAY} ticketState={ticketState} />);
 
     expect(screen.getByText(eventTitle, { exact: true })).toBeInTheDocument();
     expect(screen.getByText(opportunityName, { exact: true })).toHaveClass(
@@ -300,97 +184,8 @@ describe("HomeView", () => {
     );
   });
 
-  it("keeps 直近の予定 empty-but-independent when 申し込み期限 is populated", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={POPULATED_TICKET}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
-
-    expect(screen.getByText("直近の予定はありません")).toBeInTheDocument();
-  });
-
-  it("does not make personal deadlines actionable when the personal-state read fails", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={{
-          block: { variant: "empty" },
-          optional: { ok: false, variant: "error" },
-        }}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
-
-    expect(
-      screen.getByText("申し込み状態を読み込めないため、期限を表示できません"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("一般発売")).not.toBeInTheDocument();
-    expect(screen.queryByText("自分：申込予定")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("期限が近い申し込みも、直近の予定もありません"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("does not show the personal-state failure note when the optional read succeeds", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={POPULATED_TICKET}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
-
-    expect(
-      screen.queryByText("申し込み状態を取得できませんでした"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders the upcoming block's own error panel when the participations read fails", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={EMPTY_TICKET}
-        scheduleState={{ variant: "error" }}
-      />,
-    );
-
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "予定を読み込めませんでした",
-    );
-    expect(
-      screen.queryByText("直近の予定はありません"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("renders the upcoming block's unavailable panel distinctly from error", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={EMPTY_TICKET}
-        scheduleState={{ variant: "unavailable" }}
-      />,
-    );
-
-    expect(screen.getByText("予定を確認できません")).toBeInTheDocument();
-    expect(
-      screen.queryByText("直近の予定はありません"),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  // 種別と日時だけでは、同日に複数の同種 milestone がある場合に 2 行が
-  // 同一に見える。販売機会名がその唯一の判別材料（PR #381 review）。
   it("申し込み期限の行に販売機会名を表示する", () => {
-    render(
-      <HomeView
-        today={TODAY}
-        ticketState={POPULATED_TICKET}
-        scheduleState={EMPTY_SCHEDULE}
-      />,
-    );
+    render(<HomeView today={TODAY} ticketState={POPULATED_TICKET} />);
 
     expect(screen.getByText("一般発売")).toBeInTheDocument();
   });
@@ -407,13 +202,9 @@ describe("HomeView", () => {
         <HomeView
           today={TODAY}
           ticketState={{
-            ...POPULATED_TICKET,
-            block: {
-              variant: "populated",
-              data: [{ ...source, row: { ...source.row, milestone } }],
-            },
+            variant: "populated",
+            data: [{ ...source, row: { ...source.row, milestone } }],
           }}
-          scheduleState={EMPTY_SCHEDULE}
         />,
       );
       const stub = document.querySelector('[data-slot="ticket-stub"]');
@@ -479,13 +270,9 @@ describe("HomeView", () => {
         <HomeView
           today={TODAY}
           ticketState={{
-            ...POPULATED_TICKET,
-            block: {
-              variant: "populated",
-              data: [{ ...source, row: { ...source.row, milestone } }],
-            },
+            variant: "populated",
+            data: [{ ...source, row: { ...source.row, milestone } }],
           }}
-          scheduleState={EMPTY_SCHEDULE}
         />,
       );
       const stub = document.querySelector('[data-slot="ticket-stub"]');
@@ -498,7 +285,7 @@ describe("HomeView", () => {
       ).toBeInTheDocument();
     });
 
-    it("keeps the whole row one link of at least 44px with the personal badge retained", () => {
+    it("keeps the whole row one link of at least 44px", () => {
       const stub = renderDeadline("2026-03-10T10:00:00Z");
       expect(stub).toHaveClass("min-h-[92px]");
       const links = within(stub)
@@ -506,7 +293,6 @@ describe("HomeView", () => {
         .filter((link) => link.getAttribute("href")?.startsWith("/tickets"));
       expect(links).toHaveLength(1);
       expect(links[0]).toHaveClass("after:absolute", "after:inset-0");
-      expect(within(stub).getByText("自分：申込予定")).toBeInTheDocument();
     });
   });
 });

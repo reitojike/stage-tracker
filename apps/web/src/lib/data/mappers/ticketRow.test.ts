@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   mapTicketOpportunityMilestoneRow,
   mapTicketOpportunityRow,
-  mapUserTicketOpportunityStateRow,
   type TicketOpportunityMilestoneRow,
   type TicketOpportunityRow,
-  type UserTicketOpportunityStateRow,
 } from "./ticketRow";
 
 const opportunityId = "11111111-1111-4111-8111-111111111111";
@@ -112,34 +110,6 @@ describe("mapTicketOpportunityMilestoneRow", () => {
   it("returns an error (never throws) for an unknown temporal_precision", () => {
     const result = mapTicketOpportunityMilestoneRow(
       baseMilestoneRow({ temporal_precision: "unknown" }),
-    );
-    expect(result.ok).toBe(false);
-  });
-});
-
-describe("mapUserTicketOpportunityStateRow", () => {
-  function baseStateRow(
-    overrides: Partial<UserTicketOpportunityStateRow> = {},
-  ): UserTicketOpportunityStateRow {
-    return {
-      id: "44444444-4444-4444-8444-444444444444",
-      user_id: "55555555-5555-4555-8555-555555555555",
-      opportunity_id: opportunityId,
-      status: "planned",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-      ...overrides,
-    };
-  }
-
-  it("maps a well-formed planned state", () => {
-    const result = mapUserTicketOpportunityStateRow(baseStateRow());
-    expect(result.ok).toBe(true);
-  });
-
-  it("returns an error (never throws) for an out-of-vocabulary status", () => {
-    const result = mapUserTicketOpportunityStateRow(
-      baseStateRow({ status: "applied_twice" }),
     );
     expect(result.ok).toBe(false);
   });

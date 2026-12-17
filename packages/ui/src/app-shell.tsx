@@ -3,10 +3,7 @@ import { AppBar, type AppBarProps } from './app-bar';
 import { PrimaryNav } from './primary-nav';
 import { cn } from './lib/utils';
 
-export type AppShellProps = Pick<
-  AppBarProps,
-  'showActions' | 'hasUnreadNotifications' | 'notificationsHref' | 'myPageHref' | 'myPageInitial'
-> & {
+export type AppShellProps = Pick<AppBarProps, 'showActions' | 'myPageHref' | 'myPageInitial'> & {
   children: ReactNode;
   /** Hides the bottom PrimaryNav on unauthenticated surfaces. Default `true`. */
   showPrimaryNav?: boolean;
@@ -17,8 +14,8 @@ export type AppShellProps = Pick<
  * The all-screen shell: AppBar + bounded content column + PrimaryNav
  * (see the shared shell rules in `docs/ux-ui.md`). Purely presentational - no
  * Supabase dependency. Every authenticated route's `layout.tsx` renders
- * this and nothing else, passing through the identity and
- * canonical unread presentation values resolved server-side.
+ * this and nothing else, passing through the My Page
+ * identity resolved server-side.
  *
  * `showPrimaryNav`/`showActions` exist so an unauthenticated-but-still-
  * inside-the-shell surface can hide both navigation affordances rather than
@@ -29,8 +26,6 @@ export function AppShell({
   children,
   showPrimaryNav = true,
   showActions = true,
-  hasUnreadNotifications = false,
-  notificationsHref = '/notifications',
   myPageHref,
   myPageInitial,
   className,
@@ -40,13 +35,7 @@ export function AppShell({
       data-slot="app-shell"
       className={cn('flex min-h-full flex-1 flex-col bg-background', className)}
     >
-      <AppBar
-        showActions={showActions}
-        hasUnreadNotifications={hasUnreadNotifications}
-        notificationsHref={notificationsHref}
-        myPageHref={myPageHref}
-        myPageInitial={myPageInitial}
-      />
+      <AppBar showActions={showActions} myPageHref={myPageHref} myPageInitial={myPageInitial} />
       {/* Bounded content column: 640px is the implemented max width for this
           content column. `<main>` (not `<div>`) matches
           apps/legacy-web/src/ui/AppShell.tsx, which owns the page's single

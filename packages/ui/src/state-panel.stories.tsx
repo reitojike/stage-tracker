@@ -23,11 +23,11 @@ const meta: Meta<typeof StatePanel> = {
 export default meta;
 type Story = StoryObj<typeof StatePanel>;
 
-/** ホーム（`/`）: 「申し込み期限」「直近の予定」が両方 0 件の統合空表示。 */
+/** ホーム（`/`）: 「申し込み期限」が 0 件の空表示。 */
 export const Empty: Story = {
   args: {
     variant: 'empty',
-    title: '期限が近い申し込みも、直近の予定もありません',
+    title: '近日中の申し込み期限はありません',
   },
 };
 

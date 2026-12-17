@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { Bell } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { Button } from './button';
 
 const meta: Meta<typeof Button> = {
@@ -62,7 +62,7 @@ export const LegacyVariantMapping: Story = {
       </Button>
       <Button variant="ghost">quiet</Button>
       <Button variant="ghost" size="icon" aria-label="icon">
-        <Bell />
+        <Search />
       </Button>
       <Button variant="destructive">danger</Button>
     </div>
@@ -86,7 +86,7 @@ export const Sizes: Story = {
         lg
       </Button>
       <Button variant="outline" size="icon" aria-label="icon">
-        <Bell />
+        <Search />
       </Button>
     </div>
   ),

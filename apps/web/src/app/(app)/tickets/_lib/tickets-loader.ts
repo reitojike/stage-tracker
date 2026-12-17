@@ -7,17 +7,12 @@ import {
   type TicketOpportunityTimelineRow,
   type Occurrence,
   type TicketOpportunityTargetScope,
-  type UserId,
 } from "@stage-tracker/domain";
 import {
   buildTicketOpportunityAggregates,
-  listMyTicketOpportunityStates,
   listTicketOpportunities,
 } from "@/lib/data";
-import {
-  classifyBlock2Optional,
-  type OptionalPartBlockState,
-} from "@/app/_lib/read-state";
+import { classifyBlock1, type BlockState } from "@/app/_lib/read-state";
 import type { ScreenNow } from "@/app/_lib/now";
 
 /**
@@ -32,19 +27,6 @@ import type { ScreenNow } from "@/app/_lib/now";
  * `isPostFinalRetainedHistory` rows are kept here, not filtered out), grouped
  * into month buckets for display (the runtime's month-grouped
  * timeline).
- *
- * Same read-granularity P4 shape as home's "申し込み期限" block (PR #381
- * review finding 1): `listTicketOpportunities` is required,
- * `listMyTicketOpportunityStates` is optional and degrades `block`'s data to
- * "no personal state" (`[]`) rather than hiding the shared timeline -
- * `classifyBlock2Optional`'s own docstring in `@/app/_lib/read-state.ts`
- * has the full reasoning. The returned `optional` field (PR #381 P4
- * follow-up review finding 2) always carries the personal-state read's own
- * status, so `../_components/TicketsView.tsx` can render its `myState`
- * badge as "不明" - not silently omitted - when `optional.ok` is `false`,
- * instead of that failure being indistinguishable from every row genuinely
- * having no personal state.
- *
  * Cancellation is classified at the shared read boundary using the canonical
  * `isTicketOpportunityEffectivelyCanceled` domain function. The resulting
  * source-backed classification is carried onto each timeline row for the
@@ -71,23 +53,12 @@ export interface TicketsTimelineState {
 
 export async function loadTicketsTimeline(
   supabase: SupabaseClient<Database>,
-  userId: UserId,
   now: ScreenNow,
-): Promise<OptionalPartBlockState<TicketsTimelineState>> {
-  const [opportunitiesResult, statesResult] = await Promise.all([
-    listTicketOpportunities(supabase),
-    listMyTicketOpportunityStates(supabase, userId),
-  ]);
-
-  return classifyBlock2Optional(
-    opportunitiesResult,
-    statesResult,
-    [],
-    (opportunities, states) => {
-      const aggregates = buildTicketOpportunityAggregates(
-        opportunities,
-        states,
-      );
+): Promise<BlockState<TicketsTimelineState>> {
+  return classifyBlock1(
+    await listTicketOpportunities(supabase),
+    (opportunities) => {
+      const aggregates = buildTicketOpportunityAggregates(opportunities);
       const timelineRows = buildTicketOpportunityTimelineRows(aggregates);
       const primaryRows = selectTicketOpportunityPrimaryRows(
         timelineRows,

@@ -24,24 +24,12 @@ privacy / RLS等）は、UIより先に固めることを原則とします。
   baseline。all-day・multi-day all-day・time-bounded、free-form title、
   independent blocking、private default、entry単位のshare、owner-only
   recipient管理・entry hard deleteを含みます。
-- occurrence-level Participation / Invitation の persistence / RLS
-  baseline。Participationは `considering` / `attending`、Invitationは
-  pending-only の独立coordination stateで、accept / decline / generic
-  attending convergence によりresolve済みrowを保持しません。作成・
-  declineは専用RPC経由で、inviteeのprivate stateをinviterへ開示しません。
-- TicketOpportunity planning の persistence / RLS / typed boundary。
-  sharedな `TicketOpportunity` と target occurrence / milestone、
-  personalな `UserTicketOpportunityState`（statusは exactly
-  `planned` / `applied`）を保持します。`/tickets` と Home deadline
-  projectionがこのcurrent planning modelを利用します。
+- 参加・招待・お知らせ・個人の申込状態はアプリから撤去済みです。既存テーブルと RLS は残っています。
+- 共有の販売機会、対象公演回、日程をカタログで管理します。
 - 上記のcurrent domainは、generated `Database` typesをinfrastructure
   層だけでconsumeするtyped read/write boundaryを持ち、app UIからの
   direct Supabase table/RPC accessはlint guardrailで抑止します。
-- My Calendarは Participation + Personal Schedule を、Homeは
-  TicketOpportunity deadlines と Participation + Personal Schedule を
-  既存のtyped boundaryから合成します。MVP user-facing journeyは
-  `/calendar`、Personal Scheduleのdetail/create/edit routes、
-  `/catalog/invitations`、`/tickets`、Homeに実装済みです。
+- ホームはカタログ全体の直近の受付締切を表示します。
 - Issue #234で、従来の詳細なticket acquisition / inventory / assignment /
   ownership transfer modelをcurrent schema、runtime、専用テストから
   decommissionしました。将来の詳細な申込管理やinventoryは、
@@ -51,7 +39,7 @@ privacy / RLS等）は、UIより先に固めることを原則とします。
 [`specs/005-event-occurrence-lifecycle/spec.md`](../specs/005-event-occurrence-lifecycle/spec.md)、
 これらのうち Personal Schedule lifecycleのcurrent behaviorは
 [`specs/007-personal-schedule-lifecycle/spec.md`](../specs/007-personal-schedule-lifecycle/spec.md)、
-Occurrence Participation の current behavior は
+参加状態の廃止については
 [`specs/001-occurrence-participation/spec.md`](../specs/001-occurrence-participation/spec.md)、
 TicketOpportunity planningのcurrent behaviorは
 [`specs/008-ticket-opportunity-planning/spec.md`](../specs/008-ticket-opportunity-planning/spec.md)、

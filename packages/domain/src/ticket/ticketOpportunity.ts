@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { eventIdSchema, occurrenceIdSchema, userIdSchema } from '../ids';
+import { eventIdSchema, occurrenceIdSchema } from '../ids';
 import { instantSchema } from '../time/instant';
-import { ticketOpportunityIdSchema, userTicketOpportunityStateIdSchema } from './ids';
+import { ticketOpportunityIdSchema } from './ids';
 
 /**
  * TicketOpportunity domain model (`specs/008-ticket-opportunity-planning/spec.md`,
@@ -76,23 +76,3 @@ export const ticketOpportunityWithTargetsSchema = z
   });
 
 export type TicketOpportunityWithTargets = z.infer<typeof ticketOpportunityWithTargetsSchema>;
-
-export const userTicketOpportunityStatusSchema = z.enum(['planned', 'applied']);
-export type UserTicketOpportunityStatus = z.infer<typeof userTicketOpportunityStatusSchema>;
-
-/**
- * UserTicketOpportunityState: personal, owner-only planning state. Absence
- * of a row is the only representation of "not registered as a personal
- * planning target - it is not an application record (Spec 008's distinction
- * between an Opportunity and the absence of a planning row).
- */
-export const userTicketOpportunityStateSchema = z.object({
-  id: userTicketOpportunityStateIdSchema,
-  userId: userIdSchema,
-  opportunityId: ticketOpportunityIdSchema,
-  status: userTicketOpportunityStatusSchema,
-  createdAt: instantSchema,
-  updatedAt: instantSchema,
-});
-
-export type UserTicketOpportunityState = z.infer<typeof userTicketOpportunityStateSchema>;

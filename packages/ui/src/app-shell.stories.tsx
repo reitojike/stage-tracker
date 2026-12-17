@@ -33,7 +33,7 @@ export const Default: Story = {
 /** `/` ホームの空状態を content column に載せた例。 */
 export const WithEmptyStatePanel: Story = {
   args: {
-    children: <StatePanel variant="empty" title="期限が近い申し込みも、直近の予定もありません" />,
+    children: <StatePanel variant="empty" title="近日中の申し込み期限はありません" />,
   },
 };
 

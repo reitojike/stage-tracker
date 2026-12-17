@@ -8,32 +8,22 @@ import {
 } from "@stage-tracker/ui";
 import {
   READ_FAILURE_RETRY_HINT_JA,
-  type OptionalPartBlockState,
+  type BlockState,
 } from "@/app/_lib/read-state";
-import {
-  ticketPersonalStateBadgeDisplay,
-  ticketTargetScopeLabel,
-} from "@/app/_lib/ticket-display";
+import { ticketTargetScopeLabel } from "@/app/_lib/ticket-display";
 import {
   formatMilestoneTypeJa,
   formatMilestoneWhenJa,
 } from "@/app/_lib/ticket-milestone-format";
 import type { SelectedTicket } from "../_lib/selected-ticket";
-import { TicketOpportunityStateControls } from "./TicketOpportunityStateControls";
 
 export function SelectedTicketView({
   state,
 }: {
-  readonly state: OptionalPartBlockState<SelectedTicket | null>;
+  readonly state: BlockState<SelectedTicket | null>;
 }) {
-  const { block, optional } = state;
-  const selected = block.variant === "populated" ? block.data : null;
+  const selected = state.variant === "populated" ? state.data : null;
   const opportunity = selected?.detail.opportunityWithTargets.opportunity;
-  const personalStateUnknown = !optional.ok;
-  const ownBadge =
-    selected === null
-      ? null
-      : ticketPersonalStateBadgeDisplay(selected.myState, personalStateUnknown);
   const sourceUrl =
     opportunity?.sourceUrl && isRenderableHttpUrl(opportunity.sourceUrl)
       ? opportunity.sourceUrl
@@ -115,26 +105,6 @@ export function SelectedTicketView({
               受付の日程情報はありません
             </p>
           )}
-          <div className="flex flex-col items-start gap-sm">
-            {ownBadge !== null ? (
-              <Badge variant={ownBadge.variant}>
-                {personalStateUnknown ? "自分の申込状態：不明" : ownBadge.label}
-              </Badge>
-            ) : (
-              <p className="text-body-sm text-muted-foreground">自分：未登録</p>
-            )}
-            {personalStateUnknown ? (
-              <p role="alert" className="text-body-sm text-muted-foreground">
-                申し込み状態を確認できません。{READ_FAILURE_RETRY_HINT_JA}
-              </p>
-            ) : selected.canChangeState ? (
-              <TicketOpportunityStateControls
-                key={opportunity.id}
-                opportunityId={opportunity.id}
-                initialState={selected.myState}
-              />
-            ) : null}
-          </div>
           <LinkButton
             href={`/catalog/events/${opportunity.eventId}`}
             variant="outline"
@@ -145,18 +115,18 @@ export function SelectedTicketView({
       ) : (
         <StatePanel
           variant={
-            block.variant === "empty"
+            state.variant === "empty"
               ? "unavailable"
-              : block.variant === "populated"
+              : state.variant === "populated"
                 ? "unavailable"
-                : block.variant
+                : state.variant
           }
           title={
-            block.variant === "empty"
+            state.variant === "empty"
               ? "受付が見つかりません"
               : "チケット受付を読み込めませんでした"
           }
-          {...(block.variant === "error"
+          {...(state.variant === "error"
             ? { description: READ_FAILURE_RETRY_HINT_JA }
             : {})}
         />

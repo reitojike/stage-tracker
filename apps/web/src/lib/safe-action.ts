@@ -38,8 +38,6 @@ export const actionClient = createSafeActionClient({
  * `unauthenticated` kind の `ActionError` を投げる。取得できた Supabase
  * client と検証済みの `userId` は `ctx` 経由で action 本体へ渡し、action 内で
  * client を作り直したり identity を再検証したりしなくてよいようにする。
- * Invitation の self-invite pre-check に必要な email だけは
- * `userEmail` として bounded に渡す。
  *
  * Actions do not replace the database's permission boundary: DB (RLS/RPC
  * membership checks) remains responsible for authorization. ここでの認証チェックは
@@ -72,7 +70,6 @@ export const authActionClient = actionClient.use(async ({ next }) => {
     ctx: {
       supabase,
       userId: parsedUserId.data,
-      userEmail: user.email ?? null,
     },
   });
 });

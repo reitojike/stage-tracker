@@ -267,14 +267,12 @@ describe('buildTicketOpportunityTimelineRows', () => {
           dateMilestone(1, 'application_open', '2026-03-05'),
           dateMilestone(2, 'application_close', '2026-03-10'),
         ],
-        myState: 'planned',
       },
       {
         opportunityId: oppId(2),
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(3, 'result_announcement', '2026-03-07')],
-        myState: null,
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -285,7 +283,7 @@ describe('buildTicketOpportunityTimelineRows', () => {
     ]);
   });
 
-  it('marks exactly the chronologically-earliest row per opportunity as isFirstRowForOpportunity', () => {
+  it('orders milestones within an opportunity', () => {
     const aggregates: TicketOpportunityAggregate[] = [
       {
         opportunityId: oppId(1),
@@ -295,30 +293,10 @@ describe('buildTicketOpportunityTimelineRows', () => {
           dateMilestone(1, 'application_close', '2026-03-10'),
           dateMilestone(2, 'application_open', '2026-03-05'),
         ],
-        myState: null,
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
-    const firstRows = rows.filter((row) => row.isFirstRowForOpportunity);
-    expect(firstRows).toHaveLength(1);
-    expect(firstRows[0]?.milestone.id).toBe(milestoneId(2));
-  });
-
-  it('carries myState identically across every row of the same opportunity', () => {
-    const aggregates: TicketOpportunityAggregate[] = [
-      {
-        opportunityId: oppId(1),
-        eventId,
-        displayName: 'FC先行',
-        milestones: [
-          dateMilestone(1, 'application_open', '2026-03-05'),
-          dateMilestone(2, 'application_close', '2026-03-10'),
-        ],
-        myState: 'applied',
-      },
-    ];
-    const rows = buildTicketOpportunityTimelineRows(aggregates);
-    expect(rows.every((row) => row.myState === 'applied')).toBe(true);
+    expect(rows.map((row) => row.milestone.id)).toEqual([milestoneId(2), milestoneId(1)]);
   });
 
   it('carries displayName per row, disambiguating two Opportunities that would otherwise collapse to the same "milestone type + date" (PR #381 review finding 2)', () => {
@@ -328,14 +306,12 @@ describe('buildTicketOpportunityTimelineRows', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(1, 'application_close', '2026-03-10')],
-        myState: null,
       },
       {
         opportunityId: oppId(2),
         eventId,
         displayName: '一般発売',
         milestones: [dateMilestone(2, 'application_close', '2026-03-10')],
-        myState: null,
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -350,7 +326,6 @@ describe('buildTicketOpportunityTimelineRows', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [],
-        myState: null,
       },
     ];
     expect(buildTicketOpportunityTimelineRows(aggregates)).toEqual([]);
@@ -372,7 +347,6 @@ describe('selectTicketOpportunityPrimaryRows - non-past preference', () => {
           dateMilestone(2, 'application_close', '2026-03-10'), // non-past
           dateMilestone(3, 'result_announcement', '2026-03-20'), // non-past, later
         ],
-        myState: 'planned',
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -389,7 +363,6 @@ describe('selectTicketOpportunityPrimaryRows - non-past preference', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(1, 'application_close', '2026-01-01')],
-        myState: 'applied',
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -406,7 +379,6 @@ describe('selectTicketOpportunityPrimaryRows - post-final retention boundary', (
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(1, 'application_close', '2026-03-01')],
-        myState: 'applied',
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -415,7 +387,6 @@ describe('selectTicketOpportunityPrimaryRows - post-final retention boundary', (
     const primary = selectTicketOpportunityPrimaryRows(rows, nowInstant, today);
     expect(primary).toHaveLength(1);
     expect(primary[0]?.isPostFinalRetainedHistory).toBe(true);
-    expect(primary[0]?.isFirstRowForOpportunity).toBe(true);
   });
 
   it('drops the final row the day after the retention boundary (day 8)', () => {
@@ -425,7 +396,6 @@ describe('selectTicketOpportunityPrimaryRows - post-final retention boundary', (
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(1, 'application_close', '2026-03-01')],
-        myState: 'applied',
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -453,7 +423,6 @@ describe('selectTicketOpportunityPrimaryRows - final row tracked by final day, n
           windowMilestone(1, 'payment_window', '2026-03-01T00:00:00Z', '2026-03-20T00:00:00Z'),
           dateMilestone(2, 'application_close', '2026-03-05'),
         ],
-        myState: 'applied',
       },
     ];
     const rows = buildTicketOpportunityTimelineRows(aggregates);
@@ -475,14 +444,12 @@ describe('selectTicketOpportunityPrimaryRows - result re-sorted chronologically'
       eventId,
       displayName: 'FC先行',
       milestones: [dateMilestone(1, 'application_close', '2026-03-15')],
-      myState: 'planned',
     };
     const retainedAggregate: TicketOpportunityAggregate = {
       opportunityId: oppId(2),
       eventId,
       displayName: 'FC先行',
       milestones: [dateMilestone(2, 'application_close', '2026-03-01')],
-      myState: 'applied',
     };
     const rows = buildTicketOpportunityTimelineRows([currentAggregate, retainedAggregate]);
     const nowInstant = instantSchema.parse('2026-03-06T00:00:00Z');
@@ -505,14 +472,12 @@ describe('groupTicketOpportunityTimelineRowsByMonth', () => {
           dateMilestone(1, 'application_open', '2026-03-01'),
           dateMilestone(2, 'application_close', '2026-03-10'),
         ],
-        myState: null,
       },
       {
         opportunityId: oppId(2),
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(3, 'sale_start', '2026-04-01')],
-        myState: null,
       },
     ]);
     const groups = groupTicketOpportunityTimelineRowsByMonth(rows);
@@ -535,7 +500,6 @@ describe('groupTicketOpportunityTimelineRowsByMonth', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(1, 'application_open', '2026-03-01')],
-        myState: null,
       },
     ])[0];
     const aprilRow = buildTicketOpportunityTimelineRows([
@@ -544,7 +508,6 @@ describe('groupTicketOpportunityTimelineRowsByMonth', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(2, 'application_open', '2026-04-01')],
-        myState: null,
       },
     ])[0];
     const marchRowB = buildTicketOpportunityTimelineRows([
@@ -553,7 +516,6 @@ describe('groupTicketOpportunityTimelineRowsByMonth', () => {
         eventId,
         displayName: 'FC先行',
         milestones: [dateMilestone(3, 'application_open', '2026-03-15')],
-        myState: null,
       },
     ])[0];
     if (marchRowA === undefined || aprilRow === undefined || marchRowB === undefined) {
@@ -574,21 +536,18 @@ describe('groupTicketOpportunityTimelineRowsByMonth', () => {
         milestones: [
           windowMilestone(1, 'payment_window', '2026-09-28T00:00:00Z', '2026-10-03T00:00:00Z'),
         ],
-        myState: null,
       },
       {
         opportunityId: oppId(2),
         eventId,
         displayName: '一般発売',
         milestones: [dateMilestone(2, 'application_close', '2026-09-30')],
-        myState: null,
       },
       {
         opportunityId: oppId(3),
         eventId,
         displayName: '一般発売',
         milestones: [dateMilestone(3, 'sale_start', '2026-10-02')],
-        myState: null,
       },
     ]);
 

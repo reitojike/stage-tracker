@@ -88,7 +88,7 @@ async function activateLinkWithKeyboard(
   throw new Error("Keyboard tab order did not reach the requested filter link");
 }
 
-test("Home selected receipt, official source, history and owner state isolation", async ({
+test("Home selected receipt, official source, history and shared catalog access", async ({
   page,
   context,
   baseURL,
@@ -164,26 +164,6 @@ test("Home selected receipt, official source, history and owner state isolation"
         },
       ]);
     expect(milestoneError).toBeNull();
-    const { error: ownError } = await admin
-      .from("user_ticket_opportunity_states")
-      .insert([
-        { user_id: actor.userId, opportunity_id: a, status: "planned" },
-        { user_id: actor.userId, opportunity_id: b, status: "applied" },
-        { user_id: actor.userId, opportunity_id: old, status: "planned" },
-        { user_id: recipient.userId, opportunity_id: a, status: "applied" },
-      ]);
-    expect(ownError).toBeNull();
-    const snapshotStates = async () => {
-      const result = await admin
-        .from("user_ticket_opportunity_states")
-        .select("user_id,opportunity_id,status,updated_at")
-        .in("user_id", [actor.userId, recipient.userId])
-        .order("user_id")
-        .order("opportunity_id");
-      expect(result.error).toBeNull();
-      return result.data;
-    };
-    const before = await snapshotStates();
     await context.route(source, (route) =>
       route.fulfill({
         contentType: "text/html",
@@ -194,6 +174,12 @@ test("Home selected receipt, official source, history and owner state isolation"
     const href = `/tickets?opportunity=${a}`;
     const home = page.locator(`a[href="${href}"]`);
     await expect(home).toHaveCount(1);
+    await expect(
+      page.locator(`a[href="/tickets?opportunity=${b}"]`),
+    ).toHaveCount(1);
+    await expect(
+      page.locator(`a[href="/tickets?opportunity=${old}"]`),
+    ).toHaveCount(0);
     const longEventTitle = home.getByText(eventTitle, { exact: true });
     const longOpportunityName = home.getByText(opportunityName, {
       exact: true,
@@ -239,9 +225,6 @@ test("Home selected receipt, official source, history and owner state isolation"
     );
     const receipt = page.getByRole("region", { name: "選択した受付" });
     await expect(receipt).toBeVisible();
-    await expect(
-      receipt.getByText("自分：申込予定", { exact: true }),
-    ).toBeVisible();
     await expect(receipt.getByText("受付締切", { exact: true })).toBeVisible();
     await expect(receipt.getByText("当落発表", { exact: true })).toBeVisible();
     const official = page.getByRole("link", { name: "公式情報を開く" });
@@ -304,9 +287,7 @@ test("Home selected receipt, official source, history and owner state isolation"
     await page.goBack();
     await expect(receipt).toBeVisible();
     await page.reload();
-    await expect(
-      receipt.getByText("自分：申込予定", { exact: true }),
-    ).toBeVisible();
+    await expect(receipt).toBeVisible();
     await page.goBack();
     await expect(home).toBeVisible();
     await page.goForward();
@@ -322,21 +303,12 @@ test("Home selected receipt, official source, history and owner state isolation"
     await page.goBack();
     await expect(receipt).toBeVisible();
 
-    // Address navigation A→B→A exercises distinct public identity and saved owner state.
+    // Address navigation A→B→A exercises distinct public identity.
     await page.goto(`/tickets?opportunity=${b}&view=past`);
-    await expect(
-      receipt.getByText("自分：申込済み", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      receipt.getByRole("button", { name: "申し込む予定に戻す" }),
-    ).toBeVisible();
-    await expect(
-      receipt.getByRole("button", { name: "申し込み済みにする" }),
-    ).toHaveCount(0);
+    await expect(receipt.getByText("当落発表", { exact: true })).toHaveCount(0);
+    await expect(receipt.getByText("受付締切", { exact: true })).toBeVisible();
     await page.goBack();
-    await expect(
-      receipt.getByText("自分：申込予定", { exact: true }),
-    ).toBeVisible();
+    await expect(receipt.getByText("当落発表", { exact: true })).toBeVisible();
     await page.goto(`/tickets?opportunity=${old}`);
     await expect(receipt.getByText("受付終了", { exact: true })).toBeVisible();
     await expect(receipt.getByRole("button")).toHaveCount(0);
@@ -364,59 +336,21 @@ test("Home selected receipt, official source, history and owner state isolation"
       ).toBeVisible();
       await completeMagicLinkSignIn(shared, recipient.email);
       await shared.goto(href);
-      await expect(
-        shared.getByText("自分：申込済み", { exact: true }),
-      ).toBeVisible();
+      await expect(shared.getByText("当落発表", { exact: true })).toBeVisible();
       await shared.goto(`/tickets?opportunity=${b}`);
-      await expect(
-        shared.getByText("自分：未登録", { exact: true }),
-      ).toBeVisible();
+      await expect(shared.getByText("受付締切", { exact: true })).toBeVisible();
     } finally {
       await sharedContext.close();
     }
 
-    const beforeFilterNavigation = await snapshotStates();
     await page.goto("/tickets?view=upcoming");
-    const plannedFilter = page.getByRole("link", {
-      name: "自分の申込予定",
-      exact: true,
-    });
-    await activateLinkWithKeyboard(page, plannedFilter);
-    await page.waitForURL(
-      (url) =>
-        url.pathname === "/tickets" &&
-        url.searchParams.get("view") === "planned",
+    await activateLinkWithKeyboard(
+      page,
+      page.getByRole("link", { name: "過去（7日）" }),
     );
     await expect(
-      page.getByRole("link", { name: "自分の申込予定", exact: true }),
+      page.getByRole("link", { name: "過去（7日）" }),
     ).toHaveAttribute("aria-current", "page");
-    const plannedFilterUrl = page.url();
-
-    await page.goto("/tickets?view=upcoming");
-    const appliedFilter = page.getByRole("link", {
-      name: "自分の申込済み",
-      exact: true,
-    });
-    await activateLinkWithKeyboard(page, appliedFilter);
-    await page.waitForURL(
-      (url) =>
-        url.pathname === "/tickets" &&
-        url.searchParams.get("view") === "applied",
-    );
-    await expect(
-      page.getByRole("link", { name: "自分の申込済み", exact: true }),
-    ).toHaveAttribute("aria-current", "page");
-
-    const afterFilterNavigation = await snapshotStates();
-    expect(afterFilterNavigation).toEqual(beforeFilterNavigation);
-    observations.keyboardFilters = {
-      plannedUrl: plannedFilterUrl,
-      appliedUrl: page.url(),
-      stateUnchanged: true,
-    };
-
-    expect(await snapshotStates()).toEqual(before);
-    observations.stateUnchanged = true;
   } finally {
     await writeFile(
       testInfo.outputPath("observations.json"),

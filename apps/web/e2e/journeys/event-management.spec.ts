@@ -46,8 +46,7 @@ test("event management: a designated catalog creator creates and edits an event"
 
     // Create (occurrence-less: Spec 005 allows a valid Event with zero
     // Occurrences, so this journey leaves the occurrence fields
-    // blank rather than duplicating `participation.spec.ts`'s occurrence
-    // setup).
+    // blank).
     await page.goto("/catalog/events/new");
     await page.getByLabel("タイトル").fill(title);
     await page.getByLabel("開始日").fill(tokyoDate);
@@ -107,10 +106,7 @@ test("event management: a designated catalog creator creates and edits an event"
   } finally {
     await viewerContext?.close();
     if (eventId !== null) {
-      // No occurrence was ever created for this event, so a plain delete
-      // (no participation/invitation rows to clear first) is enough -
-      // unlike `participation.spec.ts`/`invitation.spec.ts`'s
-      // `cleanupSeededEvent`.
+      // The event has no child occurrences.
       const { error } = await admin.from("events").delete().eq("id", eventId);
       if (error) {
         console.warn(

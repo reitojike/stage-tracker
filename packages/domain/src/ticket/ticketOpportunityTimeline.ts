@@ -7,7 +7,6 @@ import {
 import { instantToTokyoCalendarDate, tokyoCalendarDayRangeUtc } from '../time/tokyoConversion';
 import type { TicketOpportunityId } from './ids';
 import type { TicketOpportunityMilestone } from './ticketOpportunityMilestone';
-import type { UserTicketOpportunityStatus } from './ticketOpportunity';
 import type { EventId } from '../ids';
 
 /**
@@ -60,7 +59,7 @@ import type { EventId } from '../ids';
  * implementation identifier. */
 export const TICKET_POST_FINAL_RETENTION_DAYS = 7;
 
-/** Home shows planned application deadlines from today through this many
+/** Home shows catalog application deadlines from today through this many
  * Asia/Tokyo calendar days ahead, inclusive. */
 export const HOME_TICKET_DEADLINE_WINDOW_DAYS = 14;
 
@@ -174,9 +173,7 @@ export function isTicketOpportunityPostFinalRetained(
   return daysSinceFinal <= TICKET_POST_FINAL_RETENTION_DAYS;
 }
 
-/** One Opportunity's full milestone set plus the caller's own personal
- * planning state for it - the minimal input `buildTicketOpportunityTimelineRows`
- * needs. A missing milestone (one the source never gave) is represented by
+/** One Opportunity and its milestones. A missing milestone is represented by
  * its absence from `milestones`, never a placeholder entry.
  *
  * `displayName` (PR #381 review finding 2) is carried through so a caller
@@ -195,7 +192,6 @@ export interface TicketOpportunityAggregate {
   readonly eventId: EventId;
   readonly displayName: string;
   readonly milestones: readonly TicketOpportunityMilestone[];
-  readonly myState: UserTicketOpportunityStatus | null;
 }
 
 export interface TicketOpportunityTimelineRow {
@@ -207,15 +203,6 @@ export interface TicketOpportunityTimelineRow {
   readonly displayName: string;
   readonly milestone: TicketOpportunityMilestone;
   readonly sortInstant: Instant;
-  /** The caller's own planning state for this row's Opportunity - identical
-   * across every row of the same Opportunity, since it comes from the same
-   * single per-Opportunity `myState`. */
-  readonly myState: UserTicketOpportunityStatus | null;
-  /** True for exactly the chronologically-earliest row of this Opportunity
-   * among the rows returned by the same call - lets a caller place a
-   * once-per-Opportunity control (e.g. the personal-state mutation UI) on
-   * only one row. */
-  readonly isFirstRowForOpportunity: boolean;
   /** True only for a row `selectTicketOpportunityPrimaryRows` synthesizes as
    * bounded post-final terminal history - always false on every row
    * `buildTicketOpportunityTimelineRows` itself produces (that function has
@@ -247,14 +234,6 @@ function sortTimelineRowsChronologically(
  * Builds the flattened, globally chronologically-sorted timeline row list -
  * every Opportunity's every milestone, one row each, sorted ascending by
  * `sortInstant` with the milestone id as a stable tie-breaker.
- *
- * `isFirstRowForOpportunity` is derived by scanning the fully-sorted list
- * once and marking the first row encountered per `opportunityId`: because
- * `sorted` is globally sorted ascending, any subsequence of it restricted to
- * one `opportunityId` is itself sorted ascending (a property of filtering a
- * sorted sequence, independent of the original insertion order) - so "first
- * encountered while scanning `sorted`" is exactly that Opportunity's
- * chronologically-earliest row.
  */
 export function buildTicketOpportunityTimelineRows(
   aggregates: readonly TicketOpportunityAggregate[],
@@ -269,23 +248,12 @@ export function buildTicketOpportunityTimelineRows(
         displayName: aggregate.displayName,
         milestone,
         sortInstant: ticketOpportunityMilestoneSortInstant(milestone),
-        myState: aggregate.myState,
-        isFirstRowForOpportunity: false,
         isPostFinalRetainedHistory: false,
       });
     }
   }
 
-  const sorted = sortTimelineRowsChronologically(unsorted);
-
-  const seenOpportunityIds = new Set<TicketOpportunityId>();
-  return sorted.map((row) => {
-    if (seenOpportunityIds.has(row.opportunityId)) {
-      return row;
-    }
-    seenOpportunityIds.add(row.opportunityId);
-    return { ...row, isFirstRowForOpportunity: true };
-  });
+  return sortTimelineRowsChronologically(unsorted);
 }
 
 /**
@@ -351,7 +319,7 @@ export function selectTicketOpportunityPrimaryRows(
       continue;
     }
     selectedOpportunityIds.add(row.opportunityId);
-    selected.push({ ...row, isFirstRowForOpportunity: true, isPostFinalRetainedHistory: false });
+    selected.push({ ...row, isPostFinalRetainedHistory: false });
   }
 
   for (const [opportunityId, finalRow] of finalRowByOpportunityId) {
@@ -365,7 +333,6 @@ export function selectTicketOpportunityPrimaryRows(
     if (isTicketOpportunityPostFinalRetained(finalRow.milestone, todayTokyoDate)) {
       selected.push({
         ...finalRow,
-        isFirstRowForOpportunity: true,
         isPostFinalRetainedHistory: true,
       });
     }

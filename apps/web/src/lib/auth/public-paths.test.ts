@@ -18,7 +18,7 @@ describe("PUBLIC_PATHS / isPublicPath", () => {
       "/catalog/events/new",
       "/mypage",
       "/mypage/schedule-contacts",
-      "/catalog/invitations",
+      "/catalog/imports",
       "/tickets",
       "/schedule/new",
       "/api/foo",

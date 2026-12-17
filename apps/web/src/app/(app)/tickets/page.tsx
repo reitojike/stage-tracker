@@ -55,15 +55,10 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
     );
   }
   if (selection.kind === "selected") {
-    const state = await loadSelectedTicket(
-      supabase,
-      userResult.value,
-      selection.id,
-      now,
-    );
+    const state = await loadSelectedTicket(supabase, selection.id, now);
     return <SelectedTicketView state={state} />;
   }
-  const state = await loadTicketsTimeline(supabase, userResult.value, now);
+  const state = await loadTicketsTimeline(supabase, now);
 
   return (
     <TicketsView

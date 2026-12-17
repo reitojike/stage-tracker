@@ -57,7 +57,6 @@ describe("affected read-surface contracts", () => {
       "/catalog",
       "/tickets",
       "/",
-      "/catalog/invitations",
     ]);
   });
 
@@ -71,40 +70,6 @@ describe("affected read-surface contracts", () => {
     ]);
   });
 
-  it("makes generic attending and invitation accept share convergence surfaces", () => {
-    const genericAttending = affectedReadSurfaces.participationWrite(
-      EVENT_ID,
-      "attending",
-    );
-    expect(genericAttending.slice(1)).toEqual(
-      affectedReadSurfaces.participationConvergence(),
-    );
-    expect(revalidatedPaths(genericAttending)).toEqual([
-      `/catalog/events/${EVENT_ID}`,
-      "/",
-      "/catalog/invitations",
-      "/mypage",
-    ]);
-  });
-
-  it("does not add invitation or mypage invalidation to non-attending choices", () => {
-    expect(
-      revalidatedPaths(
-        affectedReadSurfaces.participationWrite(EVENT_ID, "considering"),
-      ),
-    ).toEqual([`/catalog/events/${EVENT_ID}`, "/"]);
-  });
-
-  it("uses the same pending-invitation contract for create and decline", () => {
-    expect(affectedReadSurfaces.invitationCreate()).toEqual(
-      affectedReadSurfaces.invitationDecline(),
-    );
-    expect(revalidatedPaths(affectedReadSurfaces.invitationCreate())).toEqual([
-      "/catalog/invitations",
-      "/mypage",
-    ]);
-  });
-
   it("materializes dynamic schedule paths without broad route patterns", () => {
     expect(
       revalidatedPaths(affectedReadSurfaces.scheduleEntryWrite(ENTRY_ID)),
@@ -112,15 +77,6 @@ describe("affected read-surface contracts", () => {
     expect(revalidatePathMock.mock.calls).not.toContainEqual([
       "/(app)/schedule/[entryId]",
       "page",
-    ]);
-  });
-
-  it("revalidates the Notifications page and only the authenticated AppShell layout after a read", () => {
-    revalidatedPaths(affectedReadSurfaces.notificationRead());
-
-    expect(revalidatePathMock.mock.calls).toEqual([
-      ["/notifications"],
-      ["/(app)", "layout"],
     ]);
   });
 });

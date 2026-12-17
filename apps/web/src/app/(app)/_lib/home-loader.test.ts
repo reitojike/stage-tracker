@@ -1,14 +1,11 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { userIdSchema } from "@stage-tracker/domain";
+
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import { resolveScreenNow } from "@/app/_lib/now";
-import {
-  loadHomeTicketDeadlines,
-  loadHomeUpcomingSchedule,
-} from "./home-loader";
+import { loadHomeTicketDeadlines } from "./home-loader";
 
 const SUPABASE_URL = "https://example-project.supabase.test";
 const REST_URL = `${SUPABASE_URL}/rest/v1`;
@@ -23,9 +20,7 @@ afterEach(() => {
   server.resetHandlers();
 });
 
-const USER_ID = userIdSchema.parse("11111111-1111-4111-8111-111111111111");
 const EVENT_ID = "22222222-2222-4222-8222-222222222222";
-const OCCURRENCE_ID = "33333333-3333-4333-8333-333333333333";
 const OPPORTUNITY_ID = "44444444-4444-4444-8444-444444444444";
 const FIXTURE_STAMP = "2026-01-01T00:00:00Z";
 
@@ -37,7 +32,6 @@ type HomeDeadlineFixture = {
     | "result_announcement"
     | "sale_start"
     | "payment_window";
-  readonly state?: "planned" | "applied";
   readonly canceled?: boolean;
 } & (
   | { readonly temporalPrecision: "date"; readonly value: string }
@@ -49,11 +43,10 @@ type HomeDeadlineFixture = {
     }
 );
 
-function fixtureId(kind: "opportunity" | "milestone" | "state", index: number) {
+function fixtureId(kind: "opportunity" | "milestone", index: number) {
   const prefix = {
     opportunity: "44444444-4444-4444-8444-",
     milestone: "55555555-5555-4555-8555-",
-    state: "88888888-8888-4888-8888-",
   }[kind];
   return `${prefix}${String(index + 1).padStart(12, "0")}`;
 }
@@ -89,20 +82,6 @@ function useHomeDeadlineFixtures(fixtures: readonly HomeDeadlineFixture[]) {
     ticket_opportunity_target_occurrences: [],
     ticket_opportunity_milestones: [milestones[index]],
   }));
-  const states = fixtures.flatMap((fixture, index) =>
-    fixture.state === undefined
-      ? []
-      : [
-          {
-            id: fixtureId("state", index),
-            user_id: USER_ID,
-            opportunity_id: fixtureId("opportunity", index),
-            status: fixture.state,
-            created_at: FIXTURE_STAMP,
-            updated_at: FIXTURE_STAMP,
-          },
-        ],
-  );
 
   server.use(
     http.get(`${REST_URL}/ticket_opportunities`, () =>
@@ -122,16 +101,6 @@ function useHomeDeadlineFixtures(fixtures: readonly HomeDeadlineFixture[]) {
             milestones.length === 0
               ? "*/0"
               : `0-${milestones.length - 1}/${milestones.length}`,
-        },
-      }),
-    ),
-    http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-      HttpResponse.json(states, {
-        headers: {
-          "content-range":
-            states.length === 0
-              ? "*/0"
-              : `0-${states.length - 1}/${states.length}`,
         },
       }),
     ),
@@ -171,67 +140,32 @@ beforeEach(() => {
 // ever accidentally treated as already past.
 const NOW = resolveScreenNow(Date.parse("2026-03-01T00:00:00Z"));
 
-function eventRow(overrides: Partial<Record<string, unknown>> = {}) {
-  return {
-    id: EVENT_ID,
-    owner_id: USER_ID,
-    title: "テスト公演",
-    venue: null,
-    source_url: null,
-    memo: null,
-    starts_on: "2026-03-10",
-    ends_on: "2026-03-20",
-    canceled_at: null,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-    ...overrides,
-  };
-}
-
-function occurrenceRow(overrides: Partial<Record<string, unknown>> = {}) {
-  return {
-    id: OCCURRENCE_ID,
-    event_id: EVENT_ID,
-    starts_at: "2026-03-15T10:00:00Z",
-    ends_at: null,
-    doors_at: null,
-    canceled_at: null,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-    ...overrides,
-  };
-}
-
 describe("loadHomeTicketDeadlines", () => {
-  it("includes only planned application closes and excludes canceled, applied, untracked, and other milestone types", async () => {
+  it("includes all active application closes and excludes canceled and other milestone types", async () => {
     useHomeDeadlineFixtures([
       {
-        label: "planned-close",
+        label: "close-a",
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "planned",
       },
       {
         label: "sale-start",
         milestoneType: "sale_start",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "planned",
       },
       {
         label: "result",
         milestoneType: "result_announcement",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "planned",
       },
       {
         label: "application-open",
         milestoneType: "application_open",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "planned",
       },
       {
         label: "payment-window",
@@ -239,17 +173,15 @@ describe("loadHomeTicketDeadlines", () => {
         temporalPrecision: "window",
         startsAt: "2026-03-02T00:00:00Z",
         endsAt: "2026-03-02T02:00:00Z",
-        state: "planned",
       },
       {
-        label: "applied-close",
+        label: "close-b",
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "applied",
       },
       {
-        label: "untracked-close",
+        label: "close-c",
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
@@ -259,7 +191,6 @@ describe("loadHomeTicketDeadlines", () => {
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-02T00:00:00Z",
-        state: "planned",
         canceled: true,
       },
       {
@@ -267,14 +198,12 @@ describe("loadHomeTicketDeadlines", () => {
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-02-28T23:59:59Z",
-        state: "planned",
       },
       {
         label: "outside-window-close",
         milestoneType: "application_close",
         temporalPrecision: "date",
         value: "2026-03-16",
-        state: "planned",
       },
       {
         label: "expired-window-close",
@@ -282,20 +211,17 @@ describe("loadHomeTicketDeadlines", () => {
         temporalPrecision: "window",
         startsAt: "2026-02-28T21:00:00Z",
         endsAt: "2026-02-28T23:59:59Z",
-        state: "planned",
       },
     ]);
 
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
+    const state = await loadHomeTicketDeadlines(createTestClient(), NOW);
 
-    expect(state.block.variant).toBe("populated");
-    if (state.block.variant === "populated") {
-      expect(state.block.data.map(({ eventTitle }) => eventTitle)).toEqual([
-        "planned-close",
+    expect(state.variant).toBe("populated");
+    if (state.variant === "populated") {
+      expect(state.data.map(({ eventTitle }) => eventTitle)).toEqual([
+        "close-a",
+        "close-b",
+        "close-c",
       ]);
     }
   });
@@ -307,14 +233,12 @@ describe("loadHomeTicketDeadlines", () => {
         milestoneType: "application_close",
         temporalPrecision: "date",
         value: "2026-03-01",
-        state: "planned",
       },
       {
         label: "instant-after-now",
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-01T00:00:01Z",
-        state: "planned",
       },
       {
         label: "window-containing-now",
@@ -322,21 +246,18 @@ describe("loadHomeTicketDeadlines", () => {
         temporalPrecision: "window",
         startsAt: "2026-02-28T23:30:00Z",
         endsAt: "2026-03-01T01:00:00Z",
-        state: "planned",
       },
       {
         label: "last-day-date",
         milestoneType: "application_close",
         temporalPrecision: "date",
         value: "2026-03-15",
-        state: "planned",
       },
       {
         label: "last-day-instant",
         milestoneType: "application_close",
         temporalPrecision: "datetime",
         value: "2026-03-15T14:59:59Z",
-        state: "planned",
       },
       {
         label: "last-day-window",
@@ -344,26 +265,20 @@ describe("loadHomeTicketDeadlines", () => {
         temporalPrecision: "window",
         startsAt: "2026-03-15T14:30:00Z",
         endsAt: "2026-03-15T14:45:00Z",
-        state: "planned",
       },
       {
         label: "day-after-window",
         milestoneType: "application_close",
         temporalPrecision: "date",
         value: "2026-03-16",
-        state: "planned",
       },
     ]);
 
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
+    const state = await loadHomeTicketDeadlines(createTestClient(), NOW);
 
-    expect(state.block.variant).toBe("populated");
-    if (state.block.variant === "populated") {
-      expect(state.block.data.map(({ eventTitle }) => eventTitle)).toEqual([
+    expect(state.variant).toBe("populated");
+    if (state.variant === "populated") {
+      expect(state.data.map(({ eventTitle }) => eventTitle)).toEqual([
         "today-date",
         "instant-after-now",
         "window-containing-now",
@@ -374,7 +289,7 @@ describe("loadHomeTicketDeadlines", () => {
     }
   });
 
-  it("is populated when both the shared opportunities and personal state reads succeed", async () => {
+  it("is populated when the catalog read succeeds", async () => {
     server.use(
       http.get(`${REST_URL}/ticket_opportunities`, () =>
         HttpResponse.json(
@@ -457,213 +372,35 @@ describe("loadHomeTicketDeadlines", () => {
           { headers: { "content-range": "0-1/2" } },
         ),
       ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "88888888-8888-4888-8888-888888888888",
-              user_id: USER_ID,
-              opportunity_id: OPPORTUNITY_ID,
-              status: "planned",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
     );
 
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.block.variant).toBe("populated");
-    expect(state.optional).toEqual({ ok: true });
-    if (state.block.variant === "populated") {
-      expect(state.block.data).toHaveLength(1);
-      expect(state.block.data[0]?.row.opportunityId).toBe(OPPORTUNITY_ID);
-      expect(state.block.data[0]?.row.milestone.milestoneType).toBe(
-        "application_close",
-      );
-      expect(state.block.data[0]?.row.myState).toBe("planned");
-    }
-  });
-
-  it("is empty when both reads succeed with 0 rows", async () => {
-    server.use(
-      http.get(`${REST_URL}/ticket_opportunities`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
-      ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
-      ),
-    );
-
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state).toEqual({
-      block: { variant: "empty" },
-      optional: { ok: true },
-    });
-  });
-
-  it("is unavailable when the shared catalog read is permission-denied, independent of the personal-state read", async () => {
-    server.use(
-      http.get(`${REST_URL}/ticket_opportunities`, () =>
-        HttpResponse.json(
-          { message: "denied", details: "", hint: "", code: "42501" },
-          { status: 403 },
-        ),
-      ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
-      ),
-    );
-
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.block.variant).toBe("unavailable");
-  });
-
-  it("does not return actionable deadlines when the personal-state read fails", async () => {
-    // PR #381 review finding 1: `listTicketOpportunities` is required,
-    // `listMyTicketOpportunityStates` is optional
-    // (`classifyBlock2Optional`) - a failure fetching the caller's own
-    // planning state must not hide the shared opportunity read, but Home's
-    // personal deadline projection must remain empty until that state is known.
-    //
-    // PR #381 P4 follow-up review finding 2: `state.optional` must report
-    // the personal-state read's real failure, so an empty projection remains
-    // distinguishable from a successful 0-row state read.
-    server.use(
-      http.get(`${REST_URL}/ticket_opportunities`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: OPPORTUNITY_ID,
-              event_id: EVENT_ID,
-              target_scope: "event_wide",
-              display_name: "一般発売",
-              source_key: "src-1",
-              source_url: null,
-              memo: null,
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              events: {
-                title: "テスト公演",
-                venue: null,
-                canceled_at: null,
-              },
-              ticket_opportunity_target_occurrences: [],
-              ticket_opportunity_milestones: [
-                {
-                  id: "55555555-5555-4555-8555-555555555555",
-                  opportunity_id: OPPORTUNITY_ID,
-                  milestone_type: "application_close",
-                  temporal_precision: "datetime",
-                  date_value: null,
-                  at: "2026-03-10T10:00:00Z",
-                  starts_at: null,
-                  ends_at: null,
-                  created_at: "2026-01-01T00:00:00Z",
-                  updated_at: "2026-01-01T00:00:00Z",
-                },
-              ],
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json(
-          { message: "boom", details: "", hint: "", code: "XX000" },
-          { status: 500 },
-        ),
-      ),
-    );
-
-    const state = await loadHomeTicketDeadlines(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.block).toEqual({ variant: "empty" });
-    expect(state.optional).toEqual({ ok: false, variant: "error" });
-  });
-});
-
-describe("loadHomeUpcomingSchedule", () => {
-  it("is populated when the participations read succeeds", async () => {
-    server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "66666666-6666-4666-8666-666666666666",
-              occurrence_id: OCCURRENCE_ID,
-              user_id: USER_ID,
-              status: "attending",
-              visibility: "private",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              event_occurrences: { ...occurrenceRow(), events: eventRow() },
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
+    const state = await loadHomeTicketDeadlines(createTestClient(), NOW);
 
     expect(state.variant).toBe("populated");
     if (state.variant === "populated") {
       expect(state.data).toHaveLength(1);
-      expect(state.data[0]?.kind).toBe("occurrence");
+      expect(state.data[0]?.row.opportunityId).toBe(OPPORTUNITY_ID);
+      expect(state.data[0]?.row.milestone.milestoneType).toBe(
+        "application_close",
+      );
     }
   });
 
-  it("returns an empty state without reading other tables", async () => {
-    const unexpectedReads: string[] = [];
+  it("is empty when the catalog read succeeds with 0 rows", async () => {
     server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
         HttpResponse.json([], { headers: { "content-range": "*/0" } }),
       ),
-      http.get(`${REST_URL}/*`, ({ request }) => {
-        unexpectedReads.push(request.url);
-        return HttpResponse.json([], { headers: { "content-range": "*/0" } });
-      }),
     );
 
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
+    const state = await loadHomeTicketDeadlines(createTestClient(), NOW);
 
     expect(state).toEqual({ variant: "empty" });
-    expect(unexpectedReads).toEqual([]);
   });
 
-  it("is unavailable when the participations read is permission-denied", async () => {
+  it("is unavailable when the shared catalog read is permission-denied", async () => {
     server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
         HttpResponse.json(
           { message: "denied", details: "", hint: "", code: "42501" },
           { status: 403 },
@@ -671,150 +408,8 @@ describe("loadHomeUpcomingSchedule", () => {
       ),
     );
 
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
+    const state = await loadHomeTicketDeadlines(createTestClient(), NOW);
 
     expect(state.variant).toBe("unavailable");
-  });
-
-  it("is error when the participations read fails", async () => {
-    server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          { message: "boom", details: "", hint: "", code: "XX000" },
-          { status: 500 },
-        ),
-      ),
-    );
-
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.variant).toBe("error");
-  });
-
-  it("excludes an occurrence whose relevant end has already passed", async () => {
-    server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "66666666-6666-4666-8666-666666666666",
-              occurrence_id: OCCURRENCE_ID,
-              user_id: USER_ID,
-              status: "attending",
-              visibility: "private",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              event_occurrences: {
-                ...occurrenceRow({
-                  starts_at: "2026-01-01T00:00:00Z",
-                  ends_at: "2026-01-01T02:00:00Z",
-                }),
-                events: eventRow(),
-              },
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state).toEqual({ variant: "empty" });
-  });
-
-  it("keeps an in-progress occurrence until its known end", async () => {
-    server.use(
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "66666666-6666-4666-8666-666666666666",
-              occurrence_id: OCCURRENCE_ID,
-              user_id: USER_ID,
-              status: "attending",
-              visibility: "private",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              event_occurrences: {
-                ...occurrenceRow({
-                  starts_at: "2026-02-28T23:00:00Z",
-                  ends_at: "2026-03-01T01:00:00Z",
-                }),
-                events: eventRow(),
-              },
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const state = await loadHomeUpcomingSchedule(
-      createTestClient(),
-      USER_ID,
-      NOW,
-    );
-
-    expect(state.variant).toBe("populated");
-    if (state.variant === "populated") {
-      expect(state.data[0]?.kind).toBe("occurrence");
-    }
-  });
-});
-
-describe("home's 2 blocks are independent (P4)", () => {
-  it("keeps 直近の予定 populated when 申し込み期限's own reads fail, and vice versa", async () => {
-    server.use(
-      // 申し込み期限 block: shared catalog read fails outright.
-      http.get(`${REST_URL}/ticket_opportunities`, () =>
-        HttpResponse.json(
-          { message: "boom", details: "", hint: "", code: "XX000" },
-          { status: 500 },
-        ),
-      ),
-      http.get(`${REST_URL}/user_ticket_opportunity_states`, () =>
-        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
-      ),
-      // 直近の予定 block: its read succeeds with real data.
-      http.get(`${REST_URL}/occurrence_participations`, () =>
-        HttpResponse.json(
-          [
-            {
-              id: "66666666-6666-4666-8666-666666666666",
-              occurrence_id: OCCURRENCE_ID,
-              user_id: USER_ID,
-              status: "attending",
-              visibility: "private",
-              created_at: "2026-01-01T00:00:00Z",
-              updated_at: "2026-01-01T00:00:00Z",
-              event_occurrences: { ...occurrenceRow(), events: eventRow() },
-            },
-          ],
-          { headers: { "content-range": "0-0/1" } },
-        ),
-      ),
-    );
-
-    const client = createTestClient();
-    const [ticketState, scheduleState] = await Promise.all([
-      loadHomeTicketDeadlines(client, USER_ID, NOW),
-      loadHomeUpcomingSchedule(client, USER_ID, NOW),
-    ]);
-
-    expect(ticketState.block.variant).toBe("error");
-    expect(scheduleState.variant).toBe("populated");
   });
 });

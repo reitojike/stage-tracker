@@ -15,18 +15,16 @@
 
 App Router pageは2026-09-25に確認しました。2つのVercel packageは、`apps/web/src/app/vercel-observability-url.ts`にある範囲を限定した共通の`beforeSend` URL ruleを使用します。
 
-| 対象                                                                      | 現在のURL値                                                                                 | 送信時のrule                               |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `/auth/confirm`                                                           | `token_hash`、`type`、`next`。Route Handlerはpageをrenderせずredirectする                   | eventが生成された場合は破棄する            |
-| `/sign-in`                                                                | `error` / `requested` stateは固定。form emailはbodyで送信する                               | 想定外のemail値も含めてqueryを削除する     |
-| `/catalog/invitations`                                                    | authenticated user向けのInvitation dataを読み込む。routeまたはqueryにinvitation tokenはない | 変更なし                                   |
-| `/notifications`                                                          | `cursor`、`before`、`snapshot`はprivate pagination stateを含む                              | queryを削除する                            |
-| `/catalog/events/[eventId]` and `/edit`                                   | path内のEvent ID。queryにはoptional occurrence IDがある                                     | IDを`[eventId]`に置き換え、queryを削除する |
-| `/schedule/[entryId]` and `/edit`                                         | path内のprivate entry ID                                                                    | IDを`[entryId]`に置き換え、queryを削除する |
-| Other pages (`/`, `/calendar`, `/catalog`, new, imports, tickets, mypage) | app生成URLにuser emailやsecretは含まれない。calendar navigationではmonth/dateを使う         | 変更なし                                   |
-| `/api/official-import/*`                                                  | server endpointであり、renderされるpageではない                                             | browserでのcollectionなし                  |
+| 対象                                                                      | 現在のURL値                                                                         | 送信時のrule                               |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------ |
+| `/auth/confirm`                                                           | `token_hash`、`type`、`next`。Route Handlerはpageをrenderせずredirectする           | eventが生成された場合は破棄する            |
+| `/sign-in`                                                                | `error` / `requested` stateは固定。form emailはbodyで送信する                       | 想定外のemail値も含めてqueryを削除する     |
+| `/catalog/events/[eventId]` and `/edit`                                   | path内のEvent ID。queryにはoptional occurrence IDがある                             | IDを`[eventId]`に置き換え、queryを削除する |
+| `/schedule/[entryId]` and `/edit`                                         | path内のprivate entry ID                                                            | IDを`[entryId]`に置き換え、queryを削除する |
+| Other pages (`/`, `/calendar`, `/catalog`, new, imports, tickets, mypage) | app生成URLにuser emailやsecretは含まれない。calendar navigationではmonth/dateを使う | 変更なし                                   |
+| `/api/official-import/*`                                                  | server endpointであり、renderされるpageではない                                     | browserでのcollectionなし                  |
 
-magic-link templateでは`next=/`に固定されています。callbackはserver-sideでtokenを処理してredirectします。Invitation formとshare formはemailをURLではなくaction bodyで送信します。URLを含む新しいrouteまたはquery parameterをdeploymentする前に、同じ棚卸しが必要です。[Vercelのredaction guidance](https://vercel.com/docs/analytics/redacting-sensitive-data)と[Speed Insights `beforeSend`](https://vercel.com/docs/speed-insights/package)がcollection boundaryを定めます。
+magic-link templateでは`next=/`に固定されています。callbackはserver-sideでtokenを処理してredirectします。URLを含む新しいrouteまたはquery parameterをdeploymentする前に、同じ棚卸しが必要です。[Vercelのredaction guidance](https://vercel.com/docs/analytics/redacting-sensitive-data)と[Speed Insights `beforeSend`](https://vercel.com/docs/speed-insights/package)がcollection boundaryを定めます。
 
 ## Codexからの読み取り経路
 

@@ -83,7 +83,7 @@ ticket opportunityを見渡す利用者として、月labelでdeadlineが属す�
 
 - この仕様は現行TicketOpportunity milestoneの日付semanticsとtimeline上の月配置を対象とします。
 - user-visibleなfull timelineと、TicketOpportunity surface間で共有されるdeadlineの意味を対象とします。
-- TicketOpportunityのdata modeling、import behavior、personal planning state、cancellation rule、保持期間、またはTicketOpportunity milestone
+- TicketOpportunityのdata modeling、import behavior、cancellation rule、保持期間、またはTicketOpportunity milestone
   以外のcalendar/catalog表示は定義しません。
 
 ## Success Criteria
