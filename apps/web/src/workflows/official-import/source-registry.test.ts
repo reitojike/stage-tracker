@@ -18,7 +18,7 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
@@ -26,6 +26,7 @@ describe("official source registry", () => {
       "event.meme-tokyo.calendar",
       "event.sayostay.schedule",
       "event.arcana-project.calendar",
+      "event.pupa.schedule",
       "ticket.shochiku.schedule",
       "ticket.takarazuka-friends.schedule-pdf",
     ]);
@@ -39,6 +40,7 @@ describe("official source registry", () => {
             source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "event.sayostay.schedule" &&
             source.id !== "event.arcana-project.calendar" &&
+            source.id !== "event.pupa.schedule" &&
             source.id !== "ticket.shochiku.schedule" &&
             source.id !== "ticket.takarazuka-friends.schedule-pdf",
         )
@@ -161,23 +163,21 @@ describe("official source registry", () => {
     }
   });
 
-  it("routes the ピューパ!! calendar feed without enabling or scheduling it", () => {
+  it("routes the ピューパ!! calendar feed and schedules it weekly", () => {
     const source = getOfficialSource("event.pupa.schedule");
     if (source === null) throw new Error("test source is missing");
     expect(source).toMatchObject({
       canonicalUrl: "https://pupa11.com/schedule/",
       adapter: "calendar_feed",
       extractor: "google_calendar_ics",
-      enabled: false,
-      scheduledEnabled: false,
+      enabled: true,
+      scheduledEnabled: true,
       shadow: true,
-      policyState: "planned",
+      policyState: "approved",
       fetchCadenceHint: "weekly",
     });
-    expect(isScheduledShadowSource(source)).toBe(false);
-    expect(() => requireEnabledShadowSource(source.id)).toThrow(
-      /not enabled for shadow runs/,
-    );
+    expect(isScheduledShadowSource(source)).toBe(true);
+    expect(requireEnabledShadowSource(source.id)).toBe(source);
     const feed =
       "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics";
     expect(assertAllowedSourceUrl(source, feed)).toBe(feed);
