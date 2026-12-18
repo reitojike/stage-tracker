@@ -10,6 +10,7 @@ import { createSkiyakiCalendarAdapter } from "./adapters/skiyaki-calendar";
 import { createTakarazukaRevueAdapter } from "./adapters/takarazuka-revue";
 import { createTakarazukaGeneralSaleAdapter } from "./adapters/takarazuka-general-sale";
 import { createShochikuTicketAdapter } from "./adapters/shochiku-ticket";
+import { createVpassTicketAdapter } from "./adapters/vpass-ticket";
 import { createTakarazukaFriendsAdapter } from "./adapters/takarazuka-friends";
 import { createWordpressTribeEventsAdapter } from "./adapters/wordpress-tribe-events";
 import { createGoogleCalendarIcsAdapter } from "./adapters/google-calendar-ics";
@@ -43,7 +44,7 @@ const ADAPTERS: Readonly<Record<SourceExtractorFamily, OfficialSourceAdapter>> =
     bitfan_schedules: createBitfanSchedulesAdapter(),
     wordpress_tribe_events: createWordpressTribeEventsAdapter(),
     google_calendar_ics: createGoogleCalendarIcsAdapter(),
-    ticket_foundation: unavailableAdapter(),
+    ticket_foundation: createVpassTicketAdapter(),
     future_event: unavailableAdapter(),
   };
 
