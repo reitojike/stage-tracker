@@ -188,10 +188,10 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     adapter: "calendar_feed",
     extractor: "google_calendar_ics",
     domainKind: "event",
-    enabled: false,
-    scheduledEnabled: false,
+    enabled: true,
+    scheduledEnabled: true,
     shadow: true,
-    policyState: "planned",
+    policyState: "approved",
     fetchCadenceHint: "weekly",
   },
   {
