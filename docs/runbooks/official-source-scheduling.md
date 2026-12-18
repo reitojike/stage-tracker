@@ -126,8 +126,8 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`の**取得の状況**タブを開き、**歌舞伎 公演情報**の行の**いま取得**を1回選択できます。
 これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
-手動取得のある6 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
-`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+手動取得のある9 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
+`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
 完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
 自動更新します。直近のrunが失敗した取得元の数は**取得の状況**タブ名に「失敗 N」として示します。歌舞伎とチケット販売情報の保留ページreportは、それぞれの取得元の行の中に表示します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
@@ -155,6 +155,7 @@ databaseに残ります。close操作でcatalog dataを削除したり、失敗�
    （`fetchCadenceHint: "weekly"`）です。`apps/web/vercel.json`には`/api/official-import/cron`の毎日22:00 UTC（07:00 JST）の日次UTC Cron登録が
    1つあり、後続sourceも同じrouteとcodeで管理される日次/週次cadenceを使います。overlap/rate
    evidenceを再確認せず、sourceごとに別jobを登録してはなりません。
+   新しい取得元の定期取り込みを有効にする際は、同じPRで「公式情報の確認」（`/catalog/imports`）の「取得の状況」タブに、その取得元の「いま取得」ボタンと直近の実行結果を表示します。
 3. repositoryのpre-PR gateとpost-PR convergenceを実行します。merge後、Cronを有効と扱う前にProduction deploymentの成功を確認します。
 4. 最初のdue slotを2回以上観測します: `official_import_runs`の件数とstatus、candidate/review/applyの結果、変更なしrunでcandidateが0件となるbehavior、
    failure分類、request量、provider costの概算。同じEventを扱う別々のofficial sourceがcatalog Eventを重複作成していないことを確認します。evidenceを#634に

@@ -454,3 +454,14 @@ export function CynhnManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function PupaManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.pupa.schedule"
+      headingId="pupa-run-heading"
+      name="ピューパ!!"
+    />
+  );
+}
