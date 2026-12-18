@@ -59,6 +59,7 @@ describe("checkOfficialImportRunResultAction", () => {
     "event.arcana-project.calendar",
     "event.sayostay.schedule",
     "event.cynhn.calendar",
+    "event.pupa.schedule",
   ] as const)("accepts the manual import source %s", async (sourceId) => {
     mockLoad.mockResolvedValue({ ok: true, value: null });
 

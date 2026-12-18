@@ -28,6 +28,7 @@ import {
   CynhnManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
+  PupaManualShadowRun,
   SayonaraStayTuneManualShadowRun,
   ShochikuTicketManualShadowRun,
   TakarazukaEventManualShadowRun,
@@ -103,6 +104,7 @@ export default async function OfficialImportReviewPage() {
     arcanaProjectRunResult,
     sayonaraStayTuneRunResult,
     cynhnRunResult,
+    pupaRunResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
@@ -116,6 +118,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "event.arcana-project.calendar"),
     loadRunResultState(supabase, "event.sayostay.schedule"),
     loadRunResultState(supabase, "event.cynhn.calendar"),
+    loadRunResultState(supabase, "event.pupa.schedule"),
   ]);
   const queueState = classifyListReadResult(queue);
   const runResults = [
@@ -127,6 +130,7 @@ export default async function OfficialImportReviewPage() {
     arcanaProjectRunResult,
     sayonaraStayTuneRunResult,
     cynhnRunResult,
+    pupaRunResult,
   ];
   return (
     <div className="flex flex-col gap-compact">
@@ -207,6 +211,10 @@ export default async function OfficialImportReviewPage() {
             />
             <CynhnManualShadowRun
               initialResult={cynhnRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <PupaManualShadowRun
+              initialResult={pupaRunResult}
               runResultAction={checkOfficialImportRunResultAction}
             />
           </>

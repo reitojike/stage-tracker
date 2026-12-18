@@ -168,6 +168,11 @@ describe("OfficialImportReviewPage", () => {
         name: "CYNHNをいま取得",
       }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "ピューパ!!をいま取得",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the creator queue through the ordinary authenticated client", async () => {
@@ -235,6 +240,11 @@ describe("OfficialImportReviewPage", () => {
         name: "CYNHNをいま取得",
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "ピューパ!!をいま取得",
+      }),
+    ).toBeInTheDocument();
     expect(mockLoadQueue).toHaveBeenCalledTimes(1);
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
@@ -250,8 +260,9 @@ describe("OfficialImportReviewPage", () => {
       "event.arcana-project.calendar",
       "event.sayostay.schedule",
       "event.cynhn.calendar",
+      "event.pupa.schedule",
     ]);
-    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(8);
+    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(9);
   });
 
   it("shows each source's latest run result, keeping read failures per source", async () => {
@@ -283,7 +294,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();
@@ -336,46 +347,52 @@ describe("OfficialImportReviewPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("includes CYNHN in the failed source count and shows its latest run result", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
-    mockIsCreator.mockResolvedValue(true);
-    mockLoadQueue.mockResolvedValue({ ok: true, value: [] });
-    mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
-    mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
-    mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
-    mockLoadRunResult.mockImplementation(
-      async (_client: unknown, sourceId: string) => ({
-        ok: true,
-        value:
-          sourceId === "event.cynhn.calendar"
-            ? {
-                sourceId,
-                runId: "22222222-2222-4222-8222-222222222222",
-                startedAt: "2026-12-14T01:00:00Z",
-                finishedAt: "2026-12-14T01:05:00Z",
-                status: "failed",
-                failureClassification: "source_fetch",
-                failurePhase: "acquisition",
-                failureReason: "source_fetch",
-              }
-            : null,
-      }),
-    );
+  it.each([
+    ["CYNHN", "event.cynhn.calendar"],
+    ["ピューパ!!", "event.pupa.schedule"],
+  ])(
+    "includes %s in the failed source count and shows its latest run result",
+    async (name, id) => {
+      mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
+      mockIsCreator.mockResolvedValue(true);
+      mockLoadQueue.mockResolvedValue({ ok: true, value: [] });
+      mockLoadHeldPages.mockResolvedValue({ ok: true, value: null });
+      mockLoadTicketHeldPages.mockResolvedValue({ ok: true, value: null });
+      mockLoadLatestTicketRun.mockResolvedValue({ ok: true, value: null });
+      mockLoadRunResult.mockImplementation(
+        async (_client: unknown, sourceId: string) => ({
+          ok: true,
+          value:
+            sourceId === id
+              ? {
+                  sourceId,
+                  runId: "22222222-2222-4222-8222-222222222222",
+                  startedAt: "2026-12-14T01:00:00Z",
+                  finishedAt: "2026-12-14T01:05:00Z",
+                  status: "failed",
+                  failureClassification: "source_fetch",
+                  failurePhase: "acquisition",
+                  failureReason: "source_fetch",
+                }
+              : null,
+        }),
+      );
 
-    render(await OfficialImportReviewPage());
+      render(await OfficialImportReviewPage());
 
-    const sourcesTab = screen.getByRole("tab", { name: "取得の状況 失敗 1" });
-    expect(sourcesTab).toBeInTheDocument();
-    fireEvent.click(sourcesTab);
+      const sourcesTab = screen.getByRole("tab", { name: "取得の状況 失敗 1" });
+      expect(sourcesTab).toBeInTheDocument();
+      fireEvent.click(sourcesTab);
 
-    const cynhn = screen.getByRole("region", { name: "CYNHN" });
-    expect(within(cynhn).getByRole("alert")).toHaveTextContent(
-      "取得できませんでした",
-    );
-    expect(
-      within(cynhn).getByRole("button", { name: "CYNHNをいま取得" }),
-    ).toBeInTheDocument();
-  });
+      const row = screen.getByRole("region", { name });
+      expect(within(row).getByRole("alert")).toHaveTextContent(
+        "取得できませんでした",
+      );
+      expect(
+        within(row).getByRole("button", { name: `${name}をいま取得` }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("keeps each held-page report with its source on the 取得の状況 tab", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID } } });
