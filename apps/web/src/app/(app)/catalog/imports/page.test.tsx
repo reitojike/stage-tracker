@@ -150,6 +150,11 @@ describe("OfficialImportReviewPage", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
+        name: "宝塚友の会 公演スケジュールPDFをいま取得",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
         name: "MEME TOKYO.をいま取得",
       }),
     ).not.toBeInTheDocument();
@@ -223,6 +228,11 @@ describe("OfficialImportReviewPage", () => {
       screen.getByRole("button", { name: "宝塚 チケット販売情報をいま取得" }),
     ).toBeInTheDocument();
     expect(
+      screen.getByRole("button", {
+        name: "宝塚友の会 公演スケジュールPDFをいま取得",
+      }),
+    ).toBeInTheDocument();
+    expect(
       screen.getByRole("button", { name: "MEME TOKYO.をいま取得" }),
     ).toBeInTheDocument();
     expect(
@@ -256,13 +266,16 @@ describe("OfficialImportReviewPage", () => {
       "ticket.shochiku.schedule",
       "event.takarazuka.revue",
       "ticket.takarazuka.revue-general-sale",
+      "ticket.takarazuka-friends.schedule-pdf",
       "event.meme-tokyo.calendar",
       "event.arcana-project.calendar",
       "event.sayostay.schedule",
       "event.cynhn.calendar",
       "event.pupa.schedule",
     ]);
-    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(9);
+    expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(
+      10,
+    );
   });
 
   it("shows each source's latest run result, keeping read failures per source", async () => {
@@ -294,7 +307,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
-    ).toHaveLength(8);
+    ).toHaveLength(9);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();
@@ -348,6 +361,10 @@ describe("OfficialImportReviewPage", () => {
   });
 
   it.each([
+    [
+      "宝塚友の会 公演スケジュールPDF",
+      "ticket.takarazuka-friends.schedule-pdf",
+    ],
     ["CYNHN", "event.cynhn.calendar"],
     ["ピューパ!!", "event.pupa.schedule"],
   ])(

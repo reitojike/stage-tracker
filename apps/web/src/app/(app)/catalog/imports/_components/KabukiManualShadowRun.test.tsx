@@ -16,6 +16,7 @@ import {
   ShochikuTicketManualShadowRun,
   TakarazukaEventManualShadowRun,
   TakarazukaTicketManualShadowRun,
+  TakarazukaFriendsManualShadowRun,
   type OfficialImportRunResultAction,
 } from "./KabukiManualShadowRun";
 
@@ -196,6 +197,11 @@ describe("Takarazuka manual shadow runs", () => {
       TakarazukaTicketManualShadowRun,
       "宝塚 チケット販売情報をいま取得",
       "ticket.takarazuka.revue-general-sale",
+    ],
+    [
+      TakarazukaFriendsManualShadowRun,
+      "宝塚友の会 公演スケジュールPDFをいま取得",
+      "ticket.takarazuka-friends.schedule-pdf",
     ],
   ])("starts only its own source", async (Component, label, sourceId) => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });

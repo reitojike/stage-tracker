@@ -49,6 +49,7 @@ describe("latest official import run result", () => {
     "ticket.shochiku.schedule",
     "event.takarazuka.revue",
     "ticket.takarazuka.revue-general-sale",
+    "ticket.takarazuka-friends.schedule-pdf",
     "event.meme-tokyo.calendar",
     "event.arcana-project.calendar",
     "event.sayostay.schedule",

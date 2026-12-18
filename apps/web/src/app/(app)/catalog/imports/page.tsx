@@ -33,6 +33,7 @@ import {
   ShochikuTicketManualShadowRun,
   TakarazukaEventManualShadowRun,
   TakarazukaTicketManualShadowRun,
+  TakarazukaFriendsManualShadowRun,
 } from "./_components/KabukiManualShadowRun";
 import {
   loadLatestKabukiHeldPageReport,
@@ -100,6 +101,7 @@ export default async function OfficialImportReviewPage() {
     shochikuTicketRunResult,
     takarazukaEventRunResult,
     takarazukaTicketRunResult,
+    takarazukaFriendsRunResult,
     memeTokyoRunResult,
     arcanaProjectRunResult,
     sayonaraStayTuneRunResult,
@@ -114,6 +116,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "ticket.shochiku.schedule"),
     loadRunResultState(supabase, "event.takarazuka.revue"),
     loadRunResultState(supabase, "ticket.takarazuka.revue-general-sale"),
+    loadRunResultState(supabase, "ticket.takarazuka-friends.schedule-pdf"),
     loadRunResultState(supabase, "event.meme-tokyo.calendar"),
     loadRunResultState(supabase, "event.arcana-project.calendar"),
     loadRunResultState(supabase, "event.sayostay.schedule"),
@@ -126,6 +129,7 @@ export default async function OfficialImportReviewPage() {
     shochikuTicketRunResult,
     takarazukaEventRunResult,
     takarazukaTicketRunResult,
+    takarazukaFriendsRunResult,
     memeTokyoRunResult,
     arcanaProjectRunResult,
     sayonaraStayTuneRunResult,
@@ -165,6 +169,10 @@ export default async function OfficialImportReviewPage() {
             />
             <TakarazukaTicketManualShadowRun
               initialResult={takarazukaTicketRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <TakarazukaFriendsManualShadowRun
+              initialResult={takarazukaFriendsRunResult}
               runResultAction={checkOfficialImportRunResultAction}
             />
             {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
