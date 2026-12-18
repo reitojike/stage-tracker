@@ -380,7 +380,7 @@ marker ではなく、依然として reviewer の運用規律が担う。
   `なし` は milestone を作らず、逆転した公演期間やdateを伴わないtimeはrejectします。raw PDF、
   page markdown、layout blocks、provider responseを stagingへ保存しません。
 - 宝塚友の会の抽出失敗や空の結果は `source_parse` とし、候補を保存しません。
-  `ticket.takarazuka-friends.schedule-pdf` は `planned` / disabled のままです。
+  `ticket.takarazuka-friends.schedule-pdf` は `approved` / enabled で、週次scheduled対象です（#1108）。
   Vpassもsource-policy gateがclearになるまで`hold` / disabledを維持します。
 
 ## Vercel Preview Auth runtime contract（Issue #268）

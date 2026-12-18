@@ -6,7 +6,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 
 ## 現在のrollout状態
 
-- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、CYNHN Event（`event.cynhn.calendar`）、MEME TOKYO. Event（`event.meme-tokyo.calendar`）、さよならステイチューン Event（`event.sayostay.schedule`）、ARCANA PROJECT. Event（`event.arcana-project.calendar`）、Shochiku Ticketです。他のsourceはすべてunscheduledです。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。MEME TOKYO. Eventは#634のsource固有gateを確認した別PRで単独で週次へ昇格しました。同じSKIYAKI calendarのARCANA PROJECT. Eventも#634のsource固有gateを確認し、別PRで単独で週次へ昇格しました。さよならステイチューン Eventは#634のsource固有gate（本番手動shadow 2回で候補12件・held 0件、変更なし再実行で新規候補0件・予定ID安定・他sourceとの重複なし）を確認した別PRで単独で週次へ昇格しました。CYNHN Eventは#634のsource固有gate（本番手動shadow 2回で1回目候補17件・held 0件、変更なし再実行で新規候補0件・held 0件・失敗なし）を確認した別PRで単独で週次へ昇格しました。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。7 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
+- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、CYNHN Event（`event.cynhn.calendar`）、MEME TOKYO. Event（`event.meme-tokyo.calendar`）、さよならステイチューン Event（`event.sayostay.schedule`）、ARCANA PROJECT. Event（`event.arcana-project.calendar`）、Shochiku Ticket、宝塚友の会予定表PDF（`ticket.takarazuka-friends.schedule-pdf`）です。他のsourceはすべてunscheduledです。宝塚友の会予定表PDFは、現在のPDF（12月号）で件数・内容が完全一致したことをgateとし、#1108の決定で単独で週次へ昇格しました。このPDFは半年ごとの更新で公式URLの内容が差し替わるため、新しい号で読み取りに失敗した場合は取り込みの失敗として表に出し、その時点で修正のIssueを新たに切ります。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。MEME TOKYO. Eventは#634のsource固有gateを確認した別PRで単独で週次へ昇格しました。同じSKIYAKI calendarのARCANA PROJECT. Eventも#634のsource固有gateを確認し、別PRで単独で週次へ昇格しました。さよならステイチューン Eventは#634のsource固有gate（本番手動shadow 2回で候補12件・held 0件、変更なし再実行で新規候補0件・予定ID安定・他sourceとの重複なし）を確認した別PRで単独で週次へ昇格しました。CYNHN Eventは#634のsource固有gate（本番手動shadow 2回で1回目候補17件・held 0件、変更なし再実行で新規候補0件・held 0件・失敗なし）を確認した別PRで単独で週次へ昇格しました。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。8 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
 - `ticket.shochiku.schedule`は週次のshadow取得です。そのadapterは、まず公開されているKabuki-bitoのplay detailにあるticket開始時刻を
   general saleの暫定evidenceとして読み、その後Shochiku東西のsale rowを読みます。同じEventのgeneral saleは1つのsource/run内でreconcileします。
   Shochikuの日付が後から変われば暫定日付を置き換えますが、同じ日のShochiku date-only rowによってKabuki-bitoが明示した時刻を消すことは
@@ -100,7 +100,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
   宝塚友の会の第1〜第3抽選と宝塚歌劇共通ID＋の抽選について、明記された申込開始・締切・結果照会を時刻付きで別候補にします。link未掲載の先行販売は
   推測せず、読み取れない時刻はfail closedにします。2026-09-27の読み取り専用canaryでは14 requestで一般前売14件と、公開済みの先行抽選15件
   （友の会第1〜第3抽選が各4件、共通ID＋抽選が3件）を解析しました。これはProduction candidateのstageや正確性gateの完了を意味しません。
-  PDF sourceの抽出精度gateは未解決のままです。初期のmanual gateではEvent取得・候補確認/反映・変更なし再取得を先に行い、その後にHTML TicketのEvent紐づけ/候補内容と変更なし再取得を個別に確認します。この手順は追加取得の許可ではありません。現在のHTML TicketはscheduledEnabled=falseを維持し、Eventの初回自然週次が健全と確認された後、Ticket固有の新鮮なgateと別PRで昇格を判断します。手動取得の有効化は定期取得の許可や正確性の証明を意味しません。
+  PDF sourceの抽出精度gateは、現在のPDF（12月号）で件数・内容が完全一致したことをもって通過し、#1108で週次へ昇格しました（新しい号での失敗時は、その時点で修正のIssueを切ります）。初期のmanual gateではEvent取得・候補確認/反映・変更なし再取得を先に行い、その後にHTML TicketのEvent紐づけ/候補内容と変更なし再取得を個別に確認します。この手順は追加取得の許可ではありません。現在のHTML TicketはscheduledEnabled=falseを維持し、Eventの初回自然週次が健全と確認された後、Ticket固有の新鮮なgateと別PRで昇格を判断します。手動取得の有効化は定期取得の許可や正確性の証明を意味しません。
   Londonの共通ID＋で確認した、先行販売の詳細を後日掲載する定型案内は、全文と既知のsection構造が一致する場合だけ未公表として候補を作りません。友の会の公開済み抽選と一般前売は通常どおり解析し、未知の案内・日時・markupや同sectionの重複は停止します。後日、完全な抽選日時が公開された場合は通常の安定したidentityで解析します。
   HTML候補が別のsource identityの既存Ticketと重なる場合、既存ID・source key・memoを保持し、自動統合・改名は行いません。後の人による候補確認で同一抽選と確認できた場合に限り、重複候補を「取り込み不要として却下」します。この手順自体は候補操作や本番取込の実行許可ではなく、Eventへの紐づけ操作もTicket同士の統合ではありません。
 
@@ -120,7 +120,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
    変更で昇格することはできません。
 5. raw HTML、PDF byte、provider responseをdurable candidateとして保持しないこと。reviewとapplyは引き続き人のgateを必要とします。
 
-一度に昇格するsourceは1つだけにします。VpassとTakarazuka Friends PDF sourceは、それぞれのpolicyおよびextraction gateを通過するまでdisabledの
+一度に昇格するsourceは1つだけにします。Vpass sourceは、そのpolicyおよびextraction gateを通過するまでdisabledの
 ままにします。終日calendar recordだけでは、正確な開演時刻も物理eventとの関連性も確定しません。
 
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`の**取得の状況**タブを開き、**歌舞伎 公演情報**の行の**いま取得**を1回選択できます。
