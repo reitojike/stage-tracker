@@ -240,10 +240,10 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     adapter: "pdf",
     extractor: "takarazuka_friends_pdf",
     domainKind: "ticket_opportunity",
-    enabled: false,
-    scheduledEnabled: false,
+    enabled: true,
+    scheduledEnabled: true,
     shadow: true,
-    policyState: "planned",
+    policyState: "approved",
     fetchCadenceHint: "weekly",
   },
   {
