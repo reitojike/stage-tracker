@@ -66,10 +66,10 @@ describe("official source schedule slots", () => {
         deriveOfficialImportScheduledRunId(source.id, tokyoDate),
       );
     const first = runIds("2026-10-16T22:00:00.000Z");
-    expect(first).toHaveLength(7);
-    expect(new Set(first).size).toBe(7);
+    expect(first).toHaveLength(8);
+    expect(new Set(first).size).toBe(8);
     expect(runIds("2026-10-16T22:10:00.000Z")).toEqual(first);
-    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(7);
+    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(8);
     for (const next of runIds("2026-10-23T22:00:00.000Z")) {
       expect(first).not.toContain(next);
     }
@@ -95,6 +95,10 @@ describe("official source schedule slots", () => {
       { sourceId: "event.sayostay.schedule", tokyoDate: "2026-10-17" },
       { sourceId: "event.arcana-project.calendar", tokyoDate: "2026-10-17" },
       { sourceId: "ticket.shochiku.schedule", tokyoDate: "2026-10-17" },
+      {
+        sourceId: "ticket.takarazuka-friends.schedule-pdf",
+        tokyoDate: "2026-10-17",
+      },
     ]);
   });
 });

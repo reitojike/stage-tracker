@@ -18,7 +18,7 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, and Shochiku Ticket sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
@@ -27,6 +27,7 @@ describe("official source registry", () => {
       "event.sayostay.schedule",
       "event.arcana-project.calendar",
       "ticket.shochiku.schedule",
+      "ticket.takarazuka-friends.schedule-pdf",
     ]);
     expect(
       listOfficialSources()
@@ -38,7 +39,8 @@ describe("official source registry", () => {
             source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "event.sayostay.schedule" &&
             source.id !== "event.arcana-project.calendar" &&
-            source.id !== "ticket.shochiku.schedule",
+            source.id !== "ticket.shochiku.schedule" &&
+            source.id !== "ticket.takarazuka-friends.schedule-pdf",
         )
         .every((source) => !source.scheduledEnabled),
     ).toBe(true);
@@ -89,15 +91,21 @@ describe("official source registry", () => {
     ).toThrow(/not enabled for shadow runs/);
   });
 
-  it("keeps the PDF and Vpass sources disabled until their gates clear", () => {
-    const pdf = getOfficialSource("ticket.takarazuka-friends.schedule-pdf");
-    const vpass = getOfficialSource("ticket.vpass.takarazuka-east");
+  it("schedules the Takarazuka Friends PDF weekly while keeping Vpass disabled until its gate clears", () => {
+    const pdf = requireEnabledShadowSource(
+      "ticket.takarazuka-friends.schedule-pdf",
+    );
     expect(pdf).toMatchObject({
-      enabled: false,
-      policyState: "planned",
+      enabled: true,
+      scheduledEnabled: true,
+      shadow: true,
+      policyState: "approved",
       adapter: "pdf",
       extractor: "takarazuka_friends_pdf",
+      fetchCadenceHint: "weekly",
     });
+    expect(isScheduledShadowSource(pdf)).toBe(true);
+    const vpass = getOfficialSource("ticket.vpass.takarazuka-east");
     expect(vpass).toMatchObject({ enabled: false, policyState: "hold" });
   });
 
