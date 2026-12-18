@@ -53,6 +53,7 @@ describe("latest official import run result", () => {
     "event.arcana-project.calendar",
     "event.sayostay.schedule",
     "event.cynhn.calendar",
+    "event.pupa.schedule",
   ] as const)(
     "reads the latest %s run with candidate and held-page counts",
     async (sourceId) => {

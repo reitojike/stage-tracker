@@ -9,6 +9,7 @@ import {
   CynhnManualShadowRun,
   KabukiManualShadowRun,
   MemeTokyoManualShadowRun,
+  PupaManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
   RUN_RESULT_POLL_LIMIT,
   SayonaraStayTuneManualShadowRun,
@@ -237,6 +238,7 @@ describe("Schedule manual shadow runs", () => {
       "event.sayostay.schedule",
     ],
     [CynhnManualShadowRun, "CYNHNをいま取得", "event.cynhn.calendar"],
+    [PupaManualShadowRun, "ピューパ!!をいま取得", "event.pupa.schedule"],
   ])(
     "starts only its own source and leaves review/apply manual",
     async (Component, label, sourceId) => {
