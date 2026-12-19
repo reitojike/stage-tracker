@@ -60,6 +60,7 @@ describe("checkOfficialImportRunResultAction", () => {
     "event.sayostay.schedule",
     "event.cynhn.calendar",
     "event.pupa.schedule",
+    "event.kyurushite.schedule",
     "ticket.takarazuka-friends.schedule-pdf",
   ] as const)("accepts the manual import source %s", async (sourceId) => {
     mockLoad.mockResolvedValue({ ok: true, value: null });

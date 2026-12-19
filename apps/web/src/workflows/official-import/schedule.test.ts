@@ -66,10 +66,10 @@ describe("official source schedule slots", () => {
         deriveOfficialImportScheduledRunId(source.id, tokyoDate),
       );
     const first = runIds("2026-10-16T22:00:00.000Z");
-    expect(first).toHaveLength(9);
-    expect(new Set(first).size).toBe(9);
+    expect(first).toHaveLength(10);
+    expect(new Set(first).size).toBe(10);
     expect(runIds("2026-10-16T22:10:00.000Z")).toEqual(first);
-    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(9);
+    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(10);
     for (const next of runIds("2026-10-23T22:00:00.000Z")) {
       expect(first).not.toContain(next);
     }
@@ -81,7 +81,7 @@ describe("official source schedule slots", () => {
     ).toThrow();
   });
 
-  it("includes Takarazuka, CYNHN, MEME TOKYO, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Ticket only in the shared Saturday slot", () => {
+  it("includes Takarazuka, CYNHN, MEME TOKYO, Kyurushite, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Ticket only in the shared Saturday slot", () => {
     expect(
       dueScheduledSourceSlots(
         listScheduledShadowSources(),
@@ -92,6 +92,7 @@ describe("official source schedule slots", () => {
       { sourceId: "event.takarazuka.revue", tokyoDate: "2026-10-17" },
       { sourceId: "event.cynhn.calendar", tokyoDate: "2026-10-17" },
       { sourceId: "event.meme-tokyo.calendar", tokyoDate: "2026-10-17" },
+      { sourceId: "event.kyurushite.schedule", tokyoDate: "2026-10-17" },
       { sourceId: "event.sayostay.schedule", tokyoDate: "2026-10-17" },
       { sourceId: "event.arcana-project.calendar", tokyoDate: "2026-10-17" },
       { sourceId: "event.pupa.schedule", tokyoDate: "2026-10-17" },

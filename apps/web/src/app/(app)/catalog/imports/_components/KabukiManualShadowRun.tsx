@@ -476,3 +476,14 @@ export function PupaManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function KyurushiteManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.kyurushite.schedule"
+      headingId="kyurushite-run-heading"
+      name="きゅるりんってしてみて"
+    />
+  );
+}
