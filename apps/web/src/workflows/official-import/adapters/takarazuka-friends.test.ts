@@ -184,6 +184,43 @@ describe("Takarazuka Friends PDF adapter", () => {
     );
   });
 
+  it.each([
+    [
+      new TypeError("PDF initialization failed"),
+      "TypeError",
+      "PDF initialization failed",
+    ],
+    ["worker unavailable", "string", "worker unavailable"],
+    [{ name: "PDFError", message: "invalid data" }, "PDFError", "invalid data"],
+    [{ toString: null }, "object", "Unprintable PDF error"],
+  ] as const)(
+    "logs the original PDF failure (case %#) before wrapping it",
+    async (error, name, message) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.doMock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+        getDocument() {
+          throw error;
+        },
+      }));
+      try {
+        const result = takarazukaPdfProvider.extractTakarazukaFriends(
+          new Uint8Array(),
+        );
+        await expect(result).rejects.toBeInstanceOf(SourceParseFailure);
+        await expect(result).rejects.toMatchObject({
+          reason: "unsupported_format",
+        });
+        expect(log).toHaveBeenCalledWith(
+          "Official Takarazuka Friends PDF extraction failed",
+          { name, message },
+        );
+      } finally {
+        vi.doUnmock("pdfjs-dist/legacy/build/pdf.mjs");
+        log.mockRestore();
+      }
+    },
+  );
+
   it("rejects unreadable PDF bytes", async () => {
     await expect(
       takarazukaPdfProvider.extractTakarazukaFriends(
