@@ -245,9 +245,14 @@ export async function executeOfficialImportShadowRun(
         page.title.length < 1 ||
         page.title.length > 512 ||
         page.title.trim() !== page.title ||
-        !tokyoCalendarDateSchema.safeParse(page.startsOn).success ||
-        !tokyoCalendarDateSchema.safeParse(page.endsOn).success ||
-        page.startsOn > page.endsOn
+        (page.startsOn === null || page.endsOn === null
+          ? source.id !== "event.takarazuka.revue" ||
+            page.reasonCode !== "source_parse" ||
+            page.startsOn !== null ||
+            page.endsOn !== null
+          : !tokyoCalendarDateSchema.safeParse(page.startsOn).success ||
+            !tokyoCalendarDateSchema.safeParse(page.endsOn).success ||
+            page.startsOn > page.endsOn)
       )
         throw new DurableCandidateValidationError(
           "Invalid held official source page",

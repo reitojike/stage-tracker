@@ -256,9 +256,8 @@ export interface TakarazukaOtherIndexResult {
   /** Productions listed with an unrecognized venue; reported, never guessed. */
   readonly held: readonly HeldSourcePage[];
   /**
-   * Productions whose index entry yields no readable period at all. A held
-   * page needs an official period, so the adapter reads it from the
-   * production page instead of dropping the production silently.
+   * Productions whose index entry yields no readable period at all. Try the
+   * production page before reporting a hold without dates.
    */
   readonly undated: readonly TakarazukaUndatedProduction[];
 }
@@ -723,7 +722,7 @@ async function acquireOtherVenues(
   }
   for (const production of undated) {
     if (main.productionUrls.has(production.canonicalUrl)) continue;
-    // A held page needs an official period; take it from the production page.
+    // Prefer the official period from the production page when available.
     const detail = await fetchOptional(production.canonicalUrl);
     let period: { startsOn: string; endsOn: string } | null = null;
     if (detail !== null) {
@@ -740,8 +739,12 @@ async function acquireOtherVenues(
         reasonCode: "source_parse",
       });
     } else {
-      // No official period exists to store a held page with; say so instead
-      // of dropping the production silently.
+      main.reportHeldPage?.({
+        ...production,
+        startsOn: null,
+        endsOn: null,
+        reasonCode: "source_parse",
+      });
       console.warn("Official Takarazuka production has no readable period", {
         sourceId: source.id,
         canonicalUrl: production.canonicalUrl,
