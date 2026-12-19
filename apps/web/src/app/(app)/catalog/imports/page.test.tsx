@@ -178,6 +178,11 @@ describe("OfficialImportReviewPage", () => {
         name: "ピューパ!!をいま取得",
       }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "きゅるりんってしてみてをいま取得",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the creator queue through the ordinary authenticated client", async () => {
@@ -255,6 +260,11 @@ describe("OfficialImportReviewPage", () => {
         name: "ピューパ!!をいま取得",
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "きゅるりんってしてみてをいま取得",
+      }),
+    ).toBeInTheDocument();
     expect(mockLoadQueue).toHaveBeenCalledTimes(1);
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
@@ -272,9 +282,10 @@ describe("OfficialImportReviewPage", () => {
       "event.sayostay.schedule",
       "event.cynhn.calendar",
       "event.pupa.schedule",
+      "event.kyurushite.schedule",
     ]);
     expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(
-      10,
+      11,
     );
   });
 
@@ -307,7 +318,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();
@@ -367,6 +378,7 @@ describe("OfficialImportReviewPage", () => {
     ],
     ["CYNHN", "event.cynhn.calendar"],
     ["ピューパ!!", "event.pupa.schedule"],
+    ["きゅるりんってしてみて", "event.kyurushite.schedule"],
   ])(
     "includes %s in the failed source count and shows its latest run result",
     async (name, id) => {
