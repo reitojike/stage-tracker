@@ -51,6 +51,24 @@ vi.mock("./_lib/review-loader", () => ({
   },
 }));
 vi.mock("./_lib/held-page-loader", () => ({
+  loadLatestTakarazukaHeldPageReport: async () => ({
+    ok: true,
+    value: {
+      runId: "run",
+      startedAt: "2026-12-19T00:00:00Z",
+      pages: [
+        {
+          canonicalUrl:
+            "https://kageki.hankyu.co.jp/sp/revue/2027/undated/index.html",
+          officialExternalId: "2027:undated",
+          title: "未定公演",
+          startsOn: null,
+          endsOn: null,
+          reasonCode: "source_parse",
+        },
+      ],
+    },
+  }),
   loadLatestKabukiHeldPageReport: (...args: unknown[]) => {
     const result: unknown = mockLoadHeldPages(...args);
     return result;
@@ -447,6 +465,11 @@ describe("OfficialImportReviewPage", () => {
     render(await OfficialImportReviewPage());
     fireEvent.click(screen.getByRole("tab", { name: "取得の状況" }));
 
+    const revue = screen.getByRole("region", { name: "宝塚 公演情報" });
+    expect(
+      within(revue).getByRole("link", { name: "未定公演" }),
+    ).toBeInTheDocument();
+    expect(revue).toHaveTextContent("公演期間不明");
     const kabuki = screen.getByRole("region", { name: "歌舞伎 公演情報" });
     expect(
       within(kabuki).getByRole("heading", { name: "歌舞伎の要確認ページ" }),

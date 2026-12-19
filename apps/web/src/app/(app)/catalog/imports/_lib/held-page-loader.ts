@@ -9,6 +9,7 @@ import type { ReadResult } from "@/lib/data/read-result";
 import { runSupabaseSelect } from "@/lib/data/supabase-select";
 
 const KABUKI_SOURCE_ID = "event.kabuki-bito.schedule";
+const TAKARAZUKA_SOURCE_ID = "event.takarazuka.revue";
 const TICKET_SOURCE_ID = "ticket.shochiku.schedule";
 const runSchema = z.object({
   id: z.uuid(),
@@ -38,6 +39,20 @@ const heldPageSchema = z.object({
   reason_code: z.enum(["source_parse", "published_end_missing"]),
 });
 
+const takarazukaHeldPageSchema = heldPageSchema
+  .extend({
+    canonical_url: z.url().refine((value) => {
+      const url = URL.parse(value);
+      return (
+        url?.origin === "https://kageki.hankyu.co.jp" &&
+        /^\/sp\/revue\/\d{4}\/[^/]+\/index\.html$/u.test(url.pathname)
+      );
+    }),
+    starts_on: z.iso.date().nullable(),
+    ends_on: z.iso.date().nullable(),
+  })
+  .refine((page) => (page.starts_on === null) === (page.ends_on === null));
+
 export interface KabukiHeldPageReport {
   readonly runId: string;
   readonly startedAt: string;
@@ -45,8 +60,8 @@ export interface KabukiHeldPageReport {
     readonly canonicalUrl: string;
     readonly officialExternalId: string;
     readonly title: string;
-    readonly startsOn: string;
-    readonly endsOn: string;
+    readonly startsOn: string | null;
+    readonly endsOn: string | null;
     readonly reasonCode: "source_parse" | "published_end_missing";
   }[];
 }
@@ -105,7 +120,13 @@ async function loadLatestHeldPageReport(
   );
   if (!held.ok) return held;
   if (held.value.length > 30) return err(readError("failure"));
-  const parsed = z.array(heldPageSchema).safeParse(held.value);
+  const parsed = z
+    .array(
+      sourceId === TAKARAZUKA_SOURCE_ID
+        ? takarazukaHeldPageSchema
+        : heldPageSchema,
+    )
+    .safeParse(held.value);
   if (!parsed.success) return err(readError("failure"));
   return ok({
     runId: run.data.id,
@@ -131,4 +152,10 @@ export function loadLatestShochikuTicketHeldPageReport(
   client: SupabaseClient<Database>,
 ): Promise<ReadResult<KabukiHeldPageReport | null>> {
   return loadLatestHeldPageReport(client, TICKET_SOURCE_ID);
+}
+
+export function loadLatestTakarazukaHeldPageReport(
+  client: SupabaseClient<Database>,
+) {
+  return loadLatestHeldPageReport(client, TAKARAZUKA_SOURCE_ID);
 }

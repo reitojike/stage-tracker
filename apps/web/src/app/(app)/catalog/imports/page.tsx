@@ -21,6 +21,7 @@ import { ImportTabs } from "./_components/ImportTabs";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
   KabukiHeldPageReport,
+  TakarazukaHeldPageReport,
   ShochikuTicketHeldPageReport,
 } from "./_components/KabukiHeldPageReport";
 import {
@@ -39,6 +40,7 @@ import {
 } from "./_components/KabukiManualShadowRun";
 import {
   loadLatestKabukiHeldPageReport,
+  loadLatestTakarazukaHeldPageReport,
   loadLatestShochikuTicketHeldPageReport,
   loadLatestShochikuTicketRun,
 } from "./_lib/held-page-loader";
@@ -97,6 +99,7 @@ export default async function OfficialImportReviewPage() {
   const [
     queue,
     heldPages,
+    takarazukaHeldPages,
     ticketHeldPages,
     latestTicketRun,
     kabukiRunResult,
@@ -114,6 +117,7 @@ export default async function OfficialImportReviewPage() {
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
+    loadLatestTakarazukaHeldPageReport(supabase),
     loadLatestShochikuTicketHeldPageReport(supabase),
     loadLatestShochikuTicketRun(supabase),
     loadRunResultState(supabase, "event.kabuki-bito.schedule"),
@@ -174,7 +178,15 @@ export default async function OfficialImportReviewPage() {
             <TakarazukaEventManualShadowRun
               initialResult={takarazukaEventRunResult}
               runResultAction={checkOfficialImportRunResultAction}
-            />
+            >
+              <TakarazukaHeldPageReport
+                state={classifyReadResult(
+                  takarazukaHeldPages,
+                  (report) => report,
+                  (report) => report === null,
+                )}
+              />
+            </TakarazukaEventManualShadowRun>
             <TakarazukaTicketManualShadowRun
               initialResult={takarazukaTicketRunResult}
               runResultAction={checkOfficialImportRunResultAction}

@@ -386,6 +386,41 @@ describe("official import shadow execution", () => {
     expect(harness.failRun).not.toHaveBeenCalled();
   });
 
+  it("commits an undated Takarazuka hold without creating a candidate", async () => {
+    const source = requireEnabledShadowSource("event.takarazuka.revue");
+    const held = {
+      canonicalUrl:
+        "https://kageki.hankyu.co.jp/sp/revue/2027/undated/index.html",
+      officialExternalId: "2027:undated",
+      title: "未定公演",
+      startsOn: null,
+      endsOn: null,
+      reasonCode: "source_parse" as const,
+    };
+    const harness = repositoryHarness();
+    const result = await executeOfficialImportShadowRun(
+      RUN_ID,
+      ATTEMPT_TOKEN,
+      source,
+      {
+        async acquire(_source, reportHeldPage) {
+          reportHeldPage?.(held);
+          return [];
+        },
+      },
+      unusedPlanner,
+      harness.repository,
+    );
+    expect(result).toMatchObject({ status: "completed", candidateCount: 0 });
+    expect(harness.commitCandidates).toHaveBeenCalledWith(
+      RUN_ID,
+      source.id,
+      ATTEMPT_TOKEN,
+      [],
+      [held],
+    );
+  });
+
   it("commits verified candidates and a bounded held-page report together", async () => {
     const source = requireEnabledShadowSource("event.kabuki-bito.schedule");
     const held = {

@@ -702,7 +702,16 @@ describe("other-theaters productions without a readable period (review of 2026-1
       ]),
     );
     const drafts = await run();
-    expect(held).toEqual([]);
+    expect(held).toEqual([
+      {
+        canonicalUrl: UNDATED_URL,
+        officialExternalId: "2027:undated",
+        title: "『未定公演』",
+        startsOn: null,
+        endsOn: null,
+        reasonCode: "source_parse",
+      },
+    ]);
     expect(warn).toHaveBeenCalledWith(
       "Official Takarazuka production has no readable period",
       {
@@ -725,7 +734,16 @@ describe("other-theaters productions without a readable period (review of 2026-1
       new Set([UNDATED_URL]),
     );
     const drafts = await run();
-    expect(held).toEqual([]);
+    expect(held).toEqual([
+      {
+        canonicalUrl: UNDATED_URL,
+        officialExternalId: "2027:undated",
+        title: "『未定公演』",
+        startsOn: null,
+        endsOn: null,
+        reasonCode: "source_parse",
+      },
+    ]);
     expect(drafts).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(
       "Official Takarazuka production has no readable period",

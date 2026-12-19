@@ -5,6 +5,7 @@ import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import {
   loadLatestKabukiHeldPageReport,
+  loadLatestTakarazukaHeldPageReport,
   loadLatestShochikuTicketHeldPageReport,
   loadLatestShochikuTicketRun,
 } from "./held-page-loader";
@@ -119,5 +120,55 @@ describe("latest ticket held-page report", () => {
     await expect(
       loadLatestShochikuTicketHeldPageReport(client()),
     ).resolves.toMatchObject({ ok: true, value: { pages: [] } });
+  });
+});
+
+it("reads undated and dated holds from the latest completed Takarazuka run", async () => {
+  const page = {
+    canonical_url:
+      "https://kageki.hankyu.co.jp/sp/revue/2027/undated/index.html",
+    official_external_id: "2027:undated",
+    title: "未定公演",
+    starts_on: null,
+    ends_on: null,
+    reason_code: "source_parse",
+  };
+  server.use(
+    http.get(`${REST_URL}/official_import_runs`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      expect(query.get("source_id")).toBe("eq.event.takarazuka.revue");
+      expect(query.get("status")).toBe("eq.completed");
+      return HttpResponse.json([
+        { id: RUN_ID, started_at: "2026-12-19T00:00:00Z" },
+      ]);
+    }),
+    http.get(`${REST_URL}/official_import_held_pages`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      expect(query.get("source_id")).toBe("eq.event.takarazuka.revue");
+      expect(query.get("run_id")).toBe(`eq.${RUN_ID}`);
+      return HttpResponse.json([
+        page,
+        {
+          ...page,
+          canonical_url:
+            "https://kageki.hankyu.co.jp/sp/revue/2027/known/index.html",
+          official_external_id: "2027:known",
+          title: "既知公演",
+          starts_on: "2027-06-01",
+          ends_on: "2027-06-10",
+        },
+      ]);
+    }),
+  );
+  await expect(
+    loadLatestTakarazukaHeldPageReport(client()),
+  ).resolves.toMatchObject({
+    ok: true,
+    value: {
+      pages: [
+        { title: "未定公演", startsOn: null, endsOn: null },
+        { title: "既知公演", startsOn: "2027-06-01", endsOn: "2027-06-10" },
+      ],
+    },
   });
 });
