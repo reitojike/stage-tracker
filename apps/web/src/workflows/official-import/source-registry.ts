@@ -131,10 +131,10 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     adapter: "http_json",
     extractor: "wordpress_tribe_events",
     domainKind: "event",
-    enabled: false,
-    scheduledEnabled: false,
+    enabled: true,
+    scheduledEnabled: true,
     shadow: true,
-    policyState: "planned",
+    policyState: "approved",
     fetchCadenceHint: "weekly",
   },
   {
