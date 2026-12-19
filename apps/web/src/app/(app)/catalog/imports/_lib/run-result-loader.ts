@@ -11,6 +11,7 @@ import { runSupabaseSelect } from "@/lib/data/supabase-select";
 import {
   MANUAL_IMPORT_SOURCE_IDS,
   type ManualImportSourceId,
+  type ResultSourceId,
   type OfficialImportRunResult,
 } from "./run-result-types";
 
@@ -77,7 +78,7 @@ export function isManualImportSourceId(
  */
 export async function loadLatestOfficialImportRunResult(
   client: SupabaseClient<Database>,
-  sourceId: ManualImportSourceId,
+  sourceId: ResultSourceId,
 ): Promise<ReadResult<OfficialImportRunResult | null>> {
   const runs = await runSupabaseSelect(
     client

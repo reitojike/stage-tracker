@@ -1,6 +1,9 @@
 import type { EventDurableCandidate } from "@stage-tracker/official-import/durable-candidate";
 import { createBitfanSchedulesAdapter } from "./adapters/bitfan-schedules";
-import { runOfficialImportShadowSource } from "./steps/run-shadow-source";
+import {
+  runOfficialImportShadowSource,
+  runTrialShadowSource,
+} from "./steps/run-shadow-source";
 import { describe, expect, it, vi } from "vitest";
 import {
   ProviderUnavailableFailure,
@@ -1403,4 +1406,29 @@ describe("Bitfan manual shadow step", () => {
       ),
     ).toHaveLength(1);
   });
+});
+
+it("rechecks the trial allowlist before preparing a shadow run and commits through staging", async () => {
+  const sourceId = "ticket.vpass.takarazuka-east";
+  const harness = repositoryHarness();
+  step.metadata.mockReturnValue({ stepId: "vpass-east", attempt: 1 });
+  step.repository.mockReturnValue(harness.repository);
+  step.adapter.mockReturnValue({ acquire: async () => [] });
+  await expect(
+    runTrialShadowSource("ticket.vpass.takarazuka-west"),
+  ).rejects.toThrow();
+  await expect(runOfficialImportShadowSource(sourceId)).rejects.toThrow();
+  expect(harness.prepareRun).not.toHaveBeenCalled();
+  await expect(runTrialShadowSource(sourceId)).resolves.toMatchObject({
+    sourceId,
+    status: "completed",
+    candidateCount: 0,
+  });
+  expect(step.adapter).toHaveBeenCalledWith("ticket_foundation");
+  expect(harness.commitCandidates).toHaveBeenCalledWith(
+    expect.any(String),
+    sourceId,
+    expect.any(String),
+    [],
+  );
 });

@@ -1,3 +1,5 @@
+import { requireTrialShadowSource } from "../trial-source";
+import type { OfficialSourceDefinition } from "../source-registry";
 import { getStepMetadata, RetryableError } from "workflow";
 import {
   createFoundationCandidatePlanner,
@@ -21,7 +23,18 @@ export async function runOfficialImportShadowSource(
 ) {
   "use step";
 
-  const source = requireEnabledShadowSource(sourceId);
+  return executeSource(requireEnabledShadowSource(sourceId), tokyoScheduleDate);
+}
+
+export async function runTrialShadowSource(sourceId: string) {
+  "use step";
+  return executeSource(requireTrialShadowSource(sourceId));
+}
+
+async function executeSource(
+  source: OfficialSourceDefinition,
+  tokyoScheduleDate?: string,
+) {
   const { attempt, stepId } = getStepMetadata();
   const runId =
     tokyoScheduleDate === undefined
