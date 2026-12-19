@@ -18,13 +18,14 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, ChumToto Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
       "event.cynhn.calendar",
       "event.meme-tokyo.calendar",
       "event.kyurushite.schedule",
+      "event.chumtoto.schedule",
       "event.sayostay.schedule",
       "event.arcana-project.calendar",
       "event.pupa.schedule",
@@ -40,6 +41,7 @@ describe("official source registry", () => {
             source.id !== "event.cynhn.calendar" &&
             source.id !== "event.meme-tokyo.calendar" &&
             source.id !== "event.kyurushite.schedule" &&
+            source.id !== "event.chumtoto.schedule" &&
             source.id !== "event.sayostay.schedule" &&
             source.id !== "event.arcana-project.calendar" &&
             source.id !== "event.pupa.schedule" &&
@@ -151,30 +153,21 @@ describe("official source registry", () => {
     ).toThrow();
   });
 
-  it("schedules only Kyurushite among the WordPress API sources", () => {
-    const source = requireEnabledShadowSource("event.kyurushite.schedule");
-    expect(source).toMatchObject({
-      enabled: true,
-      scheduledEnabled: true,
-      policyState: "approved",
-      fetchCadenceHint: "weekly",
-      adapter: "http_json",
-      extractor: "wordpress_tribe_events",
-    });
-    expect(isScheduledShadowSource(source)).toBe(true);
-
-    const id = "event.chumtoto.schedule";
-    expect(getOfficialSource(id)).toMatchObject({
-      enabled: false,
-      scheduledEnabled: false,
-      policyState: "planned",
-      adapter: "http_json",
-      extractor: "wordpress_tribe_events",
-    });
-    expect(() => requireEnabledShadowSource(id)).toThrow(
-      OfficialSourceRegistryError,
-    );
-  });
+  it.each(["event.kyurushite.schedule", "event.chumtoto.schedule"])(
+    "schedules the WordPress API source %s weekly",
+    (id) => {
+      const source = requireEnabledShadowSource(id);
+      expect(source).toMatchObject({
+        enabled: true,
+        scheduledEnabled: true,
+        policyState: "approved",
+        fetchCadenceHint: "weekly",
+        adapter: "http_json",
+        extractor: "wordpress_tribe_events",
+      });
+      expect(isScheduledShadowSource(source)).toBe(true);
+    },
+  );
 
   it("routes the ピューパ!! calendar feed and schedules it weekly", () => {
     const source = getOfficialSource("event.pupa.schedule");

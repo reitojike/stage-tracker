@@ -487,3 +487,14 @@ export function KyurushiteManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function ChumTotoManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="event.chumtoto.schedule"
+      headingId="chumtoto-run-heading"
+      name="ChumToto"
+    />
+  );
+}
