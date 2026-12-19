@@ -13,3 +13,7 @@ src/app/.well-known/workflow
 # (scripts/check-supabase-types-drift.mjs) compares raw generator
 # output, so this must stay byte-identical to it rather than Prettier-formatted.
 src/lib/data/database.types.ts
+
+# Trimmed snapshots of official pages used as parser fixtures. Their markup and
+# whitespace are the observed input, so they must not be Prettier-formatted.
+src/workflows/official-import/adapters/__fixtures__/**/*.html

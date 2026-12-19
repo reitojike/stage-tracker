@@ -53,10 +53,22 @@ function normalize(value: string | null | undefined): string {
     .replace(/[\s\p{P}]+/gu, "");
 }
 
+// Observed official names whose ticket sources print a shorter name for the
+// same hall (Takarazuka "その他の劇場" index vs. the Friends schedule PDF).
+// Aliases apply only to matching, which still requires the full period, and
+// map the more specific name to the shorter one; the PDF is never assumed to
+// name a specific hall it does not print. Keys are normalize() output.
+const VENUE_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["東京国際フォーラムホールc", "東京国際フォーラム"],
+  ["東京建物brilliahall豊島区立芸術文化劇場", "豊島区立芸術文化劇場"],
+  ["東京建物brilliahall", "豊島区立芸術文化劇場"],
+]);
+
 function normalizeVenue(value: string | null | undefined): string {
-  return normalize(value)
+  const normalized = normalize(value)
     .replace(/^劇場/u, "")
     .replace(/^京都四條南座/u, "南座");
+  return VENUE_ALIASES.get(normalized) ?? normalized;
 }
 
 function sameInstant(left: string, right: string): boolean {
