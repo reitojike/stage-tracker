@@ -11,6 +11,7 @@ import {
   MemeTokyoManualShadowRun,
   PupaManualShadowRun,
   KyurushiteManualShadowRun,
+  ChumTotoManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
   RUN_RESULT_POLL_LIMIT,
   SayonaraStayTuneManualShadowRun,
@@ -251,6 +252,7 @@ describe("Schedule manual shadow runs", () => {
       "きゅるりんってしてみてをいま取得",
       "event.kyurushite.schedule",
     ],
+    [ChumTotoManualShadowRun, "ChumTotoをいま取得", "event.chumtoto.schedule"],
   ])(
     "starts only its own source and leaves review/apply manual",
     async (Component, label, sourceId) => {
