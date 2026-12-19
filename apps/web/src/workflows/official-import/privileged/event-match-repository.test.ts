@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import type { Database } from "@/lib/data/database.types";
+import { EventMatchWindowExceededFailure } from "../event-match-window";
 
 vi.mock("server-only", () => ({}));
 vi.mock("./supabase", () => ({ createPrivilegedIngestionClient: vi.fn() }));
@@ -8,6 +9,62 @@ vi.mock("./supabase", () => ({ createPrivilegedIngestionClient: vi.fn() }));
 const { createEventMatchRepository } = await import("./event-match-repository");
 
 describe("Event match repository", () => {
+  function findYearEndMatches(count: number) {
+    const events = Array.from({ length: count }, (_, index) => ({
+      id: `event-${index}`,
+      title: `公演${index}`,
+      venue: "梅田芸術劇場メインホール",
+      starts_on: "2026-12-24",
+      ends_on: "2026-12-30",
+      source_key: null,
+      source_url: null,
+      memo: null,
+      genre_id: null,
+      current_genre: null,
+    }));
+    const client = createClient<Database>(
+      "https://example.test",
+      "public-test-key",
+      {
+        global: {
+          fetch: async (input) => {
+            const url = new URL(String(input));
+            if (url.pathname === "/rest/v1/events") {
+              expect(url.searchParams.get("limit")).toBe("101");
+              return Response.json(events);
+            }
+            if (
+              url.pathname === "/rest/v1/event_occurrences" ||
+              url.pathname === "/rest/v1/event_groups"
+            )
+              return Response.json([]);
+            throw new Error(`Unexpected catalog request: ${url.pathname}`);
+          },
+        },
+      },
+    );
+    return createEventMatchRepository(client).findPotentialMatches(
+      "2026-12-24",
+      "2026-12-30",
+    );
+  }
+
+  it.each([26, 100])(
+    "returns all %i overlapping year-end Events",
+    async (count) => {
+      const matches = await findYearEndMatches(count);
+      expect(matches.map((match) => match.id)).toEqual(
+        Array.from({ length: count }, (_, index) => `event-${index}`),
+      );
+    },
+  );
+
+  it("fails closed when 101 Events overlap", async () => {
+    await expect(findYearEndMatches(101)).rejects.toThrow(
+      EventMatchWindowExceededFailure,
+    );
+  });
+
   it("filters a 42-Event ticket window before hydrating the one matching Event", async () => {
     const requestedUrls: URL[] = [];
     const summaries = Array.from({ length: 42 }, (_, index) => ({

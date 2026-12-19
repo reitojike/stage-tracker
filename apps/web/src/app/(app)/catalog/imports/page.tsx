@@ -34,6 +34,7 @@ import {
   MemeTokyoManualShadowRun,
   PupaManualShadowRun,
   KyurushiteManualShadowRun,
+  ChumTotoManualShadowRun,
   SayonaraStayTuneManualShadowRun,
   ShochikuTicketManualShadowRun,
   TakarazukaEventManualShadowRun,
@@ -113,6 +114,7 @@ export default async function OfficialImportReviewPage() {
     cynhnRunResult,
     pupaRunResult,
     kyurushiteRunResult,
+    chumtotoRunResult,
     trialResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
@@ -130,6 +132,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "event.cynhn.calendar"),
     loadRunResultState(supabase, "event.pupa.schedule"),
     loadRunResultState(supabase, "event.kyurushite.schedule"),
+    loadRunResultState(supabase, "event.chumtoto.schedule"),
     loadRunResultState(supabase, "ticket.vpass.takarazuka-east"),
   ]);
   const queueState = classifyListReadResult(queue);
@@ -145,6 +148,7 @@ export default async function OfficialImportReviewPage() {
     cynhnRunResult,
     pupaRunResult,
     kyurushiteRunResult,
+    chumtotoRunResult,
     trialResult,
   ];
   return (
@@ -242,6 +246,10 @@ export default async function OfficialImportReviewPage() {
             />
             <KyurushiteManualShadowRun
               initialResult={kyurushiteRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
+            />
+            <ChumTotoManualShadowRun
+              initialResult={chumtotoRunResult}
               runResultAction={checkOfficialImportRunResultAction}
             />
           </>
