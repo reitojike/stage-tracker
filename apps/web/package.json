@@ -21,7 +21,7 @@
     "test-storybook:vitest": "vitest --config vitest.storybook.config.ts run"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@stage-tracker/domain": "workspace:*",
     "@stage-tracker/official-import": "workspace:*",
     "@stage-tracker/ui": "workspace:*",
