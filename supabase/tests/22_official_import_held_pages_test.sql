@@ -2,7 +2,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(23);
 
 select has_table('public', 'official_import_held_pages', 'held pages have a durable report table');
 select has_column('public', 'official_import_held_pages', 'reason_code', 'held report has a bounded reason code');
@@ -27,6 +27,36 @@ set local role service_role;
 select gen_random_uuid() as run_id \gset
 select gen_random_uuid() as invalid_run_id \gset
 select gen_random_uuid() as missing_end_run_id \gset
+
+select gen_random_uuid() as revue_run_id \gset
+select is(
+  public.claim_official_import_run_attempt(
+    :'revue_run_id', 'event.takarazuka.revue', 'held-owner', 300
+  ),
+  'claimed',
+  'service-role owner claims the run'
+);
+select is(
+  public.commit_owned_official_import_partial_batch(
+    :'revue_run_id', 'event.takarazuka.revue', 'held-owner', '[]'::jsonb,
+    jsonb_build_array(jsonb_build_object(
+      'canonical_url', 'https://kageki.hankyu.co.jp/sp/revue/2027/undated/index.html',
+      'official_external_id', '2027:undated',
+      'title', '保留公演',
+      'starts_on', null,
+      'ends_on', null,
+      'reason_code', 'source_parse'
+    ))
+  ),
+  0,
+  'partial run can complete with zero candidates and one undated Takarazuka hold'
+);
+select is(
+  (select count(*) from public.official_import_held_pages
+   where run_id = :'revue_run_id' and starts_on is null and ends_on is null),
+  1::bigint,
+  'Takarazuka hold retains both null dates'
+);
 
 select is(
   public.claim_official_import_run_attempt(
