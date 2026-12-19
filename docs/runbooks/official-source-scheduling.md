@@ -126,8 +126,8 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`の**取得の状況**タブを開き、**歌舞伎 公演情報**の行の**いま取得**を1回選択できます。
 これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
-手動取得のある9 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
-`ticket.takarazuka.revue-general-sale`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+手動取得のある10 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
+`ticket.takarazuka.revue-general-sale`、`ticket.takarazuka-friends.schedule-pdf`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
 完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
 自動更新します。直近のrunが失敗した取得元の数は**取得の状況**タブ名に「失敗 N」として示します。歌舞伎とチケット販売情報の保留ページreportは、それぞれの取得元の行の中に表示します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。

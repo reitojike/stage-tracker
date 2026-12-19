@@ -411,6 +411,17 @@ export function TakarazukaTicketManualShadowRun(props: ManualShadowRunProps) {
   );
 }
 
+export function TakarazukaFriendsManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="ticket.takarazuka-friends.schedule-pdf"
+      headingId="takarazuka-friends-run-heading"
+      name="宝塚友の会 公演スケジュールPDF"
+    />
+  );
+}
+
 export function MemeTokyoManualShadowRun(props: ManualShadowRunProps) {
   return (
     <ManualShadowRun
