@@ -94,8 +94,31 @@ export const takarazukaPdfProvider: StructuredPdfProvider = {
       } finally {
         await task.destroy();
       }
-    } catch {
+    } catch (error) {
+      console.error(
+        "Official Takarazuka Friends PDF extraction failed",
+        describePdfError(error),
+      );
       throw new SourceParseFailure();
     }
   },
 };
+
+function describePdfError(error: unknown) {
+  try {
+    const details = error !== null && typeof error === "object" ? error : {};
+    return {
+      name:
+        "name" in details && typeof details.name === "string"
+          ? details.name
+          : typeof error,
+      message:
+        "message" in details && typeof details.message === "string"
+          ? details.message
+          : String(error),
+    };
+  } catch {
+    // A thrown value can itself reject property access or string conversion.
+    return { name: typeof error, message: "Unprintable PDF error" };
+  }
+}
