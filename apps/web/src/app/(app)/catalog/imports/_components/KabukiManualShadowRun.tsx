@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
   ManualImportSourceId,
+  ResultSourceId,
   OfficialImportRunFailureClassification,
   OfficialImportRunFailurePhase,
   OfficialImportRunFailureReason,
@@ -12,9 +13,9 @@ import type {
   OfficialImportRunResultState,
 } from "../_lib/run-result-types";
 
-export type OfficialImportRunResultAction = (input: {
-  readonly sourceId: ManualImportSourceId;
-}) => Promise<
+export type OfficialImportRunResultAction<
+  T extends ResultSourceId = ManualImportSourceId,
+> = (input: { readonly sourceId: T }) => Promise<
   | {
       readonly data?:
         { readonly run: OfficialImportRunResult | null } | undefined;
@@ -24,9 +25,11 @@ export type OfficialImportRunResultAction = (input: {
   | undefined
 >;
 
-export interface ManualShadowRunProps {
+export interface ManualShadowRunProps<
+  T extends ResultSourceId = ManualImportSourceId,
+> {
   readonly initialResult: OfficialImportRunResultState;
-  readonly runResultAction: OfficialImportRunResultAction;
+  readonly runResultAction: OfficialImportRunResultAction<T>;
   /** Content that belongs to this source, such as its held-page report. */
   readonly children?: ReactNode;
 }
@@ -158,7 +161,8 @@ function sameResult(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function ManualShadowRun({
+export function ManualShadowRun<T extends ResultSourceId>({
+  endpoint = "/api/official-import/shadow",
   sourceId,
   headingId,
   name,
@@ -166,8 +170,10 @@ function ManualShadowRun({
   initialResult,
   runResultAction,
   children,
-}: ManualShadowRunProps & {
-  readonly sourceId: ManualImportSourceId;
+}: ManualShadowRunProps<T> & {
+  readonly endpoint?:
+    "/api/official-import/shadow" | "/api/official-import/shadow-trial";
+  readonly sourceId: T;
   readonly headingId: string;
   /** Source name shown in the row, e.g. "宝塚 公演情報". */
   readonly name: string;
@@ -297,7 +303,7 @@ function ManualShadowRun({
     inFlight.current = true;
     setStartStatus("starting");
     try {
-      const response = await fetch("/api/official-import/shadow", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceId }),

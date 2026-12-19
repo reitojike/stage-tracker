@@ -1,3 +1,4 @@
+import { VpassEastTrial } from "./_components/VpassEastTrial";
 import { userIdSchema } from "@stage-tracker/domain";
 import { BackLink, PageHeading, StatePanel } from "@stage-tracker/ui";
 import {
@@ -16,7 +17,10 @@ import {
   checkOfficialImportApplyResultAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
-import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
+import {
+  checkTrialRunResultAction,
+  checkOfficialImportRunResultAction,
+} from "@/lib/actions/officialImportRunResult.actions";
 import { ImportTabs } from "./_components/ImportTabs";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
@@ -44,7 +48,7 @@ import { loadOfficialImportReviewQueue } from "./_lib/review-loader";
 import { actionableCandidates } from "./_lib/review-display";
 import { loadLatestOfficialImportRunResult } from "./_lib/run-result-loader";
 import type {
-  ManualImportSourceId,
+  ResultSourceId,
   OfficialImportRunResultState,
 } from "./_lib/run-result-types";
 
@@ -58,7 +62,7 @@ function countFailedRuns(
 
 async function loadRunResultState(
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  sourceId: ManualImportSourceId,
+  sourceId: ResultSourceId,
 ): Promise<OfficialImportRunResultState> {
   const result = await loadLatestOfficialImportRunResult(supabase, sourceId);
   return result.ok
@@ -107,6 +111,7 @@ export default async function OfficialImportReviewPage() {
     sayonaraStayTuneRunResult,
     cynhnRunResult,
     pupaRunResult,
+    trialResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
@@ -122,6 +127,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "event.sayostay.schedule"),
     loadRunResultState(supabase, "event.cynhn.calendar"),
     loadRunResultState(supabase, "event.pupa.schedule"),
+    loadRunResultState(supabase, "ticket.vpass.takarazuka-east"),
   ]);
   const queueState = classifyListReadResult(queue);
   const runResults = [
@@ -135,6 +141,7 @@ export default async function OfficialImportReviewPage() {
     sayonaraStayTuneRunResult,
     cynhnRunResult,
     pupaRunResult,
+    trialResult,
   ];
   return (
     <div className="flex flex-col gap-compact">
@@ -176,6 +183,10 @@ export default async function OfficialImportReviewPage() {
               runResultAction={checkOfficialImportRunResultAction}
             />
             {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
+            <VpassEastTrial
+              initialResult={trialResult}
+              runResultAction={checkTrialRunResultAction}
+            />
             <KabukiManualShadowRun
               initialResult={kabukiRunResult}
               runResultAction={checkOfficialImportRunResultAction}

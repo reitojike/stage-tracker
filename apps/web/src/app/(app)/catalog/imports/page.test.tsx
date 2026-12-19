@@ -30,6 +30,7 @@ vi.mock("@/lib/actions/officialImportApply.actions", () => ({
 }));
 vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
   checkOfficialImportRunResultAction: vi.fn(),
+  checkTrialRunResultAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -272,9 +273,10 @@ describe("OfficialImportReviewPage", () => {
       "event.sayostay.schedule",
       "event.cynhn.calendar",
       "event.pupa.schedule",
+      "ticket.vpass.takarazuka-east",
     ]);
     expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(
-      10,
+      11,
     );
   });
 
@@ -307,7 +309,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
-    ).toHaveLength(9);
+    ).toHaveLength(10);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();
