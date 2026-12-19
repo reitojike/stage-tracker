@@ -126,6 +126,10 @@ describe("Vpass east", () => {
 // Synthetic links and detail lines delimit the contract pending live DOM evidence.
 const detail =
   "<p>公演名：宙組</p><p>会場：東京宝塚劇場</p><p>公演期間：2030-01-10～2030-01-31</p>";
+const crossYearDetail = detail.replace(
+  "2030-01-10～2030-01-31",
+  "2030-12-15～2031-01-31",
+);
 function offer(i: number) {
   return `<li><p>エントリー受付中：12月16日まで</p><a href="detail/${i}">■東京宝塚劇場 宙組 プラン${i} [東京]</a></li>`;
 }
@@ -168,6 +172,15 @@ describe("Vpass continuation and publication evidence", () => {
       },
     });
   });
+  it("resolves a unique deadline for a cross-year performance", async () => {
+    const fetcher = pages(
+      [offer(1).replace("12月16日", "11月04日")],
+      crossYearDetail,
+    );
+    expect(await createVpassTicketAdapter(fetcher).acquire(east)).toMatchObject(
+      [{ proposal: { milestones: [{ date: "2030-11-04" }] } }],
+    );
+  });
   it("skips closed rows without fetching their links", async () => {
     const fetcher = pages([
       closed.replace("<h2>", '<h2><a href="detail/closed"></a>') +
@@ -190,6 +203,19 @@ describe("Vpass continuation and publication evidence", () => {
       1,
     ],
     ["duplicate", [offer(1) + more(2), offer(1)], 2],
+    [
+      "duplicate after closing",
+      [
+        offer(1) + more(2),
+        offer(1).replace("エントリー受付中：12月16日まで", "受付終了"),
+      ],
+      2,
+    ],
+    [
+      "duplicate with changed deadline",
+      [offer(1) + more(2), offer(1).replace("12月16日", "12月17日")],
+      2,
+    ],
     ["cycle", [offer(1) + more(2), offer(2) + more(2)], 2],
     [
       "foreign continuation",
@@ -206,6 +232,7 @@ describe("Vpass continuation and publication evidence", () => {
     expect(fetcher).toHaveBeenCalledTimes(count);
   });
   it.each([
+    ["ambiguous cross-year deadline", "01月04日", crossYearDetail],
     ["two years", "01月16日", detail],
     ["no valid year", "02月29日", detail],
     ["invalid period", "12月16日", detail.replace("01-31", "02-30")],

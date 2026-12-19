@@ -154,17 +154,20 @@ function readDetail(html: string, row: Listing) {
   const lower =
     String(year - 1) +
     (startsOn.endsWith("-02-29") ? "-02-28" : startsOn.slice(4));
-  const years = [year, year - 1].filter((y) => {
+  const endYear = Number(endsOn.slice(0, 4));
+  let deadlineYear: number | undefined;
+  for (let y = year - 1; y <= endYear; y++) {
     const date = `${y}-${deadline[1]}-${deadline[2]}`;
-    return (
+    if (
       tokyoCalendarDateSchema.safeParse(date).success &&
       date >= lower &&
       date <= endsOn
-    );
-  });
-  const deadlineYear = years[0];
-  if (years.length !== 1 || deadlineYear === undefined)
-    throw new SourceParseFailure();
+    ) {
+      if (deadlineYear !== undefined) throw new SourceParseFailure();
+      deadlineYear = y;
+    }
+  }
+  if (deadlineYear === undefined) throw new SourceParseFailure();
   return { title, venue, startsOn, endsOn, deadlineYear };
 }
 
@@ -197,6 +200,8 @@ async function loadListing(
         if (row.status !== "受付終了") {
           if (!/^エントリー受付中：\d{2}月\d{2}日まで$/u.test(row.status))
             throw new SourceParseFailure();
+        }
+        if (row.status !== "受付終了" || row.detailHref) {
           row.detailHref = allowedLink(source, page.url, row.detailHref);
         }
         rows.push(row);
@@ -214,7 +219,7 @@ async function loadListing(
   }
   const seenRows = new Set<string>();
   for (const row of rows) {
-    const key = JSON.stringify([row.heading, row.status]);
+    const key = JSON.stringify([row.heading, row.detailHref]);
     if (seenRows.has(key)) throw new SourceParseFailure(first.url);
     seenRows.add(key);
   }
