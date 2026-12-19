@@ -1,4 +1,5 @@
-export const EVENT_MATCH_LIMIT = 20;
+// 2026-12-19 の本番確認で、年末週（12/24〜12/30）に重なる未取消イベントは26件だった。
+export const EVENT_MATCH_LIMIT = 100;
 
 export class EventMatchWindowExceededFailure extends Error {
   constructor() {
