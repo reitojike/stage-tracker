@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import type { EventAcquisitionDraft, HeldSourcePage } from "../acquisition";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  SourceFetchFailure,
+  type EventAcquisitionDraft,
+  type HeldSourcePage,
+} from "../acquisition";
 import { getOfficialSource } from "../source-registry";
 import { createTakarazukaGeneralSaleAdapter } from "./takarazuka-general-sale";
 import {
@@ -76,11 +80,14 @@ function mainIndex(tab = OTHER_TAB): string {
 function acquire(
   overrides: ReadonlyMap<string, string> = new Map(),
   index = mainIndex(),
+  unavailable: ReadonlySet<string> = new Set(),
 ) {
   const requests: string[] = [];
   const held: HeldSourcePage[] = [];
   const fetcher: OfficialHtmlFetcher = async (_source, url) => {
     requests.push(url);
+    // What fetchOfficialHtml throws for a 404, a timeout, or a wrong type.
+    if (unavailable.has(url)) throw new SourceFetchFailure();
     const body =
       url === source?.canonicalUrl
         ? index
@@ -475,5 +482,254 @@ describe("observed main-theater index (2026-12-19)", () => {
         /^takarazuka:\d{4}:[^:]+:(?:takarazuka|tokyo)$/u,
       );
     }
+  });
+});
+
+describe("other-theaters pages that are unavailable (review of 2026-12-19)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const OOKU_DETAIL = `${ORIGIN}/sp/revue/2027/ooku/index.html`;
+  const OOKU_FORUM = `${ORIGIN}/sp/revue/2027/ooku/schedule_forum.html`;
+
+  it("keeps the main-theater draft when other.html itself cannot be fetched", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, requests, held } = acquire(
+      new Map(),
+      mainIndex(),
+      new Set([OTHER_URL]),
+    );
+    const drafts = await run();
+    expect(drafts.map((draft) => draft.proposal.sourceKey)).toEqual([
+      "takarazuka:2026:ponoichizoku:tokyo",
+    ]);
+    expect(drafts[0]?.proposal.occurrences.length).toBeGreaterThan(0);
+    expect(held).toEqual([]);
+    expect(requests).toEqual([
+      source.canonicalUrl,
+      MAIN_DETAIL,
+      MAIN_SCHEDULE,
+      OTHER_URL,
+    ]);
+    expect(warn).toHaveBeenCalledWith(
+      "Official Takarazuka other-theaters page unavailable",
+      { sourceId: source.id, canonicalUrl: OTHER_URL },
+    );
+  });
+
+  it("stages the venue without occurrences, with a memo, when its schedule page cannot be fetched", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, held } = acquire(
+      new Map(),
+      mainIndex(),
+      new Set([OOKU_FORUM]),
+    );
+    const drafts = await run();
+    const byKey = new Map(
+      drafts.map((draft) => [draft.proposal.sourceKey, draft]),
+    );
+    expect(byKey.get("takarazuka:2027:ooku:forum")).toMatchObject({
+      canonicalUrl: OOKU_DETAIL,
+      proposal: {
+        venue: "東京国際フォーラム ホールC",
+        startsOn: "2027-02-07",
+        endsOn: "2027-02-19",
+        groups: [{ key: "takarazuka-hoshi", displayName: "星組" }],
+        occurrences: [],
+        sourceUrl: OOKU_DETAIL,
+      },
+    });
+    expect(byKey.get("takarazuka:2027:ooku:forum")?.proposal.memo).toContain(
+      "公演日程ページを読み取れなかった",
+    );
+    // The other venue of the same production and the main theater are kept.
+    expect(
+      byKey.get("takarazuka:2027:ooku:umeda")?.proposal.occurrences.length,
+    ).toBeGreaterThan(0);
+    expect(
+      byKey.get("takarazuka:2026:ponoichizoku:tokyo")?.proposal.occurrences
+        .length,
+    ).toBeGreaterThan(0);
+    for (const [sourceKey] of TARGET_ROWS)
+      expect(byKey.has(sourceKey)).toBe(true);
+    expect(held).toEqual([]);
+  });
+
+  it("holds the production with its index period when its production page cannot be fetched", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, held, requests } = acquire(
+      new Map(),
+      mainIndex(),
+      new Set([OOKU_DETAIL]),
+    );
+    const drafts = await run();
+    expect(held).toEqual([
+      {
+        canonicalUrl: OOKU_DETAIL,
+        officialExternalId: "2027:ooku",
+        title: "『大奥』",
+        startsOn: "2027-02-07",
+        endsOn: "2027-02-19",
+        reasonCode: "source_parse",
+      },
+    ]);
+    const keys = drafts.map((draft) => draft.proposal.sourceKey);
+    expect(keys.some((key) => key.includes(":ooku:"))).toBe(false);
+    expect(keys).toContain("takarazuka:2026:ponoichizoku:tokyo");
+    expect(keys).toContain("takarazuka:2027:iamheathcliff:brillia");
+    expect(requests).not.toContain(OOKU_FORUM);
+  });
+
+  it("still fails closed past the other-theaters request bound", async () => {
+    // The bound is a structural guard, not page availability.
+    const items = Array.from(
+      { length: 41 },
+      (_, index) =>
+        `<div class="item"><a href="/sp/revue/2027/work${index}/index.html"><p class="title">『作品${index}』</p></a>
+      <dl><dt>宝塚バウホール (兵庫県)</dt><dd>2027年6月1日（火）〜6月10日（木）</dd></dl></div>`,
+    ).join("");
+    const unavailable = new Set(
+      Array.from(
+        { length: 41 },
+        (_, index) => `${ORIGIN}/sp/revue/2027/work${index}/index.html`,
+      ),
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run } = acquire(
+      new Map([[OTHER_URL, items]]),
+      mainIndex(),
+      unavailable,
+    );
+    await expect(run()).rejects.toMatchObject({
+      name: "SourceParseFailure",
+      reason: "request_limit",
+    });
+  });
+});
+
+describe("other-theaters productions without a readable period (review of 2026-12-19)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const UNDATED_URL = `${ORIGIN}/sp/revue/2027/undated/index.html`;
+  const UNDATED_ITEM = `<div class="item"><a href="/sp/revue/2027/undated/index.html"><p class="title">『未定公演』</p></a>
+    <dl><dt>宝塚バウホール (兵庫県)</dt><dd>公演期間未定</dd></dl></div>`;
+  const KNOWN_ITEM = `<div class="item"><a href="/sp/revue/2027/known/index.html"><p class="title">『既知公演』</p></a>
+    <dl><dt>宝塚バウホール (兵庫県)</dt><dd>2027年6月1日（火）〜6月10日（木）</dd></dl></div>`;
+
+  it("returns a single-venue production with an unreadable period as undated, not dropped", () => {
+    const result = parseTakarazukaOtherIndex(
+      source,
+      `${UNDATED_ITEM}${KNOWN_ITEM}`,
+    );
+    expect(result.productions.map((production) => production.workSlug)).toEqual(
+      ["known"],
+    );
+    expect(result.held).toEqual([]);
+    expect(result.undated).toEqual([
+      {
+        canonicalUrl: UNDATED_URL,
+        officialExternalId: "2027:undated",
+        title: "『未定公演』",
+      },
+    ]);
+  });
+
+  it("returns a multi-venue production as undated when no venue period is readable", () => {
+    const result = parseTakarazukaOtherIndex(
+      source,
+      `<div class="item"><a href="/sp/revue/2027/multi/index.html"><p class="title">『複数会場』</p></a>
+      <dl><dt>梅田芸術劇場メインホール (大阪府)</dt><dd>2027年春</dd></dl>
+      <dl><dt>御園座 (愛知県)</dt><dd>未定</dd></dl></div>
+      <div class="item"><a href="/sp/revue/2027/blank/index.html"><p class="title">『会場なし』</p></a>
+      <dl><dt>主な出演者</dt><dd>未定</dd></dl></div>`,
+    );
+    expect(result.productions).toEqual([]);
+    expect(result.held).toEqual([]);
+    expect(
+      result.undated.map((production) => production.officialExternalId),
+    ).toEqual(["2027:multi", "2027:blank"]);
+  });
+
+  it("reports an undated production as held with the period of its production page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, held } = acquire(
+      new Map([
+        [OTHER_URL, UNDATED_ITEM],
+        [
+          UNDATED_URL,
+          `<title>月組公演 『未定公演』</title>
+          <dl class="revueInfo accordion"><dt>宝塚バウホール [兵庫県]</dt>
+          <dd><p class="ddTitle">公演期間</p><div class="ddContent"><time>2027年7月1日（木）</time>～<time>7月11日（日）</time></div></dd></dl>`,
+        ],
+      ]),
+    );
+    const drafts = await run();
+    expect(held).toEqual([
+      {
+        canonicalUrl: UNDATED_URL,
+        officialExternalId: "2027:undated",
+        title: "『未定公演』",
+        startsOn: "2027-07-01",
+        endsOn: "2027-07-11",
+        reasonCode: "source_parse",
+      },
+    ]);
+    // Held as a whole: no Event is staged from the production page alone.
+    expect(drafts.map((draft) => draft.proposal.sourceKey)).toEqual([
+      "takarazuka:2026:ponoichizoku:tokyo",
+    ]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns with the production identity when no official period exists anywhere", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, held } = acquire(
+      new Map([
+        [OTHER_URL, `${UNDATED_ITEM}${KNOWN_ITEM}`],
+        [
+          UNDATED_URL,
+          `<title>月組公演 『未定公演』</title><p>公演期間未定</p>`,
+        ],
+        [
+          `${ORIGIN}/sp/revue/2027/known/index.html`,
+          `<title>月組公演 『既知公演』</title>
+          <dl class="revueInfo accordion"><dt>宝塚バウホール [兵庫県]</dt>
+          <dd>公演期間 2027年6月1日～6月10日</dd></dl>`,
+        ],
+      ]),
+    );
+    const drafts = await run();
+    expect(held).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      "Official Takarazuka production has no readable period",
+      {
+        sourceId: source.id,
+        canonicalUrl: UNDATED_URL,
+        officialExternalId: "2027:undated",
+      },
+    );
+    expect(drafts.map((draft) => draft.proposal.sourceKey)).toEqual([
+      "takarazuka:2026:ponoichizoku:tokyo",
+      "takarazuka:2027:known:bow",
+    ]);
+  });
+
+  it("warns instead of failing when the undated production page cannot be fetched", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { run, held } = acquire(
+      new Map([[OTHER_URL, UNDATED_ITEM]]),
+      mainIndex(),
+      new Set([UNDATED_URL]),
+    );
+    const drafts = await run();
+    expect(held).toEqual([]);
+    expect(drafts).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      "Official Takarazuka production has no readable period",
+      expect.objectContaining({ officialExternalId: "2027:undated" }),
+    );
   });
 });

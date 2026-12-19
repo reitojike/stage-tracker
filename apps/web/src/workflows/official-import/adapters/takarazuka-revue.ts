@@ -1,4 +1,5 @@
 import {
+  SourceFetchFailure,
   SourceParseFailure,
   withSourceParsePage,
   type EventAcquisitionDraft,
@@ -254,6 +255,18 @@ export interface TakarazukaOtherIndexResult {
   readonly productions: readonly TakarazukaProductionFact[];
   /** Productions listed with an unrecognized venue; reported, never guessed. */
   readonly held: readonly HeldSourcePage[];
+  /**
+   * Productions whose index entry yields no readable period at all. A held
+   * page needs an official period, so the adapter reads it from the
+   * production page instead of dropping the production silently.
+   */
+  readonly undated: readonly TakarazukaUndatedProduction[];
+}
+
+export interface TakarazukaUndatedProduction {
+  readonly canonicalUrl: string;
+  readonly officialExternalId: string;
+  readonly title: string;
 }
 
 /**
@@ -262,7 +275,9 @@ export interface TakarazukaOtherIndexResult {
  * main-theater Events, so each production is accepted or held on its own:
  * - national-tour blocks (no theater) are skipped explicitly;
  * - a production with an unrecognized venue or an unreadable period is held
- *   as a whole instead of being partially staged.
+ *   as a whole instead of being partially staged;
+ * - a production with no readable period anywhere (or no venue block) is
+ *   returned as undated so that it is still reported, never dropped.
  */
 export function parseTakarazukaOtherIndex(
   source: OfficialSourceDefinition,
@@ -281,6 +296,7 @@ export function parseTakarazukaOtherIndex(
   );
   const productions: TakarazukaProductionFact[] = [];
   const held: HeldSourcePage[] = [];
+  const undated: TakarazukaUndatedProduction[] = [];
   const seenUrls = new Set<string>();
   for (const item of items) {
     const anchor = descendants(
@@ -312,6 +328,7 @@ export function parseTakarazukaOtherIndex(
     });
     const venues: TakarazukaVenueFact[] = [];
     let readable = true;
+    let tourOnly = false;
     let heldRange: { startsOn: string; endsOn: string } | null = null;
     for (const dl of venueBlocks) {
       const dt = descendants(dl, (node) => elementName(node) === "dt")[0];
@@ -321,7 +338,10 @@ export function parseTakarazukaOtherIndex(
         continue;
       }
       const resolved = resolveExternalVenue(normalizedText(dt));
-      if (resolved.kind === "tour") continue;
+      if (resolved.kind === "tour") {
+        tourOnly = true;
+        continue;
+      }
       const detail = normalizedText(dd);
       let range: { startsOn: string; endsOn: string } | null = null;
       try {
@@ -345,17 +365,48 @@ export function parseTakarazukaOtherIndex(
     if (new Set(slugs).size !== slugs.length) readable = false;
     if (readable && venues.length > 0) {
       productions.push({ year, workSlug, title, canonicalUrl, venues });
-    } else if (!readable && heldRange !== null && title !== "") {
+      continue;
+    }
+    // A national tour alone is not an Event identity; that skip is explicit.
+    if (readable && tourOnly) continue;
+    const officialExternalId = `${year}:${workSlug}`;
+    const reportedTitle = title === "" ? officialExternalId : title;
+    if (heldRange !== null) {
       held.push({
         canonicalUrl,
-        officialExternalId: `${year}:${workSlug}`,
-        title,
+        officialExternalId,
+        title: reportedTitle,
         ...heldRange,
         reasonCode: "source_parse",
       });
+    } else {
+      undated.push({ canonicalUrl, officialExternalId, title: reportedTitle });
     }
   }
-  return { productions, held };
+  return { productions, held, undated };
+}
+
+/**
+ * The first official period printed in a venue block of a production page.
+ * Used only to give an otherwise undated held production its official
+ * period; it never stages an Event.
+ */
+function detailPagePeriod(
+  detailDocument: ReturnType<typeof parseHtml>,
+): { startsOn: string; endsOn: string } | null {
+  for (const block of descendants(
+    detailDocument,
+    (node) => elementName(node) === "dl" && hasClass(node, "revueInfo"),
+  )) {
+    const dd = descendants(block, (node) => elementName(node) === "dd")[0];
+    if (dd === undefined) continue;
+    try {
+      return parseJapaneseDateRange(normalizedText(dd));
+    } catch {
+      continue;
+    }
+  }
+  return null;
 }
 
 function optionalGeneralSale(detail: string): string | null {
@@ -644,11 +695,59 @@ async function acquireOtherVenues(
       throw new SourceParseFailure(url, "request_limit");
     return fetcher(definition, url);
   };
-  const index = await fetchBounded(source, otherUrl);
-  const { productions, held } = parseTakarazukaOtherIndex(source, index.body);
+  // An unavailable external page (404, timeout, ...) is a fact about that
+  // page only. It must never discard the already parsed main-theater drafts,
+  // because no candidate of the run is stored unless acquire() completes.
+  // The request bound stays fail-closed (SourceParseFailure propagates).
+  const fetchOptional = async (url: string) => {
+    try {
+      return await fetchBounded(source, url);
+    } catch (error) {
+      if (!(error instanceof SourceFetchFailure)) throw error;
+      console.warn("Official Takarazuka other-theaters page unavailable", {
+        sourceId: source.id,
+        canonicalUrl: url,
+      });
+      return null;
+    }
+  };
+  const index = await fetchOptional(otherUrl);
+  if (index === null) return [];
+  const { productions, held, undated } = parseTakarazukaOtherIndex(
+    source,
+    index.body,
+  );
   for (const page of held) {
     if (!main.productionUrls.has(page.canonicalUrl))
       main.reportHeldPage?.(page);
+  }
+  for (const production of undated) {
+    if (main.productionUrls.has(production.canonicalUrl)) continue;
+    // A held page needs an official period; take it from the production page.
+    const detail = await fetchOptional(production.canonicalUrl);
+    let period: { startsOn: string; endsOn: string } | null = null;
+    if (detail !== null) {
+      try {
+        period = detailPagePeriod(parseHtml(detail.body));
+      } catch (error) {
+        if (!(error instanceof SourceParseFailure)) throw error;
+      }
+    }
+    if (period !== null) {
+      main.reportHeldPage?.({
+        ...production,
+        ...period,
+        reasonCode: "source_parse",
+      });
+    } else {
+      // No official period exists to store a held page with; say so instead
+      // of dropping the production silently.
+      console.warn("Official Takarazuka production has no readable period", {
+        sourceId: source.id,
+        canonicalUrl: production.canonicalUrl,
+        officialExternalId: production.officialExternalId,
+      });
+    }
   }
   const drafts: EventAcquisitionDraft[] = [];
   for (const production of productions) {
@@ -661,7 +760,25 @@ async function acquireOtherVenues(
         ),
     );
     if (venues.length === 0) continue;
-    const detail = await fetchBounded(source, production.canonicalUrl);
+    const holdProduction = (canonicalUrl: string) => {
+      const [first] = venues;
+      if (first !== undefined)
+        main.reportHeldPage?.({
+          canonicalUrl,
+          officialExternalId: `${production.year}:${production.workSlug}`,
+          title: production.title,
+          startsOn: first.startsOn,
+          endsOn: first.endsOn,
+          reasonCode: "source_parse",
+        });
+    };
+    const detail = await fetchOptional(production.canonicalUrl);
+    // Without the production page the troupe is unknown, so no Event can be
+    // staged; the index period is still official, so the production is held.
+    if (detail === null) {
+      holdProduction(production.canonicalUrl);
+      continue;
+    }
     let detailDocument: ReturnType<typeof parseHtml>;
     let group: { key: string; displayName: string };
     try {
@@ -669,16 +786,7 @@ async function acquireOtherVenues(
       group = productionGroup(detailDocument);
     } catch (error) {
       if (!(error instanceof SourceParseFailure)) throw error;
-      const [first] = venues;
-      if (first !== undefined)
-        main.reportHeldPage?.({
-          canonicalUrl: detail.url,
-          officialExternalId: `${production.year}:${production.workSlug}`,
-          title: production.title,
-          startsOn: first.startsOn,
-          endsOn: first.endsOn,
-          reasonCode: "source_parse",
-        });
+      holdProduction(detail.url);
       continue;
     }
     const usedScheduleUrls = new Set<string>();
@@ -704,19 +812,22 @@ async function acquireOtherVenues(
         !usedScheduleUrls.has(published.url)
       ) {
         usedScheduleUrls.add(published.url);
-        const schedule = await fetchBounded(source, published.url);
-        let occurrences: ReturnType<typeof parseTakarazukaSchedule> | null;
-        try {
-          occurrences = parseTakarazukaSchedule(
-            schedule.body,
-            venue.startsOn,
-            venue.endsOn,
-          );
-        } catch (error) {
-          if (!(error instanceof SourceParseFailure)) throw error;
-          occurrences = null;
+        // An unavailable schedule page is handled like an unreadable one.
+        const schedule = await fetchOptional(published.url);
+        let occurrences: ReturnType<typeof parseTakarazukaSchedule> | null =
+          null;
+        if (schedule !== null) {
+          try {
+            occurrences = parseTakarazukaSchedule(
+              schedule.body,
+              venue.startsOn,
+              venue.endsOn,
+            );
+          } catch (error) {
+            if (!(error instanceof SourceParseFailure)) throw error;
+          }
         }
-        if (occurrences !== null) {
+        if (schedule !== null && occurrences !== null) {
           drafts.push({
             candidateKind: "event",
             canonicalUrl: schedule.url,
