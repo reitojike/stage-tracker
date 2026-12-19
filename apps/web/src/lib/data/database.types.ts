@@ -221,14 +221,14 @@ isOneToOne: false
                   ]
                 },"official_import_held_pages": {
                   Row: {
-                    "canonical_url": string,"ends_on": string,"official_external_id": string,"reason_code": string,"reported_at": string,"run_id": string,"source_id": string,"starts_on": string,"title": string
+                    "canonical_url": string,"ends_on": string | null,"official_external_id": string,"reason_code": string,"reported_at": string,"run_id": string,"source_id": string,"starts_on": string | null,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "canonical_url": string,"ends_on": string,"official_external_id": string,"reason_code": string,"reported_at"?: string,"run_id": string,"source_id": string,"starts_on": string,"title": string
+                    "canonical_url": string,"ends_on"?: string | null,"official_external_id": string,"reason_code": string,"reported_at"?: string,"run_id": string,"source_id": string,"starts_on"?: string | null,"title": string
                   }
                   Update: {
-                    "canonical_url"?: string,"ends_on"?: string,"official_external_id"?: string,"reason_code"?: string,"reported_at"?: string,"run_id"?: string,"source_id"?: string,"starts_on"?: string,"title"?: string
+                    "canonical_url"?: string,"ends_on"?: string | null,"official_external_id"?: string,"reason_code"?: string,"reported_at"?: string,"run_id"?: string,"source_id"?: string,"starts_on"?: string | null,"title"?: string
                   }
                   Relationships: [
                     {

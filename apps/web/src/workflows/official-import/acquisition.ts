@@ -47,8 +47,8 @@ export interface HeldSourcePage {
   readonly canonicalUrl: string;
   readonly officialExternalId: string;
   readonly title: string;
-  readonly startsOn: string;
-  readonly endsOn: string;
+  readonly startsOn: string | null;
+  readonly endsOn: string | null;
   readonly reasonCode: "source_parse" | "published_end_missing";
 }
 

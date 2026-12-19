@@ -111,3 +111,43 @@ describe("terminal failure RPC compatibility", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
+
+it("sends both null dates to the partial batch RPC for an undated Takarazuka hold", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    expect(new URL(String(input)).pathname).toBe(
+      "/rest/v1/rpc/commit_owned_official_import_partial_batch",
+    );
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      p_source_id: "event.takarazuka.revue",
+      p_held_pages: [
+        {
+          official_external_id: "2027:undated",
+          starts_on: null,
+          ends_on: null,
+          reason_code: "source_parse",
+        },
+      ],
+    });
+    return Response.json(0);
+  });
+  await expect(
+    repositoryWithFetch(fetch).commitCandidates(
+      "run",
+      "event.takarazuka.revue",
+      "owner",
+      [],
+      [
+        {
+          canonicalUrl:
+            "https://kageki.hankyu.co.jp/sp/revue/2027/undated/index.html",
+          officialExternalId: "2027:undated",
+          title: "未定公演",
+          startsOn: null,
+          endsOn: null,
+          reasonCode: "source_parse",
+        },
+      ],
+    ),
+  ).resolves.toBe(0);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

@@ -65,7 +65,11 @@ function HeldPageReport({
                   </a>
                   <span className="text-muted-foreground">
                     {" "}
-                    （{page.startsOn}〜{page.endsOn}）—{" "}
+                    （
+                    {page.startsOn && page.endsOn
+                      ? `${page.startsOn}〜${page.endsOn}`
+                      : "公演期間不明"}
+                    ）—{" "}
                     {page.reasonCode === "published_end_missing"
                       ? "今回の取得では終演時刻を確認できませんでした。登録済み時刻は維持し、要確認"
                       : "日程の解釈を要確認"}
@@ -131,5 +135,21 @@ export function ShochikuTicketHeldPageReport({
         emptyHistory="完了したチケット取得履歴はまだありません。"
       />
     </div>
+  );
+}
+
+export function TakarazukaHeldPageReport({
+  state,
+}: {
+  readonly state: ReadState<Report | null>;
+}) {
+  return (
+    <HeldPageReport
+      state={state}
+      headingId="takarazuka-held-heading"
+      heading="宝塚の要確認ページ"
+      description="直近の完了した取得で候補に含めなかった公演です。公式ページで会場と公演期間を確認してください。"
+      emptyHistory="完了した宝塚の公演情報の取得履歴はまだありません。"
+    />
   );
 }
