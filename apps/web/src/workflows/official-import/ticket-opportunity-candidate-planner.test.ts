@@ -563,3 +563,102 @@ describe("Ticket Opportunity candidate planning", () => {
     expect(findOpportunity).not.toHaveBeenCalled();
   });
 });
+
+describe("Takarazuka Friends PDF venue names for external theaters", () => {
+  const friendsSource = getOfficialSource(
+    "ticket.takarazuka-friends.schedule-pdf",
+  );
+  if (friendsSource === null) throw new Error("test source missing");
+  const friendsPdfUrl = friendsSource.canonicalUrl;
+
+  function friendsDraft(
+    venue: string,
+    startsOn: string,
+    endsOn: string,
+  ): TicketOpportunityAcquisitionDraft {
+    const base = draft("unresolved:takarazuka:2027:fictional:venue");
+    return {
+      ...base,
+      canonicalUrl: friendsPdfUrl,
+      eventReference: { title: "大奥", venue, startsOn, endsOn },
+      proposal: {
+        ...base.proposal,
+        sourceKey: "takarazuka:tomonokai:2027:fictional:venue:1",
+        sourceUrl: friendsPdfUrl,
+      },
+    };
+  }
+
+  // PDF venue strings as extracted for the 2026-12-16 schedule, and the
+  // official other.html venue names the revue adapter stages.
+  it.each([
+    [
+      "東京国際フォーラム",
+      "東京国際フォーラム ホールC",
+      "takarazuka:2027:ooku:forum",
+      "2027-02-07",
+      "2027-02-19",
+    ],
+    [
+      "豊島区立芸術文化劇場",
+      "東京建物 Brillia HALL（豊島区立芸術文化劇場）",
+      "takarazuka:2027:iamheathcliff:brillia",
+      "2027-02-09",
+      "2027-02-18",
+    ],
+  ])(
+    "resolves PDF venue %s to the official %s Event by venue and full period",
+    async (pdfVenue, officialVenue, sourceKey, startsOn, endsOn) => {
+      const official = event({
+        id: "event-external",
+        sourceKey,
+        title: "『大奥』",
+        venue: officialVenue,
+        startsOn,
+        endsOn,
+      });
+      const { planner, align } = setup(null, [official]);
+      const result = await planner.planTicketOpportunity(
+        friendsSource,
+        friendsDraft(pdfVenue, startsOn, endsOn),
+      );
+      expect(result.deterministicMatchStatus).toBe("matched");
+      expect(result.resolvedEventId).toBe("event-external");
+      expect(result.proposal?.eventSourceKey).toBe(sourceKey);
+      expect(align).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not treat another Tokyo International Forum hall as the PDF venue", async () => {
+    const otherHall = event({
+      id: "event-hall-a",
+      sourceKey: "other:forum-a",
+      title: "別公演",
+      venue: "東京国際フォーラム ホールA",
+      startsOn: "2027-02-07",
+      endsOn: "2027-02-19",
+    });
+    const { planner } = setup(null, [otherHall]);
+    const result = await planner.planTicketOpportunity(
+      friendsSource,
+      friendsDraft("東京国際フォーラム", "2027-02-07", "2027-02-19"),
+    );
+    expect(result.resolvedEventId).toBeNull();
+    expect(result.deterministicMatchStatus).not.toBe("matched");
+  });
+
+  it("still requires the full period after aliasing the venue", async () => {
+    const official = event({
+      sourceKey: "takarazuka:2027:ooku:forum",
+      venue: "東京国際フォーラム ホールC",
+      startsOn: "2027-02-07",
+      endsOn: "2027-02-19",
+    });
+    const { planner } = setup(null, [official]);
+    const result = await planner.planTicketOpportunity(
+      friendsSource,
+      friendsDraft("東京国際フォーラム", "2027-02-07", "2027-02-20"),
+    );
+    expect(result.resolvedEventId).toBeNull();
+  });
+});

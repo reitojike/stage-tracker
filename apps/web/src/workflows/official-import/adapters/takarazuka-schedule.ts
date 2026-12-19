@@ -295,6 +295,8 @@ function frameContents(region: HtmlNode, startsOn: string, endsOn: string) {
         line ===
           "※一部の公演ならびに席種において、取り扱いがない場合がございます。" ||
         line ===
+          "※今後、都合により開演時間等の変更が生じることがございますので、ご了承ください。" ||
+        line ===
           "※今後、都合により開演時間等の変更が生じることがございますので、ご了承ください。（公演時間は休憩を含め約3時間です）"
       )
         continue;
