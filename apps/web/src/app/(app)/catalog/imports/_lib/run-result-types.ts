@@ -1,6 +1,7 @@
 export const MANUAL_IMPORT_SOURCE_IDS = [
   "event.takarazuka.revue",
   "ticket.takarazuka.revue-general-sale",
+  "ticket.takarazuka-friends.schedule-pdf",
   "event.kabuki-bito.schedule",
   "ticket.shochiku.schedule",
   "event.meme-tokyo.calendar",
