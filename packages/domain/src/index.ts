@@ -11,11 +11,6 @@ export * from './event/occurrence';
 export * from './event/eventOccurrenceInvariants';
 export * from './event/cancellation';
 
-export * from './schedule/ids';
-export * from './schedule/scheduleEntry';
-export * from './schedule/scheduleShare';
-export * from './schedule/scheduleContact';
-
 export * from './ticket/ids';
 export * from './ticket/ticketOpportunity';
 export * from './ticket/ticketOpportunityMilestone';
