@@ -50,8 +50,9 @@ timeline projectionは
 **expense（支出）・budget（予算）** と **personal schedule（個人予定）** は
 domain concept ではありません。支出・予算は未実装のまま対象外と確定し、
 個人予定・参加状態は撤去済みです。個人ごとの申込状況の把握は Muse が担い、
-「参加する」は Google Calendar への一方向登録のみとします（登録先の情報は
-本productに保持しません）。
+「参加する」は Google Calendar への一方向登録のみとします（保持しないのは
+登録結果・参加状態・登録済み予定との対応付けであり、登録先カレンダーの
+設定（利用者と登録先カレンダーIDの対応）は保持します）。
 
 このうち **event** は、current `public.events` schema / RLS baseline
 としてすでに実装済みです（[`docs/roadmap.md`](./roadmap.md) の
