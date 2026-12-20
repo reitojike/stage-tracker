@@ -295,9 +295,6 @@ values (:'canceled_event_id', '2026-12-25T13:00:00+09:00')
 returning id as inherited_canceled_occ_id \gset
 
 -- Personal state rows that MUST NOT be readable by catalog_api_reader.
-insert into public.occurrence_participations (occurrence_id, user_id, status)
-values (:'active_occ_id', :'member_id', 'attending');
-
 insert into public.google_calendar_targets (user_id, calendar_id)
 values (:'member_id', 'private@example.test');
 
@@ -312,9 +309,6 @@ values (
   null
 )
 returning id as event_wide_opp_id \gset
-
-insert into public.user_ticket_opportunity_states (user_id, opportunity_id, status)
-values (:'member_id', :'event_wide_opp_id', 'planned');
 
 insert into public.ticket_opportunities (event_id, target_scope, display_name, source_key, source_url)
 values (
@@ -485,38 +479,10 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.occurrence_participations limit 1') $$,
-  '42501',
-  null,
-  'catalog_api_reader cannot read public.occurrence_participations'
-);
-
-select throws_ok(
-  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.user_ticket_opportunity_states limit 1') $$,
-  '42501',
-  null,
-  'catalog_api_reader cannot read public.user_ticket_opportunity_states'
-);
-
-select throws_ok(
   $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.google_calendar_targets limit 1') $$,
   '42501',
   null,
   'catalog_api_reader cannot read public.google_calendar_targets'
-);
-
-select throws_ok(
-  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.occurrence_invitations limit 1') $$,
-  '42501',
-  null,
-  'catalog_api_reader cannot read public.occurrence_invitations'
-);
-
-select throws_ok(
-  $$ select pg_temp.exec_as_catalog_api_reader('select 1 from public.notifications limit 1') $$,
-  '42501',
-  null,
-  'catalog_api_reader cannot read public.notifications'
 );
 
 select throws_ok(

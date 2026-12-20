@@ -44,8 +44,8 @@ Issue #623 で追加された automated official-import Workflow の bounded sou
 DBを再読込してresolve / re-planします。review済みidentityまたはmaterial planが変化していれば書き込まず再reviewに戻し、
 安全な場合だけ、このrunbookのcurrent importer validation、P1 RPC、replace-all semanticsを
 再利用して反映します。candidateは一時的なreview artifactで、販売情報の正本は公式source、
-現在のcatalogの正本はProduction DBです。`user_ticket_opportunity_states`はこの経路でも変更
-しません。現時点ではmanual triggerだけで、定期実行（Cron）はありません。
+現在のcatalogの正本はProduction DBです。利用者ごとの申込状態は保持しません。
+現時点ではmanual triggerだけで、定期実行（Cron）はありません。
 
 Eventとの同一性を確定できないTicketOpportunity候補は承認・反映できません。
 対象Eventを取り込まない等でOpportunityも不要と判断した場合は、
@@ -79,14 +79,9 @@ current factsをservice-role-only条件付きRPCへ渡します。RPCは対象�
   あった場合でも、DB 上の C は削除されません。この script に
   削除経路は 1 つも存在しません。「seed に無くなった Opportunity を
   自動削除する」ポリシーは Issue #163 の scope 外です。
-- **personal state（`user_ticket_opportunity_states` の `planned`/
-  `applied`）には一切触れません。** import は shared data
+- **利用者ごとの申込状態は保持しません。** import は shared data
   （`ticket_opportunities` / target occurrences / milestones）だけを
-  書き換えます。同じ `source_key` の再 import で、既存 user の
-  `planned`/`applied` が作成・変更・削除されることはありません
-  （`test/rls/ticketOpportunityImportScript.test.mjs` の
-  "re-importing an Opportunity never touches an existing personal
-  planning state" で確認済み）。
+  書き換えます。
 
 ## seed file の形式
 

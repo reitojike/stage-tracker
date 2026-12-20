@@ -129,12 +129,6 @@ void test('catalog_api_reader reads only catalog_api views and receives 42501 on
       const occId = occRows[0]?.id;
       assert.ok(occId !== undefined);
 
-      await client.query(
-        `insert into public.occurrence_participations (occurrence_id, user_id, status)
-         values ($1, $2, 'attending')`,
-        [occId, ownerId],
-      );
-
       // PostgreSQL 16+ grants a non-superuser CREATEROLE (`postgres`) ADMIN OPTION
       // on roles it creates without SET OPTION by default (`createrole_self_grant`
       // is empty). Grant transaction-local SET-only membership here—reverted by
@@ -158,8 +152,6 @@ void test('catalog_api_reader reads only catalog_api views and receives 42501 on
       const forbiddenBaseStatements = [
         'select 1 from public.events limit 1',
         'select 1 from public.event_occurrences limit 1',
-        'select 1 from public.occurrence_participations limit 1',
-        'select 1 from public.user_ticket_opportunity_states limit 1',
         'select 1 from public.google_calendar_targets limit 1',
         'select 1 from auth.users limit 1',
         `update public.events set title = 'x' where id = '${eventId}'`,

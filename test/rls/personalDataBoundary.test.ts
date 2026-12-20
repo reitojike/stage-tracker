@@ -72,7 +72,7 @@ for (const role of ['anonymous', 'owner', 'other'] as const) {
   });
 }
 
-void test('retired registration and sharing endpoints are absent from PostgREST', async () => {
+void test('retired registration, sharing, invitation and notification endpoints are absent from PostgREST', async () => {
   const entry = { p_schedule_entry_id: owner.user.id };
   const email = { p_recipient_email: other.user.email };
   const contact = { p_contact_id: other.user.id };
@@ -91,6 +91,13 @@ void test('retired registration and sharing endpoints are absent from PostgREST'
     list_schedule_share_recipient_emails: entry,
     share_schedule_entry_with_contact: { ...entry, ...contact },
     share_schedule_entry_by_email: { ...entry, ...email },
+    invite_to_occurrence: { p_occurrence_id: owner.user.id, p_invitee_id: other.user.id },
+    invite_to_occurrence_by_email: {
+      p_occurrence_id: owner.user.id,
+      p_invitee_email: other.user.email,
+    },
+    decline_occurrence_invitation: { p_invitation_id: owner.user.id },
+    mark_notification_read: { p_notification_id: owner.user.id },
   };
   for (const [name, args] of Object.entries(endpoints)) {
     const response = await postgrestFetchAs(owner, 'rest/v1/rpc/' + name, args);

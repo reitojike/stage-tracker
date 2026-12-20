@@ -14,7 +14,6 @@
 
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { importOpportunity } from './support/ticketOpportunityFixtures.ts';
 import {
   createTestActor,
   deleteTestActorsSequentially,
@@ -53,40 +52,6 @@ async function createEventAsOwner(client) {
   return data;
 }
 
-// Issue #30: an occurrence the given actor is attending, i.e. the state
-// every participation/invitation guardrail below starts from. The event is
-// created by the actor themselves only because create_event_with_occurrence
-// is the supported create path - event ownership confers no invite right,
-// so it is irrelevant to what these proofs are testing.
-async function createAttendedOccurrence(actor, visibility) {
-  const event = await createEventAsOwner(actor.client);
-  const { data: occurrences, error: occurrencesError } = await actor.client
-    .from('event_occurrences')
-    .select()
-    .eq('event_id', event.id);
-  if (occurrencesError || occurrences.length !== 1) {
-    throw new Error(
-      `fixture occurrence lookup failed for event ${event.id}: ${occurrencesError?.message ?? `found ${occurrences?.length}`}`,
-    );
-  }
-  const occurrenceId = occurrences[0].id;
-
-  const { data: participation, error } = await actor.client
-    .from('occurrence_participations')
-    .insert({
-      occurrence_id: occurrenceId,
-      user_id: actor.user.id,
-      status: 'attending',
-      visibility,
-    })
-    .select()
-    .single();
-  if (error || !participation) {
-    throw new Error(`fixture participation insert failed: ${error?.message}`);
-  }
-  return { occurrenceId, participation };
-}
-
 async function withPgClient(run) {
   const client = new pg.Client({ connectionString: status.dbUrl });
   await client.connect();
@@ -120,7 +85,6 @@ async function withBrokenPolicy(policyName, breakSql, restoreSql, proveRedBehavi
 
 let actorA;
 let actorB;
-let stranger;
 let primaryError;
 
 try {
@@ -132,7 +96,6 @@ try {
     designatedCatalogCreator: true,
   });
   actorB = await createTestActor('guardrail-b', 'Str0ng-Test-Passw0rd!');
-  stranger = await createTestActor('guardrail-stranger', 'Str0ng-Test-Passw0rd!');
 
   // 1. events_select_authenticated: without it, RLS default-denies SELECT
   // for authenticated too, so "authenticated user can read another user's
@@ -457,63 +420,6 @@ try {
     },
   );
 
-  // 10-13. Add permissive policies alongside the real owner policies.
-  // UPDATE and DELETE also need visibility of the target row.
-  {
-    const table = 'user_ticket_opportunity_states';
-    const event = await createEventAsOwner(actorA.client);
-    const opportunity = await importOpportunity(event.id);
-    const row = { user_id: actorA.user.id, opportunity_id: opportunity.id, status: 'planned' };
-    const read = () => actorB.client.from(table).select().eq('opportunity_id', opportunity.id);
-    const verify = async (expected) => {
-      const result = await actorA.client
-        .from(table)
-        .select('status')
-        .eq('opportunity_id', opportunity.id);
-      assert.equal(result.error, null);
-      assert.deepEqual(result.data, expected);
-    };
-    const relax = (operation, prove) => {
-      const commands = ['update', 'delete'].includes(operation)
-        ? ['select', operation]
-        : [operation];
-      return withBrokenPolicy(
-        table + '_' + operation + '_own',
-        commands
-          .map((cmd) => {
-            const clause = cmd === 'insert' ? 'with check (true)' : 'using (true)';
-            return `create policy proof_${cmd} on public.${table} for ${cmd} to authenticated ${clause};`;
-          })
-          .join(' '),
-        commands.map((cmd) => `drop policy if exists proof_${cmd} on public.${table};`).join(' '),
-        prove,
-      );
-    };
-    await relax('insert', async () => {
-      assert.equal((await actorB.client.from(table).insert(row)).error, null);
-      await verify([{ status: 'planned' }]);
-    });
-    await relax('select', async () => {
-      const result = await read();
-      assert.equal(result.error, null);
-      assert.equal(result.data.length, 1);
-      assert.equal(result.data[0].user_id, actorA.user.id);
-    });
-    await relax('update', async () => {
-      const result = await actorB.client
-        .from(table)
-        .update({ status: 'applied' })
-        .eq('opportunity_id', opportunity.id);
-      assert.equal(result.error, null);
-      await verify([{ status: 'applied' }]);
-    });
-    await relax('delete', async () => {
-      const result = await actorB.client.from(table).delete().eq('opportunity_id', opportunity.id);
-      assert.equal(result.error, null);
-      await verify([]);
-    });
-  }
-
   // 15. The designated catalog creator gate (Issue #29). Unlike the items
   // above, the mechanism under test is data (a public.catalog_creators
   // row), not a policy or grant - so the fault is injected by *granting*
@@ -565,245 +471,6 @@ try {
     }
   }
 
-  // 16. occurrence_participations_select_visible (Issue #30): private is
-  // the default, so replacing the owner-or-public condition with `true`
-  // must let a stranger read someone else's private participation, proving
-  // "another authenticated user cannot read a private participation"
-  // depends on this policy rather than on the row simply being hard to
-  // find.
-  await withBrokenPolicy(
-    'occurrence_participations_select_visible',
-    `drop policy occurrence_participations_select_visible on public.occurrence_participations;
-     create policy occurrence_participations_select_visible
-       on public.occurrence_participations for select to authenticated using (true);`,
-    `drop policy occurrence_participations_select_visible on public.occurrence_participations;
-     create policy occurrence_participations_select_visible
-       on public.occurrence_participations for select to authenticated
-       using (user_id = auth.uid() or visibility = 'public');`,
-    async () => {
-      const { participation } = await createAttendedOccurrence(actorA, 'private');
-      const { data, error } = await stranger.client
-        .from('occurrence_participations')
-        .select()
-        .eq('id', participation.id);
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected a private participation to go red (readable) with the select policy broken',
-      );
-    },
-  );
-
-  // 17. occurrence_participations_insert_own: user_id is deliberately
-  // grantable on INSERT (the column grant is what lets a client state whose
-  // participation it is), so this policy's WITH CHECK is the only thing
-  // stopping a client from recording a participation on somebody else’s
-  // behalf. Replacing it with `true` must let that spoof succeed.
-  await withBrokenPolicy(
-    'occurrence_participations_insert_own',
-    `drop policy occurrence_participations_insert_own on public.occurrence_participations;
-     create policy occurrence_participations_insert_own
-       on public.occurrence_participations for insert to authenticated with check (true);`,
-    `drop policy occurrence_participations_insert_own on public.occurrence_participations;
-     create policy occurrence_participations_insert_own
-       on public.occurrence_participations for insert to authenticated
-       with check (user_id = auth.uid());`,
-    async () => {
-      const { occurrenceId } = await createAttendedOccurrence(actorA, 'private');
-      // No .select(): the SELECT policy stays intact throughout this proof
-      // (see guardrail item 11), and actorB has no visibility into a
-      // private row it just spoofed to actorA - a RETURNING clause would
-      // fail this assertion for the wrong reason.
-      const { error } = await actorB.client.from('occurrence_participations').insert({
-        occurrence_id: occurrenceId,
-        user_id: stranger.user.id,
-        status: 'considering',
-      });
-      assert.equal(
-        error,
-        null,
-        'expected an on-behalf-of insert to go red (succeed) with the insert policy broken',
-      );
-
-      const spoofed = await withPgClient((client) =>
-        client.query(
-          `select 1 from public.occurrence_participations where occurrence_id = $1 and user_id = $2`,
-          [occurrenceId, stranger.user.id],
-        ),
-      );
-      assert.equal(
-        spoofed.rowCount,
-        1,
-        'expected the spoofed participation to actually exist once the insert policy is broken',
-      );
-    },
-  );
-
-  // 18. occurrence_participations_update_own: this is what makes
-  // "only the invitee can move considering -> attending" true. Replacing
-  // USING/WITH CHECK with `true` must let another user rewrite someone
-  // else's status. The fixture row is public so the (intact) SELECT policy
-  // gives actorB the visibility UPDATE also requires - see guardrail item
-  // 12 for why that matters.
-  await withBrokenPolicy(
-    'occurrence_participations_update_own',
-    `drop policy occurrence_participations_update_own on public.occurrence_participations;
-     create policy occurrence_participations_update_own
-       on public.occurrence_participations for update to authenticated
-       using (true) with check (true);`,
-    `drop policy occurrence_participations_update_own on public.occurrence_participations;
-     create policy occurrence_participations_update_own
-       on public.occurrence_participations for update to authenticated
-       using (user_id = auth.uid()) with check (user_id = auth.uid());`,
-    async () => {
-      const { participation } = await createAttendedOccurrence(actorA, 'public');
-      const { data, error } = await actorB.client
-        .from('occurrence_participations')
-        .update({ status: 'considering' })
-        .eq('id', participation.id)
-        .select();
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected a third-party status rewrite to go red (succeed) with the update policy broken',
-      );
-    },
-  );
-
-  // 19. occurrence_invitations_select_invitee: SELECT belongs to the invitee
-  // alone, and that is load-bearing twice over. Obviously it keeps third
-  // parties out. Less obviously it is half of what makes
-  // public.invite_to_occurrence opaque: the already-attending branch is the
-  // one that writes no invitation row, so an inviter who could list their own
-  // invitations would recover the invitee's private participation status from
-  // the row's presence or absence, no matter what the RPC returned.
-  //
-  // The fault injected here is therefore the tempting-looking widening -
-  // adding `inviter_id = auth.uid()` back - and the red behavior proved is
-  // that the inviter can then read the row, which is exactly the observation
-  // the opacity tests in occurrenceInvitations.test.ts assert is impossible.
-  await withBrokenPolicy(
-    'occurrence_invitations_select_invitee',
-    `drop policy occurrence_invitations_select_invitee on public.occurrence_invitations;
-     create policy occurrence_invitations_select_invitee
-       on public.occurrence_invitations for select to authenticated
-       using (inviter_id = auth.uid() or invitee_id = auth.uid());`,
-    `drop policy occurrence_invitations_select_invitee on public.occurrence_invitations;
-     create policy occurrence_invitations_select_invitee
-       on public.occurrence_invitations for select to authenticated
-       using (invitee_id = auth.uid());`,
-    async () => {
-      const { occurrenceId } = await createAttendedOccurrence(actorA, 'private');
-      const { error: inviteError } = await actorA.client.rpc('invite_to_occurrence', {
-        p_occurrence_id: occurrenceId,
-        p_invitee_id: actorB.user.id,
-      });
-      if (inviteError) {
-        throw new Error(`fixture invite_to_occurrence failed: ${inviteError.message}`);
-      }
-
-      const { data, error } = await actorA.client
-        .from('occurrence_invitations')
-        .select()
-        .eq('occurrence_id', occurrenceId);
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected the inviter to go red (able to read their own invitation) with the select policy widened',
-      );
-    },
-  );
-
-  // 19b. The same boundary from the third-party side: a stranger must not be
-  // able to read an invitation they are not the invitee of.
-  await withBrokenPolicy(
-    'occurrence_invitations_select_invitee (widened to all authenticated)',
-    `drop policy occurrence_invitations_select_invitee on public.occurrence_invitations;
-     create policy occurrence_invitations_select_invitee
-       on public.occurrence_invitations for select to authenticated using (true);`,
-    `drop policy occurrence_invitations_select_invitee on public.occurrence_invitations;
-     create policy occurrence_invitations_select_invitee
-       on public.occurrence_invitations for select to authenticated
-       using (invitee_id = auth.uid());`,
-    async () => {
-      const { occurrenceId } = await createAttendedOccurrence(actorA, 'private');
-      const { error: inviteError } = await actorA.client.rpc('invite_to_occurrence', {
-        p_occurrence_id: occurrenceId,
-        p_invitee_id: actorB.user.id,
-      });
-      if (inviteError) {
-        throw new Error(`fixture invite_to_occurrence failed: ${inviteError.message}`);
-      }
-
-      const { data, error } = await stranger.client
-        .from('occurrence_invitations')
-        .select()
-        .eq('occurrence_id', occurrenceId);
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected a third party read to go red (succeed) with the select policy broken',
-      );
-    },
-  );
-
-  // 20. occurrence_invitations has no UPDATE grant and no UPDATE policy at
-  // all (Issue #225/#230: a pending invitation is immutable and decline
-  // resolves it by DELETE through the bounded RPC). That absence is what
-  // keeps a client from rewriting invitation identity fields directly, so it
-  // is worth proving the negative test depends on it. Both layers
-  // have to be added together (like guardrail items 2 and 4): a grant with
-  // no policy still default-denies, and a policy with no grant is never
-  // reached. Deliberately exercised against a still-*pending* invitation
-  // (decline deletes the row, leaving nothing left to UPDATE), mirroring the
-  // real "pending invitation fields are not writable" test.
-  await withBrokenPolicy(
-    'occurrence_invitations inviter_id UPDATE grant + policy (added together)',
-    `grant update (inviter_id) on public.occurrence_invitations to authenticated;
-     create policy occurrence_invitations_update_own
-       on public.occurrence_invitations for update to authenticated
-       using (invitee_id = auth.uid()) with check (invitee_id = auth.uid());`,
-    `drop policy occurrence_invitations_update_own on public.occurrence_invitations;
-     revoke update on public.occurrence_invitations from authenticated;`,
-    async () => {
-      const { occurrenceId } = await createAttendedOccurrence(actorA, 'private');
-      const { error: inviteError } = await actorA.client.rpc('invite_to_occurrence', {
-        p_occurrence_id: occurrenceId,
-        p_invitee_id: actorB.user.id,
-      });
-      if (inviteError) {
-        throw new Error(`fixture invite_to_occurrence failed: ${inviteError.message}`);
-      }
-
-      // invite_to_occurrence returns void, and only the invitee can read the
-      // row back - so the invitation id comes from actorB's own client.
-      const { data: invitation, error: readError } = await actorB.client
-        .from('occurrence_invitations')
-        .select()
-        .eq('occurrence_id', occurrenceId)
-        .single();
-      if (readError || !invitation) {
-        throw new Error(`fixture invitation read failed: ${readError?.message}`);
-      }
-
-      const { data, error } = await actorB.client
-        .from('occurrence_invitations')
-        .update({ inviter_id: stranger.user.id })
-        .eq('id', invitation.id)
-        .select();
-      assert.equal(error, null);
-      assert.equal(
-        data.length,
-        1,
-        'expected a direct inviter_id UPDATE to go red (succeed) once an UPDATE grant and policy exist',
-      );
-    },
-  );
-
   console.log(
     '\nAll guardrail proofs complete. Every broken mechanism produced red behavior, and all were restored.',
   );
@@ -827,9 +494,7 @@ try {
   // exactly that reason and already aggregates per-actor failures.
   let cleanupError;
   try {
-    await deleteTestActorsSequentially(
-      [actorA, actorB, stranger].filter((actor) => actor !== undefined),
-    );
+    await deleteTestActorsSequentially([actorA, actorB].filter((actor) => actor !== undefined));
   } catch (error) {
     cleanupError = error instanceof Error ? error : new Error(String(error));
   }
