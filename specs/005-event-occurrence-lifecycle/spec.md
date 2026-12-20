@@ -97,19 +97,16 @@ Deletionは誤登録を除去するhard deleteです。soft delete、trash、res
 
 ### Scenario 7: 依存状態があるEvent / Occurrenceを安全に削除する
 
-Occurrenceはownerだけが削除できます。対象OccurrenceにParticipation、Invitation、
-またはselected TicketOpportunity targetが1件でも存在する場合、standaloneな削除は
-拒否され、これらの状態をcascadeで削除しません。selected targetを削除対象から外す
-場合は、official target scopeを先にreconcileします。最後のOccurrenceを削除してEvent
-が0件の状態になることは許可されます。
+Occurrenceはownerだけが削除できます。対象Occurrenceにselected TicketOpportunity
+targetが1件でも存在する場合、standaloneな削除は拒否され、その状態をcascadeで削除
+しません。selected targetを削除対象から外す場合は、official target scopeを先に
+reconcileします。最後のOccurrenceを削除してEventが0件の状態になることは許可されます。
 
 Eventはownerだけが削除できます。OccurrenceがないEventは削除できます。子
-Occurrenceがある場合は、Participation / Invitationによる削除blockerがない子を
-対象にEventと子を一体として削除します。削除できない子が1件でもあれば全体を拒否し、
-部分削除を発生させません。selected TicketOpportunity targetの存在だけではwhole-Event
-削除をblockせず、TicketOpportunityを含むEvent lifecycleの
-cross-domain consequenceはSpec 008が定義します。Participation / Invitationの
-downstream stateをEvent削除がcascadeで消すことはありません。
+Occurrenceがある場合は、Eventと子を一体として削除し、部分削除を発生させません。
+selected TicketOpportunity targetの存在だけではwhole-Event削除をblockせず、
+TicketOpportunityを含むEvent lifecycleのcross-domain consequenceはSpec 008が
+定義します。
 
 ## Requirements
 
@@ -151,15 +148,13 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 - **EV-013**: Event-level / Occurrence-level cancellationは独立して可逆であり、
   effective cancellationは両者のいずれかがcancelされた状態である。
 
-- **EV-015**: cancellationはdeletionと異なり、既存のParticipation / Invitationを
-  保持し、cascadeで削除・書き換えない。
-- **EV-016**: Event / Occurrenceのhard deletionはowner-onlyで、依存Participation /
-  Invitation、またはselected TicketOpportunity targetがあるOccurrenceのstandalone
-  削除を拒否する。selected targetを対象範囲から外す場合は、official target scopeを
-  先にreconcileする。
-- **EV-017**: Event削除は0件のEventを許可し、子を含む場合はParticipation / Invitation
-  によるblockerがない子が全件そろったときにatomicに行い、Participation / Invitationを
-  cascadeしない。selected TicketOpportunity targetの存在だけを理由にwhole-Event削除を
+- **EV-015**: cancellationはdeletionと異なり、既存のdownstream stateを保持し、
+  cascadeで削除・書き換えない。
+- **EV-016**: Event / Occurrenceのhard deletionはowner-onlyで、selected
+  TicketOpportunity targetがあるOccurrenceのstandalone削除を拒否する。selected
+  targetを対象範囲から外す場合は、official target scopeを先にreconcileする。
+- **EV-017**: Event削除は0件のEventを許可し、子を含む場合はEventと子をatomicに
+  削除する。selected TicketOpportunity targetの存在だけを理由にwhole-Event削除を
   拒否せず、そのTicketOpportunityのlifecycle consequenceは
   Spec 008に委譲する。
 
@@ -184,7 +179,8 @@ downstream stateをEvent削除がcascadeで消すことはありません。
 
 ## Cross-domain Boundary
 
-- 参加・招待機能は廃止済み。既存の依存データに対する削除制約は維持する。
+- 参加・招待機能は廃止済みで、関連するテーブルは Issue #1146 で削除した。
+  参加・招待による削除制約は存在しない。
 
 - Event rangeとcatalog対象期間のoverlapによるEvent visibilityはこの文書が定義する。
   genre、group、venueのclassification、facet / filter composition、option universe、
@@ -215,7 +211,7 @@ migration history、classification/filter、Participation lifecycleの実装詳�
   capability結果が、EventとOccurrenceの両方で検証可能である。
 - **SC-003**: cancellationとhard deletionが、可逆性・依存stateの保持・削除拒否の
   観点で混同なく検証可能である。
-- **SC-004**: 依存Participation / Invitationまたはselected TicketOpportunity targetが
+- **SC-004**: selected TicketOpportunity targetが
   ある場合のstandalone Occurrence削除安全性が、部分削除やdownstream cascadeを許さない
   結果として検証可能である。
 - **SC-005**: Catalog classification/filterとParticipation lifecycleをこの文書へ

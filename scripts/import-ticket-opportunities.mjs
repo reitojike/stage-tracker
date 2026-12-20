@@ -31,9 +31,8 @@ import {
 // This script writes only shared TicketOpportunity data
 // (ticket_opportunities / ticket_opportunity_target_occurrences /
 // ticket_opportunity_milestones) through the service_role-only
-// import_ticket_opportunity RPC. It never touches
-// user_ticket_opportunity_states (personal planned/applied state) - see
-// scripts/lib/ticketOpportunityImport.mjs's own header.
+// import_ticket_opportunity RPC. No personal (per-user) ticket state
+// exists to touch - see scripts/lib/ticketOpportunityImport.mjs's own header.
 //
 // Deliberately NOT here: no delete path exists anywhere in this script or
 // its lib modules. An Opportunity absent from a seed run is left
