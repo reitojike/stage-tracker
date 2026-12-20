@@ -155,4 +155,3 @@ RLS policy の guardrail proof (`test/rls/guardrail-proof.mjs`) は
 grant を一時的に壊してnegative testが red になることを確認し、必ず
 restore する one-off の検証スクリプトであり、blocking verify には含めて
 いません。
-

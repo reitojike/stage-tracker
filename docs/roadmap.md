@@ -98,4 +98,3 @@ primary pathとしてPasskey（Issue #106、Magic Linkを置換しないoptional
 credential）を追加した構成として決定済みです（詳細は
 [`docs/prd.md`](./prd.md#保留中の決定) 参照）。production hosting
 providerとは別項目として扱います。
-

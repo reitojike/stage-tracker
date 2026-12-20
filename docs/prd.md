@@ -176,4 +176,3 @@ invariant / default / 禁止事項等）は、該当する domain の Living Spe
 (`specs/**/spec.md`) が所有します。schema / RLS / runtime / test の mechanics は
 それぞれの実装側 authority が所有します。
 本PRDと矛盾する記述がある場合は、該当domainのcurrent authorityを優先します。
-
