@@ -23,8 +23,8 @@ async function accessTokenFor(actor: TestActor): Promise<string> {
 }
 
 /**
- * Sends a raw request to a PostgREST path (e.g. `rest/v1/occurrence_participations`
- * or `rest/v1/rpc/invite_to_occurrence`) authenticated as the given actor,
+ * Sends a raw request to a PostgREST path (e.g. `rest/v1/google_calendar_targets`
+ * or `rest/v1/rpc/delete_event`) authenticated as the given actor,
  * with an arbitrary JSON body.
  */
 export async function postgrestFetchAs(

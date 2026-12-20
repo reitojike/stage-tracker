@@ -20,7 +20,7 @@ import {
 // Deliberately self-contained (no import from test/rls/support/*.ts):
 // admin.rpc/.from calls run as service_role, which bypasses RLS entirely,
 // so this file needs no signed-in actor - only a valid auth.users id for
-// events.owner_id and user_ticket_opportunity_states.user_id. Kept as a
+// events.owner_id. Kept as a
 // plain .mjs file (no TypeScript) so importing the script's own .mjs lib
 // modules needs no cross-extension resolution concern.
 
@@ -60,10 +60,9 @@ after(async () => {
     // occurrences must be deleted before their events, before the user
     // itself, mirroring test/rls/support/testActors.ts's own
     // deleteTestActor ordering for the same FK shape.
-    // ticket_opportunities/its milestones/target-occurrences/
-    // user_ticket_opportunity_states all cascade from events or
-    // event_occurrences (directly or transitively), so no separate cleanup
-    // is needed for those.
+    // ticket_opportunities/its milestones/target-occurrences all cascade
+    // from events or event_occurrences (directly or transitively), so no
+    // separate cleanup is needed for those.
     const { data: ownedEvents, error: selectEventsError } = await admin
       .from('events')
       .select('id')
@@ -482,65 +481,4 @@ void test('directory input applies every file, and an Opportunity absent from a 
 
   const stillThere = await readOpportunityBySourceKey(keyB);
   assert.ok(stillThere, 'Opportunity B must survive a re-import whose seed does not mention it');
-});
-
-// --- personal state preservation ---
-
-void test('re-importing an Opportunity never touches an existing personal planning state', async () => {
-  const event = await insertEvent({ sourceKey: sourceKey('personal-state-event') });
-  const key = sourceKey('personal-state-opportunity');
-  const firstResolved = await resolvePlans(
-    admin,
-    loadAndValidateSeed(
-      writeSeedFile('personal-1.json', {
-        eventSourceKey: event.source_key,
-        sourceKey: key,
-        displayName: '第1抽選',
-        targetScope: 'event_wide',
-        milestones: [{ type: 'application_open', precision: 'date', date: '2026-08-01' }],
-      }),
-    ).entries,
-  );
-  await applyPlans(admin, firstResolved.plans);
-  const created = await readOpportunityBySourceKey(key);
-
-  const { error: stateInsertError } = await admin.from('user_ticket_opportunity_states').insert({
-    user_id: ownerId,
-    opportunity_id: created.id,
-    status: 'planned',
-  });
-  if (stateInsertError) {
-    throw new Error(`fixture personal state insert failed: ${stateInsertError.message}`);
-  }
-
-  // Official correction: displayName and milestones change.
-  const secondResolved = await resolvePlans(
-    admin,
-    loadAndValidateSeed(
-      writeSeedFile('personal-2.json', {
-        eventSourceKey: event.source_key,
-        sourceKey: key,
-        displayName: '第1抽選（時刻変更）',
-        targetScope: 'event_wide',
-        milestones: [
-          { type: 'application_open', precision: 'date', date: '2026-08-02' },
-          { type: 'application_close', precision: 'date', date: '2026-08-20' },
-        ],
-      }),
-    ).entries,
-  );
-  assert.equal(secondResolved.plans[0].action, 'update');
-  await applyPlans(admin, secondResolved.plans);
-
-  const { data: stateAfter, error: stateReadError } = await admin
-    .from('user_ticket_opportunity_states')
-    .select('*')
-    .eq('user_id', ownerId)
-    .eq('opportunity_id', created.id)
-    .maybeSingle();
-  if (stateReadError) {
-    throw new Error(`fixture personal state read failed: ${stateReadError.message}`);
-  }
-  assert.ok(stateAfter, 'personal state row must still exist after the shared data changed');
-  assert.equal(stateAfter.status, 'planned', 'import must never change personal status');
 });

@@ -127,60 +127,6 @@ isOneToOne: false
                   Relationships: [
 
                   ]
-                },"notifications": {
-                  Row: {
-                    "created_at": string,"id": string,"kind": Database["public"]['Enums']["notification_kind"],"read_at": string | null,"recipient_id": string,"source_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"kind": Database["public"]['Enums']["notification_kind"],"read_at"?: string | null,"recipient_id": string,"source_id": string
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"kind"?: Database["public"]['Enums']["notification_kind"],"read_at"?: string | null,"recipient_id"?: string,"source_id"?: string
-                  }
-                  Relationships: [
-
-                  ]
-                },"occurrence_invitations": {
-                  Row: {
-                    "created_at": string,"id": string,"invitee_id": string,"inviter_id": string,"occurrence_id": string,"updated_at": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"invitee_id": string,"inviter_id": string,"occurrence_id": string,"updated_at"?: string
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"invitee_id"?: string,"inviter_id"?: string,"occurrence_id"?: string,"updated_at"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "occurrence_invitations_occurrence_id_fkey"
-      columns: ["occurrence_id"]
-isOneToOne: false
-      referencedRelation: "event_occurrences"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"occurrence_participations": {
-                  Row: {
-                    "created_at": string,"id": string,"occurrence_id": string,"status": Database["public"]['Enums']["participation_status"],"updated_at": string,"user_id": string,"visibility": Database["public"]['Enums']["participation_visibility"]
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"occurrence_id": string,"status": Database["public"]['Enums']["participation_status"],"updated_at"?: string,"user_id": string,"visibility"?: Database["public"]['Enums']["participation_visibility"]
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"occurrence_id"?: string,"status"?: Database["public"]['Enums']["participation_status"],"updated_at"?: string,"user_id"?: string,"visibility"?: Database["public"]['Enums']["participation_visibility"]
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "occurrence_participations_occurrence_id_fkey"
-      columns: ["occurrence_id"]
-isOneToOne: false
-      referencedRelation: "event_occurrences"
-      referencedColumns: ["id"]
-    }
-                  ]
                 },"official_import_candidates": {
                   Row: {
                     "active_apply_attempt_token": string | null,"active_apply_lease_expires_at": string | null,"applied_at": string | null,"apply_status": string,"candidate_kind": string,"canonical_url": string,"content_hash": string,"created_at": string,"deterministic_match_status": string,"dismissed_at": string | null,"dismissed_by": string | null,"etag": string | null,"evidence_locator": NonNullable<Json>,"failure_classification": string | null,"id": string,"jev_decision_evidence": Json | null,"last_modified": string | null,"observed_at": string,"official_external_id": string | null,"plan_fingerprint": string,"plan_summary": NonNullable<Json>,"proposal": NonNullable<Json>,"proposal_version": string,"recovery_hold_run_id": string | null,"recovery_review_required": boolean,"resolved_event_id": string | null,"resolved_ticket_opportunity_id": string | null,"review_status": string,"reviewed_at": string | null,"reviewer": string | null,"run_id": string,"semantic_match_status": string,"source_id": string,"updated_at": string
@@ -333,26 +279,6 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "ticket_opportunity_target_occurrences_opportunity_id_fkey"
-      columns: ["opportunity_id"]
-isOneToOne: false
-      referencedRelation: "ticket_opportunities"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"user_ticket_opportunity_states": {
-                  Row: {
-                    "created_at": string,"id": string,"opportunity_id": string,"status": string,"updated_at": string,"user_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"id"?: string,"opportunity_id": string,"status": string,"updated_at"?: string,"user_id": string
-                  }
-                  Update: {
-                    "created_at"?: string,"id"?: string,"opportunity_id"?: string,"status"?: string,"updated_at"?: string,"user_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "user_ticket_opportunity_states_opportunity_id_fkey"
       columns: ["opportunity_id"]
 isOneToOne: false
       referencedRelation: "ticket_opportunities"
@@ -513,21 +439,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"decline_occurrence_invitation":
-{ Args: { "p_invitation_id": string }; Returns: {
-              "created_at": string,
-"id": string,
-"invitee_id": string,
-"inviter_id": string,
-"occurrence_id": string,
-"updated_at": string
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "occurrence_invitations"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
 "delete_event":
 { Args: { "p_event_id": string }; Returns: undefined
                            },
@@ -632,27 +543,6 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
-"invite_to_occurrence":
-{ Args: { "p_invitee_id": string,"p_occurrence_id": string }; Returns: undefined
-                           },
-"invite_to_occurrence_by_email":
-{ Args: { "p_invitee_email": string,"p_occurrence_id": string }; Returns: undefined
-                           },
-"mark_notification_read":
-{ Args: { "p_notification_id": string }; Returns: {
-              "created_at": string,
-"id": string,
-"kind": Database["public"]['Enums']["notification_kind"],
-"read_at": string | null,
-"recipient_id": string,
-"source_id": string
-            }
-                          SetofOptions: {
-        from: "*"
-        to: "notifications"
-        isOneToOne: true
-        isSetofReturn: false
-      } },
 "release_official_import_run_attempt":
 { Args: { "p_attempt_token": string,"p_run_id": string,"p_source_id": string }; Returns: string
                            },
@@ -718,7 +608,7 @@ isOneToOne: false
       } }
           }
           Enums: {
-            "notification_kind": "invitation_received","participation_status": "considering"|"attending","participation_visibility": "private"|"public"
+            [_ in never]: never
           }
           CompositeTypes: {
             [_ in never]: never
@@ -834,7 +724,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "notification_kind": ["invitation_received"],"participation_status": ["considering", "attending"],"participation_visibility": ["private", "public"]
+
           }
         }
 } as const

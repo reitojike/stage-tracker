@@ -1,16 +1,14 @@
 -- Issue #633: an approved staged candidate can be claimed, applied through
--- the existing P1 catalog RPCs, and completed without crossing into personal
--- ticket-planning state.
+-- the existing P1 catalog RPCs, and completed.
 
 \ir helpers/auth.psql
 
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(21);
+select plan(19);
 
 select pg_temp.create_test_user() as creator_id \gset
-select pg_temp.create_test_user() as planning_user_id \gset
 insert into public.catalog_creators (user_id) values (:'creator_id');
 
 set local role service_role;
@@ -231,14 +229,8 @@ select is(
   'the P1 TicketOpportunity RPC preserves milestone precision'
 );
 
-insert into public.user_ticket_opportunity_states (
-  user_id, opportunity_id, status
-)
-values (:'planning_user_id', :'opportunity_id', 'planned');
-
 -- Simulate a Workflow retry after the catalog write but before candidate
--- completion. The P1 RPC converges by source_key and must leave personal
--- planning state untouched.
+-- completion. The P1 RPC converges by source_key.
 select (public.import_ticket_opportunity(
   :'event_id',
   'approved-apply:ticket',
@@ -260,20 +252,6 @@ select is(
    where opportunity_id = :'opportunity_id'),
   1::bigint,
   'a retry replaces shared milestones without duplicating them'
-);
-select is(
-  (select count(*) from public.user_ticket_opportunity_states
-   where user_id = :'planning_user_id'
-     and opportunity_id = :'opportunity_id'),
-  1::bigint,
-  'catalog apply does not remove personal TicketOpportunity state'
-);
-select is(
-  (select status from public.user_ticket_opportunity_states
-   where user_id = :'planning_user_id'
-     and opportunity_id = :'opportunity_id'),
-  'planned',
-  'catalog apply does not change personal TicketOpportunity status'
 );
 select is(
   public.complete_official_import_candidate_apply(

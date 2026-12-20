@@ -16,13 +16,14 @@ privacy / RLS等）は、UIより先に固めることを原則とします。
 - shared Event catalog（`public.events` / `public.event_occurrences` の
   schema / RLS）、Event owner semantics、temporal model、designated
   catalog creator限定のwrite boundary
-- Event/Occurrenceのowner-only hard deletion（Issue #124）。downstream
-  participation / invitation が存在する場合は拒否し、cascadeは行いません。
+- Event/Occurrenceのowner-only hard deletion（Issue #124）。selected
+  TicketOpportunity target がある Occurrence の単独削除は拒否します。
+  participation / invitation による削除拒否は、テーブルの削除（Issue #1146）とともに外しました。
   Event/Occurrence cancellation（Issue #123/#125）も deletion と独立した
   reversible state として実装済みです。
 - event-independent Personal Schedule は撤去済みです。個人予定は対象外であり、
   本productは個人状態を保持しません。
-- 参加・招待・お知らせ・個人の申込状態はアプリから撤去済みです。既存テーブルと RLS は残っています。
+- 参加・招待・お知らせ・個人の申込状態はアプリから撤去済みです。テーブル・RLS・RPC も Issue #1146 で DB から削除しました。
 - 共有の販売機会、対象公演回、日程をカタログで管理します。
 - 上記のcurrent domainは、generated `Database` typesをinfrastructure
   層だけでconsumeするtyped read/write boundaryを持ち、app UIからの

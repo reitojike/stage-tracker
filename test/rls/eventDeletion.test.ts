@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import pg from 'pg';
 import {
   createAdminClient,
   createAnonymousClient,
@@ -18,8 +17,6 @@ import {
   opportunitySourceKey,
   readTargetOccurrencesAsAdmin,
 } from './support/ticketOpportunityFixtures.ts';
-import { readLocalSupabaseStatus } from './support/localSupabase.ts';
-import { setParticipation } from './support/participationFixtures.ts';
 
 // Real local Supabase/Postgres RLS/RPC tests for Issue #124's Event/
 // Occurrence hard deletion (delete_event_occurrence / delete_event, both
@@ -30,12 +27,11 @@ import { setParticipation } from './support/participationFixtures.ts';
 // specs/005-event-occurrence-lifecycle/spec.md against the RPC implementation
 // in supabase/migrations/20260826000100_create_event_delete_rpcs.sql:
 // - owner-only, for both RPCs.
-// - a standalone occurrence cannot be deleted while occurrence_participations /
-//   occurrence_invitations reference it, or while it is an explicit target of
-//   a selected TicketOpportunity - no cascade/silent target narrowing.
-// - an event's delete is atomic across itself and every child occurrence:
-//   it only proceeds if EVERY child is independently safe to delete: one
-//   unsafe child rejects the whole operation, never a partial delete.
+// - a standalone occurrence cannot be deleted while it is an explicit target
+//   of a selected TicketOpportunity - no cascade/silent target narrowing.
+//   The participation / invitation blockers were retired with their tables
+//   (Issue #1146).
+// - an event's delete removes itself and every child occurrence atomically.
 // - a 0-occurrence event (or an occurrence's deletion that leaves its
 //   parent at 0 occurrences) is a valid end state (Issue #87/#88).
 //
@@ -43,23 +39,17 @@ import { setParticipation } from './support/participationFixtures.ts';
 // service_role/authenticated client conventions used throughout.
 
 const PASSWORD = 'Str0ng-Test-Passw0rd!';
-const status = readLocalSupabaseStatus();
 
 let owner: TestActor;
-let otherOwner: TestActor;
 let nonOwner: TestActor;
 const createdActors: TestActor[] = [];
 
 before(async () => {
-  // Both `owner` and `otherOwner` create fixture events, so both need
-  // designated catalog creator membership (Issue #29); `nonOwner` is used
-  // only to prove ownership denial and deliberately lacks it.
+  // `owner` creates fixture events, so it needs designated catalog creator
+  // membership (Issue #29); `nonOwner` is used only to prove ownership
+  // denial and deliberately lacks it.
   owner = await createTestActor('rls-del-owner', PASSWORD, { designatedCatalogCreator: true });
   createdActors.push(owner);
-  otherOwner = await createTestActor('rls-del-other-owner', PASSWORD, {
-    designatedCatalogCreator: true,
-  });
-  createdActors.push(otherOwner);
   nonOwner = await createTestActor('rls-del-non-owner', PASSWORD);
   createdActors.push(nonOwner);
 });
@@ -162,44 +152,6 @@ void test('anonymous cannot delete an occurrence', async () => {
 
 // --- Occurrence delete: downstream blockers ---
 
-void test('occurrence delete is blocked while a participation references it', async () => {
-  const { occurrence } = await createEventWithOccurrence(owner);
-  await setParticipation(nonOwner, occurrence.id, 'considering');
-
-  const { error } = await owner.client.rpc('delete_event_occurrence', {
-    p_occurrence_id: occurrence.id,
-  });
-  assert.ok(error, 'expected the delete to be blocked by an existing participation');
-  assert.equal(error.code, '90001');
-  assert.equal(await occurrenceExists(occurrence.id), true);
-});
-
-void test('occurrence delete is blocked while an invitation references it', async () => {
-  const { occurrence } = await createEventWithOccurrence(owner);
-  // Inserted directly via the admin path rather than through
-  // invite_to_occurrence: a real invite can leave the invitee with a
-  // `considering` participation alongside the invitation (Issue #225/#230:
-  // only when the invitee already had one before the invite - see
-  // occurrenceInvitations.test.ts), which would risk conflating this test
-  // with the participation blocker above. Isolating occurrence_invitations
-  // by itself proves the guard's invitation branch specifically, not just
-  // the participation one.
-  const admin = createAdminClient();
-  const { error: insertError } = await admin.from('occurrence_invitations').insert({
-    occurrence_id: occurrence.id,
-    inviter_id: owner.user.id,
-    invitee_id: nonOwner.user.id,
-  });
-  assert.equal(insertError, null);
-
-  const { error } = await owner.client.rpc('delete_event_occurrence', {
-    p_occurrence_id: occurrence.id,
-  });
-  assert.ok(error, 'expected the delete to be blocked by an existing invitation');
-  assert.equal(error.code, '90001');
-  assert.equal(await occurrenceExists(occurrence.id), true);
-});
-
 void test('occurrence delete is blocked while a selected TicketOpportunity explicitly targets it', async () => {
   const { event, occurrence } = await createEventWithOccurrence(owner);
   const opportunity = await importOpportunity(event.id, {
@@ -254,10 +206,18 @@ void test('after target reconciliation removes an occurrence, standalone delete 
 });
 
 void test('a blocked occurrence delete does not disturb an unrelated occurrenceâ€™s downstream data', async () => {
-  const { occurrence: blockedOccurrence } = await createEventWithOccurrence(owner);
-  await setParticipation(nonOwner, blockedOccurrence.id, 'considering');
-  const { occurrence: unrelatedOccurrence } = await createEventWithOccurrence(owner);
-  await setParticipation(nonOwner, unrelatedOccurrence.id, 'attending');
+  const { event: blockedEvent, occurrence: blockedOccurrence } =
+    await createEventWithOccurrence(owner);
+  await importOpportunity(blockedEvent.id, {
+    targetScope: 'selected_occurrences',
+    occurrenceIds: [blockedOccurrence.id],
+  });
+  const { event: unrelatedEvent, occurrence: unrelatedOccurrence } =
+    await createEventWithOccurrence(owner);
+  const unrelatedOpportunity = await importOpportunity(unrelatedEvent.id, {
+    targetScope: 'selected_occurrences',
+    occurrenceIds: [unrelatedOccurrence.id],
+  });
 
   const { error } = await owner.client.rpc('delete_event_occurrence', {
     p_occurrence_id: blockedOccurrence.id,
@@ -265,13 +225,10 @@ void test('a blocked occurrence delete does not disturb an unrelated occurrenceâ
   assert.ok(error);
   assert.equal(error.code, '90001');
 
-  const { data: unrelatedParticipation, error: readError } = await nonOwner.client
-    .from('occurrence_participations')
-    .select()
-    .eq('occurrence_id', unrelatedOccurrence.id)
-    .single();
-  assert.equal(readError, null);
-  assert.equal(unrelatedParticipation.status, 'attending');
+  assert.equal(await occurrenceExists(unrelatedOccurrence.id), true);
+  const targets = await readTargetOccurrencesAsAdmin(unrelatedOpportunity.id);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0]?.occurrence_id, unrelatedOccurrence.id);
 });
 
 // --- Event delete: positive ---
@@ -333,217 +290,4 @@ void test('anonymous cannot delete an event', async () => {
   const { error } = await anon.rpc('delete_event', { p_event_id: event.id });
   assert.ok(error, 'expected a permission error for an anonymous delete');
   assert.equal(await eventExists(event.id), true);
-});
-
-// --- Event delete: partial-block invariant (no cascade, all-or-nothing) ---
-
-void test('one unsafe child rejects the whole event delete - no partial delete', async () => {
-  const { event } = await createEventWithoutOccurrence(owner, '2031-05-01', '2031-05-10');
-  const { data: safeOcc, error: insertSafeError } = await owner.client
-    .from('event_occurrences')
-    .insert({ event_id: event.id, starts_at: '2031-05-02T10:00:00Z' })
-    .select()
-    .single();
-  assert.equal(insertSafeError, null);
-  const { data: unsafeOcc, error: insertUnsafeError } = await owner.client
-    .from('event_occurrences')
-    .insert({ event_id: event.id, starts_at: '2031-05-05T10:00:00Z' })
-    .select()
-    .single();
-  assert.equal(insertUnsafeError, null);
-  await setParticipation(nonOwner, unsafeOcc.id, 'considering');
-
-  const { error } = await owner.client.rpc('delete_event', { p_event_id: event.id });
-  assert.ok(error, 'expected the whole event delete to be rejected');
-  assert.equal(error.code, '90001');
-
-  // Nothing was removed: not the event, not the safe child, not the unsafe
-  // child, and not the participation blocking it.
-  assert.equal(await eventExists(event.id), true);
-  assert.equal(await occurrenceExists(safeOcc.id), true);
-  assert.equal(await occurrenceExists(unsafeOcc.id), true);
-  const { data: participation, error: readError } = await nonOwner.client
-    .from('occurrence_participations')
-    .select()
-    .eq('occurrence_id', unsafeOcc.id)
-    .single();
-  assert.equal(readError, null);
-  assert.equal(participation.status, 'considering');
-});
-
-void test('a rejected event delete does not disturb an unrelated event owned by someone else', async () => {
-  const { event: blockedEvent, occurrence: blockedOccurrence } =
-    await createEventWithOccurrence(owner);
-  await setParticipation(nonOwner, blockedOccurrence.id, 'considering');
-
-  const { event: unrelatedEvent } = await createEventWithoutOccurrence(
-    otherOwner,
-    '2031-07-01',
-    '2031-07-31',
-  );
-
-  const { error } = await owner.client.rpc('delete_event', { p_event_id: blockedEvent.id });
-  assert.ok(error, 'expected the blocked event delete to be rejected');
-  assert.equal(error.code, '90001');
-
-  assert.equal(await eventExists(blockedEvent.id), true);
-  assert.equal(await eventExists(unrelatedEvent.id), true);
-});
-
-// --- Race safety (Issue #124: FOR UPDATE locking closes the guard-check-
-// then-delete window; see the migration's own comment for the mechanism) ---
-//
-// Uses raw pg.Client connections (not the typed, RLS-governed actor.client)
-// so each side of the race can be controlled explicitly and proven to
-// actually block (via pg_stat_activity), the same technique
-// test/rls/eventRangeConcurrency.test.ts uses for the Issue #88 containment
-// invariant. delete_event_occurrence is SECURITY DEFINER, so its ownership
-// check reads auth.uid() - simulated on a raw connection the same way
-// PostgREST itself establishes request context, by setting
-// request.jwt.claim.sub for the duration of the transaction.
-
-async function newClient(): Promise<pg.Client> {
-  const client = new pg.Client({ connectionString: status.dbUrl });
-  await client.connect();
-  return client;
-}
-
-async function backendPid(client: pg.Client): Promise<number> {
-  const { rows } = await client.query<{ pid: number }>('select pg_backend_pid() as pid');
-  const pid = rows[0]?.pid;
-  if (pid === undefined) {
-    throw new Error('failed to read backend pid');
-  }
-  return pid;
-}
-
-async function waitUntilBlocked(admin: pg.Client, pid: number): Promise<void> {
-  const deadline = Date.now() + 5000;
-  for (;;) {
-    const { rows } = await admin.query<{ wait_event_type: string | null }>(
-      'select wait_event_type from pg_stat_activity where pid = $1',
-      [pid],
-    );
-    if (rows[0]?.wait_event_type === 'Lock') {
-      return;
-    }
-    if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for backend ${String(pid)} to block on a lock`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-}
-
-/** Simulates the auth context PostgREST would establish for `userId`, for
- * the current transaction only (matches auth.uid()'s own
- * request.jwt.claim.sub lookup). Must run after `begin`. */
-async function actAsAuthenticated(client: pg.Client, userId: string): Promise<void> {
-  await client.query('set local role authenticated');
-  await client.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
-}
-
-function pgErrorCode(error: unknown): string | null {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code: unknown = Reflect.get(error, 'code');
-    return typeof code === 'string' ? code : null;
-  }
-  return null;
-}
-
-interface DeleteAttemptOutcome {
-  committed: boolean;
-  code: string | null;
-}
-
-void test('race safety: a participation insert blocked mid-delete correctly fails once the occurrence is gone', async () => {
-  const admin = await newClient();
-  const txDelete = await newClient();
-  const txInsert = await newClient();
-  try {
-    const { occurrence } = await createEventWithOccurrence(owner);
-    const insertPid = await backendPid(txInsert);
-
-    await txDelete.query('begin');
-    await actAsAuthenticated(txDelete, owner.user.id);
-    await txDelete.query('select public.delete_event_occurrence($1)', [occurrence.id]);
-    // txDelete has run the guard check (found nothing) and issued the
-    // DELETE, but has not committed - the row's lock is still held.
-
-    const insertResult = (async () => {
-      await txInsert.query('begin');
-      try {
-        await txInsert.query(
-          'insert into public.occurrence_participations (occurrence_id, user_id, status) values ($1, $2, $3)',
-          [occurrence.id, nonOwner.user.id, 'considering'],
-        );
-        await txInsert.query('commit');
-        return { committed: true };
-      } catch {
-        await txInsert.query('rollback').catch(() => {});
-        return { committed: false };
-      }
-    })();
-
-    await waitUntilBlocked(admin, insertPid);
-    await txDelete.query('commit');
-    const outcome = await insertResult;
-
-    assert.equal(
-      outcome.committed,
-      false,
-      'expected the participation insert to fail its FK check once it sees the occurrence is gone',
-    );
-    assert.equal(await occurrenceExists(occurrence.id), false);
-  } finally {
-    await txDelete.end();
-    await txInsert.end();
-    await admin.end();
-  }
-});
-
-void test('race safety: a delete blocked by an in-flight participation insert correctly rejects once it commits', async () => {
-  const admin = await newClient();
-  const txInsert = await newClient();
-  const txDelete = await newClient();
-  try {
-    const { occurrence } = await createEventWithOccurrence(owner);
-    const deletePid = await backendPid(txDelete);
-
-    await txInsert.query('begin');
-    await txInsert.query(
-      'insert into public.occurrence_participations (occurrence_id, user_id, status) values ($1, $2, $3)',
-      [occurrence.id, nonOwner.user.id, 'considering'],
-    );
-    // txInsert's FK check holds a FOR KEY SHARE lock on the occurrence row,
-    // uncommitted - this is what txDelete's FOR UPDATE below must wait on.
-
-    const deleteResult: Promise<DeleteAttemptOutcome> = (async () => {
-      await txDelete.query('begin');
-      await actAsAuthenticated(txDelete, owner.user.id);
-      try {
-        await txDelete.query('select public.delete_event_occurrence($1)', [occurrence.id]);
-        await txDelete.query('commit');
-        return { committed: true, code: null };
-      } catch (error) {
-        await txDelete.query('rollback').catch(() => {});
-        return { committed: false, code: pgErrorCode(error) };
-      }
-    })();
-
-    await waitUntilBlocked(admin, deletePid);
-    await txInsert.query('commit');
-    const outcome = await deleteResult;
-
-    assert.equal(
-      outcome.committed,
-      false,
-      'expected the delete to be rejected once it sees the committed participation',
-    );
-    assert.equal(outcome.code, '90001');
-    assert.equal(await occurrenceExists(occurrence.id), true);
-  } finally {
-    await txInsert.end();
-    await txDelete.end();
-    await admin.end();
-  }
 });
