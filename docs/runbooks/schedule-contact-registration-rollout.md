@@ -1,5 +1,10 @@
 # 共有相手登録の段階移行
 
+> 本文に登場する移行再生テスト `scheduleContactConcurrency.test.ts`、
+> `scheduleContactCutover.test.ts`、`scheduleContactReadCutover.test.ts` は、
+> 共有相手機能の撤去に伴い [#1144](https://github.com/reitojike/stage-tracker/issues/1144) で削除した。
+> これらのテストに関する記述は移行当時の記録として残す。
+
 追跡は [#825](https://github.com/reitojike/stage-tracker/issues/825)、
 承認済み仕様案と分割は [登録の設計案](../design/schedule-contact-registration.md)。
 P1a / P1b、P2 runtime、#834の共有再読取修正、P3のDB write切替は採用済み。

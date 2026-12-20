@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const EVENT_ID = "event-1";
-const ENTRY_ID = "entry-1";
 const revalidatePathMock = vi.fn<(path: string, type?: string) => void>();
 
 vi.mock("next/cache", () => ({
@@ -25,27 +24,8 @@ function revalidatedPaths(
 }
 
 describe("affected read-surface contracts", () => {
-  it("invalidates every schedule detail after opaque two-direction contact unlink", () => {
-    revalidatePathMock.mockClear();
-    revalidateReadSurfaces(affectedReadSurfaces.scheduleContactUnlink());
-    expect(revalidatePathMock.mock.calls).toEqual([
-      ["/mypage"],
-      ["/mypage/schedule-contacts"],
-      ["/"],
-      ["/(app)/schedule/[entryId]", "page"],
-    ]);
-  });
   beforeEach(() => {
     revalidatePathMock.mockClear();
-  });
-
-  it("refreshes the management route and schedule selectors after contact changes", () => {
-    revalidateReadSurfaces(affectedReadSurfaces.scheduleContactWrite());
-    expect(revalidatePathMock.mock.calls).toEqual([
-      ["/mypage"],
-      ["/mypage/schedule-contacts"],
-      ["/(app)/schedule/[entryId]", "page"],
-    ]);
   });
 
   it("covers every event detail dependency for event detail writes", () => {
@@ -67,16 +47,6 @@ describe("affected read-surface contracts", () => {
       `/catalog/events/${EVENT_ID}/edit`,
       `/catalog/events/${EVENT_ID}`,
       "/catalog",
-    ]);
-  });
-
-  it("materializes dynamic schedule paths without broad route patterns", () => {
-    expect(
-      revalidatedPaths(affectedReadSurfaces.scheduleEntryWrite(ENTRY_ID)),
-    ).toEqual(["/", `/schedule/${ENTRY_ID}`]);
-    expect(revalidatePathMock.mock.calls).not.toContainEqual([
-      "/(app)/schedule/[entryId]",
-      "page",
     ]);
   });
 });
