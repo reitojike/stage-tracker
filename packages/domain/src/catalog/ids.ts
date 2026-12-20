@@ -3,8 +3,8 @@ import { z } from 'zod';
 /**
  * Opaque, branded identifiers for the Catalog classification sub-domain
  * . Defined here rather than in the shared
- * `../ids.ts` for the same directory-boundary reason as ../schedule/ids.ts
- * and ../ticket/ids.ts: this Task's directory boundary excludes that file.
+ * `../ids.ts` for the same directory-boundary reason as ../ticket/ids.ts:
+ * this Task's directory boundary excludes that file.
  */
 
 export const genreIdSchema = z.uuid().brand<'GenreId'>();
