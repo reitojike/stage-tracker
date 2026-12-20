@@ -12,6 +12,10 @@ import {
 } from "@/app/_lib/read-state";
 import { ticketTargetScopeLabel } from "@/app/_lib/ticket-display";
 import {
+  CatalogFreshnessBadge,
+  CatalogSourceCheckDetails,
+} from "@/app/_components/CatalogFreshness";
+import {
   formatMilestoneTypeJa,
   formatMilestoneWhenJa,
 } from "@/app/_lib/ticket-milestone-format";
@@ -35,9 +39,12 @@ export function SelectedTicketView({
       {selected !== null && opportunity !== undefined ? (
         <section aria-label="選択した受付" className="flex flex-col gap-md">
           <div className="flex flex-col gap-xs">
-            <h2 className="text-heading font-semibold break-words">
-              {opportunity.displayName}
-            </h2>
+            <div className="flex flex-wrap items-center gap-sm">
+              <h2 className="text-heading font-semibold break-words">
+                {opportunity.displayName}
+              </h2>
+              <CatalogFreshnessBadge mark={selected.freshness.mark} />
+            </div>
             <p className="font-performance text-body break-words">
               {selected.detail.eventTitle}
             </p>
@@ -76,6 +83,13 @@ export function SelectedTicketView({
               公式情報のリンクはありません
             </p>
           )}
+          {selected.freshness.sourceCheck !== null ? (
+            <dl className="flex flex-col gap-xs">
+              <CatalogSourceCheckDetails
+                sourceCheck={selected.freshness.sourceCheck}
+              />
+            </dl>
+          ) : null}
           {selected.detail.milestones.length > 0 ? (
             <dl className="flex flex-col gap-sm">
               {selected.detail.milestones.map((milestone) => (

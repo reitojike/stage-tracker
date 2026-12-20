@@ -769,6 +769,7 @@ describe("Google Calendar ICS shadow-equivalent rerun", () => {
       },
       releaseRun: async () => "released",
       failRun: async () => "failed",
+      recordSourceChecks: async () => 0,
     };
     return { repository, stored };
   }

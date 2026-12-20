@@ -11,6 +11,10 @@ import {
   StatePanel,
 } from "@stage-tracker/ui";
 import { TicketStub } from "@/app/_components/TicketStub";
+import {
+  CatalogFreshnessBadge,
+  CatalogSourceCheckCaption,
+} from "@/app/_components/CatalogFreshness";
 import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import { formatMonthJa } from "@/app/_lib/format";
 import {
@@ -184,6 +188,7 @@ function TicketTimelineRow({
       meta={row.eventVenue}
       details={
         <>
+          <CatalogFreshnessBadge mark={row.freshness.mark} />
           {sourceHost !== null ? (
             <span className="text-caption text-muted-foreground break-words">
               公式サイト：{sourceHost}
@@ -194,6 +199,7 @@ function TicketTimelineRow({
               {ticketTargetScopeLabel(row.targetScope, row.targetOccurrences)}
             </span>
           ) : null}
+          <CatalogSourceCheckCaption sourceCheck={row.freshness.sourceCheck} />
         </>
       }
       actions={

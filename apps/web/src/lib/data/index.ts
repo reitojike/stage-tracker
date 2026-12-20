@@ -15,6 +15,7 @@ export * from "./row-mapping";
 export * from "./mappers/eventRow";
 export * from "./mappers/ticketRow";
 export * from "./mappers/classificationRow";
+export * from "./mappers/freshnessRow";
 
 export * from "./reads/catalog";
 export * from "./reads/tickets";

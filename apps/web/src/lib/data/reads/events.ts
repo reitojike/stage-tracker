@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   compareInstants,
   ok,
+  type CatalogFreshnessFacts,
   type Event,
   type EventId,
   type Occurrence,
@@ -14,6 +15,11 @@ import {
   type EventRow,
   type OccurrenceRow,
 } from "../mappers/eventRow";
+import {
+  CATALOG_FRESHNESS_COLUMNS,
+  mapCatalogFreshnessFacts,
+  type CatalogFreshnessEmbed,
+} from "../mappers/freshnessRow";
 import { mapRows } from "../row-mapping";
 import type { ReadResult } from "../read-result";
 import { runSupabaseSelect } from "../supabase-select";
@@ -21,10 +27,13 @@ import { runSupabaseSelect } from "../supabase-select";
 export interface EventWithOccurrences {
   readonly event: Event;
   readonly occurrences: readonly Occurrence[];
+  /** Issue #1142 新着 / 更新 / 出典・最終確認日 inputs for this Event. */
+  readonly freshness: CatalogFreshnessFacts;
 }
 
 interface EventWithOccurrencesRow extends EventRow {
   readonly event_occurrences: readonly OccurrenceRow[];
+  readonly event_freshness?: CatalogFreshnessEmbed;
 }
 
 function mapEventWithOccurrencesRow(
@@ -48,7 +57,21 @@ function mapEventWithOccurrencesRow(
     compareInstants(left.startsAt, right.startsAt),
   );
 
-  return ok({ event: eventResult.value, occurrences });
+  const freshness = mapCatalogFreshnessFacts(
+    "event_freshness",
+    row.id,
+    eventResult.value.createdAt,
+    row.event_freshness,
+  );
+  if (!freshness.ok) {
+    return freshness;
+  }
+
+  return ok({
+    event: eventResult.value,
+    occurrences,
+    freshness: freshness.value,
+  });
 }
 
 /**
@@ -62,7 +85,12 @@ export async function getEventWithOccurrences(
   eventId: EventId,
 ): Promise<ReadResult<readonly EventWithOccurrences[]>> {
   const rowsResult = await runSupabaseSelect(
-    client.from("events").select("*, event_occurrences(*)").eq("id", eventId),
+    client
+      .from("events")
+      .select(
+        `*, event_occurrences(*), event_freshness(${CATALOG_FRESHNESS_COLUMNS})`,
+      )
+      .eq("id", eventId),
   );
   if (!rowsResult.ok) {
     return rowsResult;
