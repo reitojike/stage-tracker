@@ -6,7 +6,7 @@
 
 - タスクの変更意図を確定する一次情報は、GitHub Issueと関連するプルリクエストです。何がなぜ変わったかはGit履歴を確認してください。古いブランチ、コミット、移行メモだけを根拠に現在の動作を判断しないでください。
 - プロジェクトの原則と各成果物の責務は[`.specify/memory/constitution.md`](.specify/memory/constitution.md)に記載されています。
-- ユーザーに見える現在の製品動作は、[`specs/**/spec.md`](specs/)にある該当するLiving Specに記載されています。Occurrence Participationについては、[`specs/001-occurrence-participation/spec.md`](specs/001-occurrence-participation/spec.md)から確認してください。
+- ユーザーに見える現在の製品動作は、[`specs/**/spec.md`](specs/)にある該当するLiving Specに記載されています。Event / Occurrenceについては、[`specs/005-event-occurrence-lifecycle/spec.md`](specs/005-event-occurrence-lifecycle/spec.md)から確認してください。
 - 現在の構成と境界は[`docs/architecture/`](docs/architecture/)に記載されています。
 - 現在の運用手順は[`docs/runbooks/`](docs/runbooks/)に記載されています。
 - PRを作成する前に、[`docs/runbooks/pre-pr-verification.md`](docs/runbooks/pre-pr-verification.md)にある範囲を限定したPR前の機械的ゲートを実行してください。マージ可能な状態への収束がTask Contractで求められる場合に限り、PR後のランブックを使用してください。
@@ -32,3 +32,4 @@
 - Claudeによる実装は、必須のCodexレビューがプロバイダー横断レビューを兼ねるため、通常は追加レビュアーを加えないでください。Codexによる実装では、必須のCodexレビューに加えて、可能であればClaudeによる独立した意味上のセカンドオピニオンを優先してください。
 - プロバイダー横断レビューは任意であり、現時点ではリポジトリレベルの必須マージゲートではありません。認証、RLS、セキュリティ境界、シークレット、マイグレーション、破壊的なデータ操作、リリース安全性、レビューや収束の仕組み自体などの高リスク変更では、プロバイダー横断の意味上のセカンドオピニオンを強く推奨します。それを利用できないことや、機械で観測可能な証跡がないことだけを理由に、通常の決定的な`MERGE_READY` Contractを妨げてはいけません。現在このContractで求められるのは、サポート対象のCodexレビュー証跡のみです。安全かつフェイルクローズな証跡経路を機械で観測できるようになるまでは、プロバイダー横断レビューを必須にしないでください。その経路は別タスクで整備してください。
 - この案内は、廃止されたFoundation生成ガイダンス、外部チェックアウト・ピン留め・同期への依存、プロバイダーやモデル固有の能力ルール、レビュアーの振り分け、プロバイダー抽象化、定足数、互換性機構を復活させるものではありません。能力が本当に不足している場合は、根拠をタスクに記録し、別途再評価してください。
+

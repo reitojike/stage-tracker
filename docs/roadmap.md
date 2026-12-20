@@ -20,10 +20,8 @@ privacy / RLS等）は、UIより先に固めることを原則とします。
   participation / invitation が存在する場合は拒否し、cascadeは行いません。
   Event/Occurrence cancellation（Issue #123/#125）も deletion と独立した
   reversible state として実装済みです。
-- event-independent Personal Schedule の persistence / sharing / RLS
-  baseline。all-day・multi-day all-day・time-bounded、free-form title、
-  independent blocking、private default、entry単位のshare、owner-only
-  recipient管理・entry hard deleteを含みます。
+- event-independent Personal Schedule は撤去済みです。個人予定は対象外であり、
+  本productは個人状態を保持しません。
 - 参加・招待・お知らせ・個人の申込状態はアプリから撤去済みです。既存テーブルと RLS は残っています。
 - 共有の販売機会、対象公演回、日程をカタログで管理します。
 - 上記のcurrent domainは、generated `Database` typesをinfrastructure
@@ -37,8 +35,6 @@ privacy / RLS等）は、UIより先に固めることを原則とします。
 
 これらのうち Event / Occurrence lifecycle の current behavior は
 [`specs/005-event-occurrence-lifecycle/spec.md`](../specs/005-event-occurrence-lifecycle/spec.md)、
-これらのうち Personal Schedule lifecycleのcurrent behaviorは
-[`specs/007-personal-schedule-lifecycle/spec.md`](../specs/007-personal-schedule-lifecycle/spec.md)、
 参加状態の廃止については
 [`specs/001-occurrence-participation/spec.md`](../specs/001-occurrence-participation/spec.md)、
 TicketOpportunity planningのcurrent behaviorは
@@ -49,24 +45,16 @@ timeline projectionは
 (`specs/**/spec.md`)を参照します。未実装 / future intent は専用の product
 Task と Issue で確定してから current behaviorへ昇格します。
 
-## 2. MVP personal planning capabilities（成立させたい方向性）
+## 2. 対象外（撤去済み・対象外と確定した領域）
 
-以下は、[`docs/prd.md`](./prd.md) のmain domain conceptsのうち、event
-catalog以外でMVPとして成立させたい主要capabilityです。列挙順は実装順序の
-固定を意味しません。それぞれ、着手時に専用のbounded product Taskでscope
-とsemanticsを確定してから進めます。detailed product semanticsは、Personal Schedule
-lifecycleについては
-[`specs/007-personal-schedule-lifecycle/spec.md`](../specs/007-personal-schedule-lifecycle/spec.md)、
-TicketOpportunity planningについては
-[`specs/008-ticket-opportunity-planning/spec.md`](../specs/008-ticket-opportunity-planning/spec.md)、
-timeline projectionについては
-[`specs/003-ticket-opportunity-timeline/spec.md`](../specs/003-ticket-opportunity-timeline/spec.md)、
-その他の current semantics については該当する Living Specを参照します。
+以下は current scope ではなく、成立させる計画もありません。
 
-- **expense / budget** — event単位の支出と横断的な予算管理（semanticsは
-  未確定）
+- **expense / budget** — event単位の支出と横断的な予算管理は、未実装のまま
+  対象外と確定しました。
+- **個人予定・参加状態** — Personal Schedule、Participation、Invitation、
+  個人の申込状態は撤去済みです。個人ごとの申込状況の把握は Muse が担い、
+  「参加する」は Google Calendar への一方向登録のみとします。
 
-TicketOpportunity planningはCompleted baselineのcurrent capabilityです。
 詳細な申込管理・acquired Ticket inventory・assignment・ownership transferを
 このroadmapへ追加する計画はなく、将来needが生じた場合は
 TicketOpportunityを前提に新しいbounded product Taskで再設計します。
@@ -110,3 +98,4 @@ primary pathとしてPasskey（Issue #106、Magic Linkを置換しないoptional
 credential）を追加した構成として決定済みです（詳細は
 [`docs/prd.md`](./prd.md#保留中の決定) 参照）。production hosting
 providerとは別項目として扱います。
+
