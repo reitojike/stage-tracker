@@ -1,13 +1,15 @@
 # stage-tracker
 
-オペレーター本人と、明示的に事前プロビジョニングされた家族が、複数ジャンルの
-イベント参加情報（イベント情報・チケット入手情報・自分の参加予定・予算/支出）を
-一箇所で管理する private household application です。友人・任意の第三者・一般
-ユーザーへの展開は current scope 外です。product intentの詳細は
+オペレーター本人と、明示的に事前プロビジョニングされた家族向けに、複数ジャンルの
+公演・イベント情報（公演情報・チケットの販売機会）を公式情報源から集約し、
+一箇所で一覧化する private household application です。個人の参加予定・申込状態・
+予算/支出は保持しません（対象外・撤去済み。個人ごとの申込状況の把握は Muse が
+担い、「参加する」は Google Calendar への一方向登録のみです）。友人・任意の
+第三者・一般ユーザーへの展開は current scope 外です。product intentの詳細は
 [`docs/prd.md`](./docs/prd.md) を参照してください。
 
 GitHub Spec Kit v1.1.3 の standard harness を使い、事前プロビジョニングされた
-家族内で shared event catalog と personal planning を扱います。既存の
+家族内で shared event catalog を扱います。既存の
 Foundation harness への runtime dependency は持ちません。
 
 ## Canonical docs
@@ -58,9 +60,10 @@ Codex syntaxの `$speckit-*` recovery commandを表示する場合は、対応�
 `/speckit-*` Skillを使用してください。これはSpec Kit v1.0.6のshared recovery
 guidance limitationであり、managed filesはproject側でpatchしません。
 
-Current behavior の authority は、Occurrence Participation については
-[`specs/001-occurrence-participation/spec.md`](./specs/001-occurrence-participation/spec.md)
-です。その他の current product semantics も relevant Living Spec
+Current behavior の authority は、Event / Occurrence については
+[`specs/005-event-occurrence-lifecycle/spec.md`](./specs/005-event-occurrence-lifecycle/spec.md)
+です。`specs/001-occurrence-participation/spec.md` は廃止済みの stub であり、
+current authority ではありません。その他の current product semantics も relevant Living Spec
 (`specs/**/spec.md`) を参照します。architecture / runbook / schema / migration /
 test はそれぞれの既存責務の文書・コードを参照します。
 

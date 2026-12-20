@@ -3,20 +3,20 @@
 ## Product概要
 
 stage-tracker は、オペレーター本人と、オペレーターが明示的に事前プロビジョニングした
-家族が複数ジャンルのイベント参加情報を一箇所で管理する private household
-application です。
+家族向けに、複数ジャンルの公演・イベント情報を公式情報源から集約し、一覧化する
+private household application です。役割は公演情報の集約と一覧化のみであり、
+個人状態（参加予定・申込状態・支出・予算）は保持しません。
 
 ## 利用者の課題
 
 イベント参加者は、以下の情報が別々の場所に分散しがちです。
 
 - 公演・イベント情報そのもの
-- チケットの抽選・先行・販売開始などの販売機会
-- 自分が参加を予定しているかどうか
-- 参加にかかる予算・支出
+- チケットの抽選・先行・販売開始などの販売機会とその締切
 
-stage-tracker はこれらを一つのproductの中で扱えるようにし、分散管理の負担を
-減らすことを目的とします。
+stage-tracker はこれらを公式情報源から集約して一つのproductの中で一覧化し、
+分散した情報源を追う負担を減らすことを目的とします。自分が参加を予定しているか
+どうかや参加にかかる予算・支出は本productの対象外です（後述）。
 
 ## 対象利用者 / 利用状況
 
@@ -27,16 +27,12 @@ event-information service は current scope に含みません。将来その範
 
 ## 主要なdomain concept
 
-現在採用しているtop-level domain conceptは次の5つです。各conceptの内部構造
+現在採用しているtop-level domain conceptは次の2つです。各conceptの内部構造
 （例: **event** と公演回（occurrence）の関係）はこの一覧では展開せず、
 Event / Occurrenceの詳細は
 [`Event / Occurrence Living Spec`](../specs/005-event-occurrence-lifecycle/spec.md)、
 Catalog classification / filterのcurrent semanticsは
 [`Catalog classification / filter Living Spec`](../specs/011-catalog-classification-filter/spec.md)、
-Personal Schedule lifecycleは
-[`Personal Schedule lifecycle Living Spec`](../specs/007-personal-schedule-lifecycle/spec.md)、
-Personal Schedule sharing / recipient privacyは
-[Personal Schedule sharing / recipient privacy Living Spec](../specs/012-personal-schedule-sharing-privacy/spec.md)、
 その他の current product semantics は relevant topic の Living Spec
 (`specs/**/spec.md`) を参照します。この一覧に現れないことは、実装対象から
 外れることを意味しません。未実装 / future intent は本PRD、roadmap、関連 Issue
@@ -50,22 +46,24 @@ timeline projectionは
 
 - **event** — 公演・イベントそのものの情報
 - **TicketOpportunity** — チケットの抽選・先行・販売開始などの共有の販売機会
-- **expense** — そのeventに関する支出
-- **budget** — 支出を横断した予算
+
+**expense（支出）・budget（予算）** と **personal schedule（個人予定）** は
+domain concept ではありません。支出・予算は未実装のまま対象外と確定し、
+個人予定・参加状態は撤去済みです。個人ごとの申込状況の把握は Muse が担い、
+「参加する」は Google Calendar への一方向登録のみとします（保持しないのは
+登録結果・参加状態・登録済み予定との対応付けであり、登録先カレンダーの
+設定（利用者と登録先カレンダーIDの対応）は保持します）。
 
 このうち **event** は、current `public.events` schema / RLS baseline
 としてすでに実装済みです（[`docs/roadmap.md`](./roadmap.md) の
 Completed baseline参照）。これはcurrent baselineとして成立している事実で
 あり、将来の専用product Taskで見直せないことを意味しません。
 
-**expense・budget**は未実装です。
 販売機会はカタログから参照します。個人の参加状態・招待・お知らせ・申込状態はアプリから撤去しました。詳細な申込・acquired Ticket inventory・
 ownership transfer は Issue #234 で current schema / runtime から撤去しており、
 現行PRDのdomainではありません。
 
-**expense / budget**のsemanticsはまだ未確定です。
-
-## Shared catalog と personal concepts の関係
+## Shared catalog の位置づけ
 
 - **event** は authenticated users 間で共有される catalog concept です。
   ある event の情報は、それを作成した owner が管理しますが、catalog自体は
@@ -73,18 +71,16 @@ ownership transfer は Issue #234 で current schema / runtime から撤去し�
 - **TicketOpportunity** の販売機会も共有情報です。現在の authenticated users は、
   この deployment のオペレーター本人と事前プロビジョニングされた家族のアカウントに
   限られます。
-- 個人ごとの申込状況の把握と催促は Muse が担います。
+- 個人ごとの申込状況の把握と催促は Muse が担います。本productは個人状態を
+  保持せず、支出・予算も扱いません。
 
-この分離は、screen構成やDB schemaの形を固定するものではなく、conceptとして
+この位置づけは、screen構成やDB schemaの形を固定するものではなく、conceptとして
 の責務分離を表します。
 
 ## 現在承認済みのproduct-level semantics
 
 Event / Occurrenceのnormativeなconstraintは
 [`Event / Occurrence Living Spec`](../specs/005-event-occurrence-lifecycle/spec.md)を
-参照します。
-Personal Schedule lifecycleのnormativeなconstraintは
-[`Personal Schedule lifecycle Living Spec`](../specs/007-personal-schedule-lifecycle/spec.md)を
 参照します。
 その他の current domain constraint も該当する Living Spec
 (`specs/**/spec.md`)を参照します。
@@ -107,14 +103,7 @@ persistence の product semantics は [Spec 011](../specs/011-catalog-classifica
 を参照し、classification の import / schema / RLS mechanics は実装側のauthorityを
 参照します。
 
-event-independent Personal Schedule は、all-day / multi-day all-day /
-time-bounded、required free-form title、独立した blocking、private default、
-entry単位の sharing、owner-only recipient管理・entry deletion を備えます。
-Personal Schedule lifecycleのcurrent behavior詳細は
-[Living Spec](../specs/007-personal-schedule-lifecycle/spec.md)を参照します。sharing /
-recipient privacyのcurrent semanticsは
-[Personal Schedule sharing / recipient privacy Living Spec](../specs/012-personal-schedule-sharing-privacy/spec.md)
-を参照します。
+event-independent Personal Schedule は撤去済みであり、個人予定は対象外です。
 ホームは全受付を対象に直近の締切を表示します。販売機会の識別、対象範囲、日程の詳細は
 [TicketOpportunity planning Living Spec](../specs/008-ticket-opportunity-planning/spec.md)
 に集約します。`/tickets`とHomeのdeadline blockはこのcurrent capabilityを利用します。
@@ -133,8 +122,6 @@ product Taskで再設計します。
 [Living Spec](../specs/005-event-occurrence-lifecycle/spec.md)を
 参照します。その他の current semantics も各 topic の Living Spec を参照し、
 schema / RLS / runtime / test の mechanics はそれぞれの実装側 authority に残します。
-Personal Schedule lifecycleについては
-[Living Spec](../specs/007-personal-schedule-lifecycle/spec.md)を参照します。
 TicketOpportunity planningについては
 [TicketOpportunity planning Living Spec](../specs/008-ticket-opportunity-planning/spec.md)、
 timeline projectionについては[Spec 003](../specs/003-ticket-opportunity-timeline/spec.md)、
@@ -160,7 +147,6 @@ uncommitted）です。current committed scopeには含みません。
   verification / moderationのexact workflow（Post-MVP）です
   （未決定項目は本PRD、roadmap、関連 Issue で管理し、本PRDでは
   implementation-level detailを複製しません）
-- budget集計の期間基準
 - MCP product scope
 - production hosting provider（Gate A dogfood限定でVercel Hobbyを
   bounded operational choiceとして採用済み。broader/general production

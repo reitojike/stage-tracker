@@ -6,7 +6,7 @@
 
 - タスクの変更意図を確定する一次情報は、GitHub Issueと関連するプルリクエストです。何がなぜ変わったかはGit履歴を確認してください。古いブランチ、コミット、移行メモだけを根拠に現在の動作を判断しないでください。
 - プロジェクトの原則と各成果物の責務は[`.specify/memory/constitution.md`](.specify/memory/constitution.md)に記載されています。
-- ユーザーに見える現在の製品動作は、[`specs/**/spec.md`](specs/)にある該当するLiving Specに記載されています。Occurrence Participationについては、[`specs/001-occurrence-participation/spec.md`](specs/001-occurrence-participation/spec.md)から確認してください。
+- ユーザーに見える現在の製品動作は、[`specs/**/spec.md`](specs/)にある該当するLiving Specに記載されています。Event / Occurrenceについては、[`specs/005-event-occurrence-lifecycle/spec.md`](specs/005-event-occurrence-lifecycle/spec.md)から確認してください。
 - 現在の構成と境界は[`docs/architecture/`](docs/architecture/)に記載されています。
 - 現在の運用手順は[`docs/runbooks/`](docs/runbooks/)に記載されています。
 - PRを作成する前に、[`docs/runbooks/pre-pr-verification.md`](docs/runbooks/pre-pr-verification.md)にある範囲を限定したPR前の機械的ゲートを実行してください。マージ可能な状態への収束がTask Contractで求められる場合に限り、PR後のランブックを使用してください。
