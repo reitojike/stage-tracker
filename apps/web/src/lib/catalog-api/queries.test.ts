@@ -588,9 +588,9 @@ it("selects distinct used classifications and strips extra fields", async () => 
     groups: [item],
   });
   expect(query.mock.calls[0]?.[0]).toMatch(
-    /select distinct genre_id.*catalog_api.events where genre_id is not null/s,
+    /select distinct genre_id[\s\S]*catalog_api.events where genre_id is not null/,
   );
   expect(query.mock.calls[1]?.[0]).toMatch(
-    /select distinct group_id.*catalog_api.event_groups/s,
+    /select distinct group_id[\s\S]*catalog_api.event_groups/,
   );
 });
