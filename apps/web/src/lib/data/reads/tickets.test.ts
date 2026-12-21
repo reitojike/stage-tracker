@@ -2,11 +2,13 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { eventIdSchema } from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import {
   buildTicketOpportunityAggregates,
   listTicketOpportunities,
+  listTicketOpportunitiesByEventId,
 } from "./tickets";
 
 const SUPABASE_URL = "https://example-project.supabase.test";
@@ -580,6 +582,169 @@ describe("buildTicketOpportunityAggregates", () => {
       expect(
         new Set(aggregates.map((aggregate) => aggregate.eventId)).size,
       ).toBe(1);
+    }
+  });
+});
+
+describe("listTicketOpportunitiesByEventId (Issue #1132)", () => {
+  const parsedEventId = eventIdSchema.parse(eventId);
+
+  it("scopes parents to event_id and returns empty without child queries when none exist", async () => {
+    let eventIdParam: string | null = null;
+    let childQueried = false;
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, ({ request }) => {
+        eventIdParam = new URL(request.url).searchParams.get("event_id");
+        return HttpResponse.json([], {
+          status: 200,
+          headers: { "content-range": "*/0" },
+        });
+      }),
+      http.get(`${REST_URL}/ticket_opportunity_target_occurrences`, () => {
+        childQueried = true;
+        return HttpResponse.json([], {
+          status: 200,
+          headers: { "content-range": "*/0" },
+        });
+      }),
+      http.get(`${REST_URL}/ticket_opportunity_milestones`, () => {
+        childQueried = true;
+        return HttpResponse.json([], {
+          status: 200,
+          headers: { "content-range": "*/0" },
+        });
+      }),
+    );
+
+    const result = await listTicketOpportunitiesByEventId(
+      createTestClient(),
+      parsedEventId,
+    );
+
+    expect(eventIdParam).toBe(`eq.${eventId}`);
+    expect(childQueried).toBe(false);
+    expect(result).toEqual({ ok: true, value: [] });
+  });
+
+  it("scopes child queries to the event's opportunity IDs, resolves officialUrl fallback, and sorts milestones chronologically", async () => {
+    const opp2Id = "55555555-5555-4555-8555-555555555555";
+    let targetsFilter: string | null = null;
+    let milestonesFilter: string | null = null;
+
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
+        HttpResponse.json(
+          [
+            opportunityRow({
+              id: opportunityId,
+              display_name: "友の会 1次抽選",
+              source_url: "https://ticket.example.test/first",
+              events: eventDisplay({
+                source_url: "https://event.example.test/show",
+              }),
+            }),
+            opportunityRow({
+              id: opp2Id,
+              display_name: "一般前売",
+              source_url: null,
+              events: eventDisplay({
+                source_url: "https://event.example.test/show",
+              }),
+            }),
+          ],
+          { status: 200, headers: { "content-range": "0-1/2" } },
+        ),
+      ),
+      http.get(
+        `${REST_URL}/ticket_opportunity_target_occurrences`,
+        ({ request }) => {
+          targetsFilter = new URL(request.url).searchParams.get(
+            "opportunity_id",
+          );
+          return HttpResponse.json([], {
+            status: 200,
+            headers: { "content-range": "*/0" },
+          });
+        },
+      ),
+      http.get(`${REST_URL}/ticket_opportunity_milestones`, ({ request }) => {
+        milestonesFilter = new URL(request.url).searchParams.get(
+          "opportunity_id",
+        );
+        return HttpResponse.json(
+          [
+            {
+              id: "88888888-8888-4888-8888-888888888888",
+              opportunity_id: opportunityId,
+              milestone_type: "result_announcement",
+              temporal_precision: "date",
+              date_value: "2026-02-10",
+              at: null,
+              starts_at: null,
+              ends_at: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+            {
+              id: "77777777-7777-4777-8777-777777777777",
+              opportunity_id: opportunityId,
+              milestone_type: "application_close",
+              temporal_precision: "datetime",
+              date_value: null,
+              at: "2026-02-05T14:59:00Z",
+              starts_at: null,
+              ends_at: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+            },
+          ],
+          { status: 200, headers: { "content-range": "0-1/2" } },
+        );
+      }),
+    );
+
+    const result = await listTicketOpportunitiesByEventId(
+      createTestClient(),
+      parsedEventId,
+    );
+
+    expect(targetsFilter).toBe(`in.(${opportunityId},${opp2Id})`);
+    expect(milestonesFilter).toBe(`in.(${opportunityId},${opp2Id})`);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toHaveLength(2);
+      expect(result.value[0]?.officialUrl).toBe(
+        "https://ticket.example.test/first",
+      );
+      expect(result.value[0]?.milestones.map((m) => m.milestoneType)).toEqual([
+        "application_close",
+        "result_announcement",
+      ]);
+      expect(result.value[1]?.officialUrl).toBe(
+        "https://event.example.test/show",
+      );
+      expect(result.value[1]?.milestones).toEqual([]);
+    }
+  });
+
+  it("returns failure when the ticket read fails so callers can isolate it from the event read", async () => {
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
+        HttpResponse.json(
+          { code: "PGRST000", message: "database unavailable" },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    const result = await listTicketOpportunitiesByEventId(
+      createTestClient(),
+      parsedEventId,
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe("failure");
     }
   });
 });

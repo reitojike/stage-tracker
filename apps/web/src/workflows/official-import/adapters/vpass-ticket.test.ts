@@ -256,6 +256,29 @@ function pages(list: string[], body = detail) {
   });
 }
 describe("Vpass continuation and publication evidence", () => {
+  it.each([
+    ["神奈川", "KAAT神奈川芸術劇場"],
+    ["千葉", "市川市文化会館"],
+  ])(
+    "imports an open offer in %s alongside a closed Tokyo row",
+    async (region, venue) => {
+      const heading = `${venue} 宙組 プラン1 [${region}]`;
+      const fetcher = pages(
+        [
+          closed +
+            offer(1).replace("東京宝塚劇場 宙組 プラン1 [東京]", heading),
+        ],
+        detail.replace("[東京]", `[${region}]`).replace("東京宝塚劇場", venue),
+      );
+      const result = await createVpassTicketAdapter(fetcher).acquire(east);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        eventReference: { venue },
+        proposal: { displayName: heading },
+      });
+    },
+  );
+
   it("aggregates 10 + 10 + 2 before resolving January performances and December deadlines", async () => {
     const rows = Array.from({ length: 22 }, (_, i) => offer(i));
     const fetcher = pages([
@@ -512,13 +535,12 @@ describe("Vpass east archived whole page", () => {
       name: "SourceParseFailure",
       canonicalUrl: east.canonicalUrl,
     });
-    // Rows outside Tokyo, detail links outside the allowed path and the
-    // URL-less continuation are not resolved by the listing parser.
+    // All 20 rows pass validation before the URL-less continuation fails.
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("Vpass page could not be read", {
       sourceId: east.id,
-      stage: "row",
+      stage: "continuation",
       ordinal: 1,
       reason: "unsupported_format",
       bytes: 38146,
@@ -530,6 +552,21 @@ describe("Vpass east archived whole page", () => {
     });
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/vpassticket|<|■/u);
   });
+
+  it.each(["", "[]", "[未定]", "[東京][千葉]", "[東京・神奈川]"])(
+    "rejects an ambiguous region %s even on a closed row",
+    async (region) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetcher = pages([closed.replace("[東京]", region)]);
+      await expect(
+        createVpassTicketAdapter(fetcher).acquire(east),
+      ).rejects.toThrow(SourceParseFailure);
+      expect(log).toHaveBeenCalledWith(
+        "Vpass page could not be read",
+        expect.objectContaining({ stage: "row" }),
+      );
+    },
+  );
 
   it("logs the listing stage when the page is not a listing", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

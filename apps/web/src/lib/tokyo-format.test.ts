@@ -4,6 +4,7 @@ import {
   dayOfWeek,
   formatTokyoCalendarDateJa,
   formatTokyoCalendarDateRangeJa,
+  formatTokyoCalendarDateRangeWithYearJa,
   formatTokyoCalendarDateWithYearJa,
   formatTokyoDateTimeJa,
   formatTokyoTime,
@@ -43,6 +44,25 @@ describe("Tokyo shared formatting", () => {
         tokyoCalendarDateSchema.parse("2026-03-06"),
       ),
     ).toBe("3月5日(木) 〜 3月6日(金)");
+  });
+
+  it("formats same-day, same-year, and cross-year date ranges with year", () => {
+    const startsOn = tokyoCalendarDateSchema.parse("2026-12-28");
+    expect(formatTokyoCalendarDateRangeWithYearJa(startsOn, startsOn)).toBe(
+      "2026年12月28日(月)",
+    );
+    expect(
+      formatTokyoCalendarDateRangeWithYearJa(
+        tokyoCalendarDateSchema.parse("2027-01-05"),
+        tokyoCalendarDateSchema.parse("2027-01-20"),
+      ),
+    ).toBe("2027年1月5日(火) 〜 1月20日(水)");
+    expect(
+      formatTokyoCalendarDateRangeWithYearJa(
+        startsOn,
+        tokyoCalendarDateSchema.parse("2027-01-05"),
+      ),
+    ).toBe("2026年12月28日(月) 〜 2027年1月5日(火)");
   });
 
   it("formats a Tokyo date and time from one instant", () => {

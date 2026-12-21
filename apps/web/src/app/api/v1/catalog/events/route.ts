@@ -1,6 +1,9 @@
 import type { NextResponse } from "next/server";
 import { authorizeCatalogApiRequest } from "@/lib/catalog-api/auth";
-import { readCatalogEventsInRange } from "@/lib/catalog-api/operations";
+import {
+  catalogListOptions,
+  readCatalogEventsInRange,
+} from "@/lib/catalog-api/operations";
 import { catalogApiOperationResponse } from "@/lib/catalog-api/response";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +25,7 @@ export async function GET(request: Request): Promise<NextResponse> {
   const url = new URL(request.url);
   return catalogApiOperationResponse(
     await readCatalogEventsInRange({
+      ...catalogListOptions(url.searchParams),
       from: url.searchParams.get("from"),
       to: url.searchParams.get("to"),
     }),
