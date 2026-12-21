@@ -142,7 +142,7 @@ export function createBitfanSchedulesAdapter(
       );
       const seen = new Map<number, string>();
       const drafts: EventAcquisitionDraft[] = [];
-      const skipped = { placeholder: 0, timed: 0, missingVenue: 0 };
+      const skipped = { placeholder: 0, missingVenue: 0 };
       for (let offset = 0; offset < MAX_MONTHS; offset += 1) {
         const year = monthInJst.getUTCFullYear();
         const month = monthInJst.getUTCMonth() + offset;
@@ -178,12 +178,11 @@ export function createBitfanSchedulesAdapter(
             seen.set(row.id, signature);
             if (PLACEHOLDERS.has(facts.title)) {
               skipped.placeholder++;
-            } else if (!facts.allDay) {
-              skipped.timed++;
             } else if (facts.venue === null) {
               skipped.missingVenue++;
             } else {
-              if (facts.end === null) throw new SourceParseFailure();
+              if (facts.allDay && facts.end === null)
+                throw new SourceParseFailure();
               const officialExternalId = String(row.id);
               const startsOn = facts.start.slice(0, 10);
               const proposal = {
@@ -192,11 +191,22 @@ export function createBitfanSchedulesAdapter(
                 venue: facts.venue,
                 sourceUrl: canonicalUrl,
                 startsOn,
-                endsOn: facts.end.slice(0, 10),
-                occurrences: [],
+                endsOn: facts.end === null ? startsOn : facts.end.slice(0, 10),
+                occurrences: facts.allDay
+                  ? []
+                  : [
+                      {
+                        doorsAt: null,
+                        startsAt: facts.start,
+                        endsAt: facts.end,
+                      },
+                    ],
                 genre: "idol",
                 groups: [
-                  { key: "sayostay", displayName: "さよならステイチューン" },
+                  {
+                    key: "idol-sayostay",
+                    displayName: "さよならステイチューン",
+                  },
                 ],
               };
               drafts.push({

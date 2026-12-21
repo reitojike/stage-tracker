@@ -262,6 +262,58 @@ describe("official source registry", () => {
     ).toThrow(OfficialSourceRegistryError);
   });
 
+  it("allows Vpass east detail pages at numeric root paths only", () => {
+    const east = getOfficialSource("ticket.vpass.takarazuka-east");
+    const west = getOfficialSource("ticket.vpass.takarazuka-west");
+    if (east === null || west === null)
+      throw new Error("test source is missing");
+    // The listing scope is unchanged and the source stays on hold.
+    expect(
+      assertAllowedSourceUrl(
+        east,
+        "https://www.vpassticket.jp/category/takarazuka-east/?page=2",
+      ),
+    ).toBe("https://www.vpassticket.jp/category/takarazuka-east/?page=2");
+    expect(east).toMatchObject({
+      enabled: false,
+      scheduledEnabled: false,
+      policyState: "hold",
+    });
+    expect(
+      assertAllowedSourceUrl(east, "https://www.vpassticket.jp/270472/"),
+    ).toBe("https://www.vpassticket.jp/270472/");
+    expect(
+      assertAllowedSourceUrl(east, "https://www.vpassticket.jp/270472/#top"),
+    ).toBe("https://www.vpassticket.jp/270472/");
+    for (const url of [
+      "https://www.vpassticket.jp/270472",
+      "https://www.vpassticket.jp/270472/extra/",
+      "https://www.vpassticket.jp/270472a/",
+      "https://www.vpassticket.jp/a270472/",
+      "https://www.vpassticket.jp/27-0472/",
+      "https://www.vpassticket.jp//",
+      "https://www.vpassticket.jp/category/270472/",
+      "https://www.vpassticket.jp/about/",
+      "http://www.vpassticket.jp/270472/",
+      "https://user@www.vpassticket.jp/270472/",
+      "https://vpassticket.jp/270472/",
+      "https://www.vpassticket.jp.attacker.example/270472/",
+    ]) {
+      expect(() => assertAllowedSourceUrl(east, url), url).toThrow(
+        OfficialSourceRegistryError,
+      );
+    }
+    expect(() =>
+      assertAllowedSourceUrl(west, "https://www.vpassticket.jp/270472/"),
+    ).toThrow(OfficialSourceRegistryError);
+    expect(west.allowedPathPatterns).toBeUndefined();
+    expect(
+      listOfficialSources()
+        .filter((source) => source.allowedPathPatterns !== undefined)
+        .map((source) => source.id),
+    ).toEqual(["ticket.vpass.takarazuka-east"]);
+  });
+
   it.each([
     "http://www.kabuki-bito.jp/schedule/",
     "https://www.kabuki-bito.jp.attacker.example/schedule/",

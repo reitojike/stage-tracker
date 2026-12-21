@@ -38,7 +38,7 @@ function document(url: string, body: unknown): OfficialHtmlDocument {
 describe("WordPress Tribe Events family adapter", () => {
   it.each([
     [kyurushite, "kyurushite", "きゅるりんってしてみて"],
-    [chumtoto, "chumtoto", "ChumToto"],
+    [chumtoto, "idol-chumtoto", "ChumToto"],
   ] as const)(
     "reuses the public API for %s without inventing all-day occurrence times",
     async (source, groupKey, groupName) => {

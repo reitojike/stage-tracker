@@ -21,6 +21,11 @@ export interface OfficialSourceDefinition {
   readonly canonicalUrl: string;
   readonly allowedOrigin: string;
   readonly allowedPathPrefixes: readonly string[];
+  /**
+   * Whole-path patterns also allowed on `allowedOrigin`. Each pattern must be
+   * anchored (`^…$`) so it matches the entire pathname, not a prefix.
+   */
+  readonly allowedPathPatterns?: readonly RegExp[];
   readonly additionalAllowedLocations?: readonly {
     readonly origin: string;
     readonly pathPrefixes: readonly string[];
@@ -251,6 +256,9 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-east/",
     allowedOrigin: "https://www.vpassticket.jp",
     allowedPathPrefixes: ["/category/takarazuka-east/"],
+    // Detail pages linked from the listing live at numeric paths directly
+    // under the document root, such as "/270472/".
+    allowedPathPatterns: [/^\/\d+\/$/u],
     adapter: "http_html",
     extractor: "ticket_foundation",
     domainKind: "ticket_opportunity",
@@ -359,11 +367,16 @@ export function assertAllowedSourceUrl(
       `Source URL is outside the allowlisted origin for ${source.id}`,
     );
   }
-  const pathAllowed = paths.some((prefix) =>
-    prefix.endsWith("/")
-      ? parsed.pathname.startsWith(prefix)
-      : parsed.pathname === prefix,
-  );
+  const pathAllowed =
+    paths.some((prefix) =>
+      prefix.endsWith("/")
+        ? parsed.pathname.startsWith(prefix)
+        : parsed.pathname === prefix,
+    ) ||
+    (parsed.origin === source.allowedOrigin &&
+      (source.allowedPathPatterns ?? []).some((pattern) =>
+        pattern.test(parsed.pathname),
+      ));
   if (!pathAllowed) {
     throw new OfficialSourceRegistryError(
       `Source URL is outside the allowlisted path for ${source.id}`,
