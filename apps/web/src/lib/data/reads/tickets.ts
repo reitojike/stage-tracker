@@ -2,13 +2,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { PostgrestResponse } from "@supabase/supabase-js";
 import {
+  compareInstants,
   err,
   instantSchema,
   isTicketOpportunityEffectivelyCanceled,
   occurrenceIdSchema,
   ok,
+  ticketOpportunityMilestoneSortInstant,
   ticketOpportunityWithTargetsSchema,
   type CatalogFreshnessFacts,
+  type EventId,
   type Instant,
   type OccurrenceId,
   type Occurrence,
@@ -38,11 +41,13 @@ import type { ReadResult } from "../read-result";
 import { runKeysetSupabaseSelect } from "../paged-select";
 
 const MAX_TICKET_IMPORT_GENERATION_ATTEMPTS = 2;
+const OPPORTUNITY_ID_IN_CHUNK_SIZE = 100;
 
 export interface TicketOpportunityListRow extends TicketOpportunityRow {
   readonly events: {
     readonly title: string;
     readonly venue: string | null;
+    readonly source_url: string | null;
     readonly canceled_at: string | null;
   } | null;
   readonly ticket_opportunity_freshness?: CatalogFreshnessEmbed;
@@ -69,22 +74,41 @@ export interface TicketOpportunityDetail {
   readonly isEffectivelyCanceled: boolean;
   readonly eventTitle: string;
   readonly eventVenue: string | null;
+  /**
+   * Effective official URL aligned with `catalog_api.ticket_opportunities`:
+   * prefers non-empty `opportunity.sourceUrl`, falling back to parent
+   * `events.source_url`, otherwise `null`.
+   */
+  readonly officialUrl: string | null;
   readonly targetOccurrences: readonly Occurrence[];
   /** Issue #1142 新着 / 更新 / 出典・最終確認日 inputs for this 受付. */
   readonly freshness: CatalogFreshnessFacts;
 }
 
+function chunkIds(
+  ids: readonly string[],
+  size: number,
+): readonly (readonly string[])[] {
+  const chunks: (readonly string[])[] = [];
+  for (let i = 0; i < ids.length; i += size) {
+    chunks.push(ids.slice(i, i + size));
+  }
+  return chunks;
+}
+
 async function listTicketOpportunityParents(
   client: SupabaseClient<Database>,
+  eventId?: EventId,
 ): Promise<ReadResult<readonly TicketOpportunityParentRow[]>> {
   return runKeysetSupabaseSelect((cursor, limit) => {
-    const query = client
+    const base = client
       .from("ticket_opportunities")
       .select(
-        `*, events(title, venue, canceled_at), ticket_opportunity_freshness(${CATALOG_FRESHNESS_COLUMNS})`,
+        `*, events(title, venue, source_url, canceled_at), ticket_opportunity_freshness(${CATALOG_FRESHNESS_COLUMNS})`,
         { count: "exact" },
       );
-    const afterCursor = cursor === null ? query : query.gt("id", cursor);
+    const scoped = eventId === undefined ? base : base.eq("event_id", eventId);
+    const afterCursor = cursor === null ? scoped : scoped.gt("id", cursor);
     return afterCursor
       .order("id", { ascending: true })
       .limit(limit)
@@ -92,14 +116,19 @@ async function listTicketOpportunityParents(
   });
 }
 
-async function listTicketOpportunityMilestones(
+async function listTicketOpportunityMilestonesChunk(
   client: SupabaseClient<Database>,
+  opportunityIds?: readonly string[],
 ): Promise<ReadResult<readonly TicketOpportunityMilestoneRow[]>> {
   return runKeysetSupabaseSelect((cursor, limit) => {
-    const query = client
+    const base = client
       .from("ticket_opportunity_milestones")
       .select("*", { count: "exact" });
-    const afterCursor = cursor === null ? query : query.gt("id", cursor);
+    const scoped =
+      opportunityIds === undefined
+        ? base
+        : base.in("opportunity_id", opportunityIds);
+    const afterCursor = cursor === null ? scoped : scoped.gt("id", cursor);
     return afterCursor
       .order("id", { ascending: true })
       .limit(limit)
@@ -107,13 +136,32 @@ async function listTicketOpportunityMilestones(
   });
 }
 
+async function listTicketOpportunityMilestones(
+  client: SupabaseClient<Database>,
+  opportunityIds?: readonly string[],
+): Promise<ReadResult<readonly TicketOpportunityMilestoneRow[]>> {
+  if (opportunityIds === undefined) {
+    return listTicketOpportunityMilestonesChunk(client);
+  }
+  const rows: TicketOpportunityMilestoneRow[] = [];
+  for (const chunk of chunkIds(opportunityIds, OPPORTUNITY_ID_IN_CHUNK_SIZE)) {
+    const result = await listTicketOpportunityMilestonesChunk(client, chunk);
+    if (!result.ok) {
+      return result;
+    }
+    rows.push(...result.value);
+  }
+  return ok(rows);
+}
+
 interface TicketTargetCursor {
   readonly opportunity_id: string;
   readonly occurrence_id: string;
 }
 
-async function listTicketOpportunityTargets(
+async function listTicketOpportunityTargetsChunk(
   client: SupabaseClient<Database>,
+  opportunityIds?: readonly string[],
 ): Promise<ReadResult<readonly TicketOpportunityTargetRow[]>> {
   const rows: TicketOpportunityTargetRow[] = [];
   const seenKeys = new Set<string>();
@@ -122,11 +170,15 @@ async function listTicketOpportunityTargets(
   for (;;) {
     let response: PostgrestResponse<TicketOpportunityTargetRow>;
     try {
-      const query = client
+      const base = client
         .from("ticket_opportunity_target_occurrences")
         .select("opportunity_id, occurrence_id, event_occurrences(*)", {
           count: "exact",
         });
+      const query =
+        opportunityIds === undefined
+          ? base
+          : base.in("opportunity_id", opportunityIds);
       if (cursor === null) {
         response = await query
           .order("opportunity_id", { ascending: true })
@@ -210,6 +262,24 @@ async function listTicketOpportunityTargets(
   return ok(rows);
 }
 
+async function listTicketOpportunityTargets(
+  client: SupabaseClient<Database>,
+  opportunityIds?: readonly string[],
+): Promise<ReadResult<readonly TicketOpportunityTargetRow[]>> {
+  if (opportunityIds === undefined) {
+    return listTicketOpportunityTargetsChunk(client);
+  }
+  const rows: TicketOpportunityTargetRow[] = [];
+  for (const chunk of chunkIds(opportunityIds, OPPORTUNITY_ID_IN_CHUNK_SIZE)) {
+    const result = await listTicketOpportunityTargetsChunk(client, chunk);
+    if (!result.ok) {
+      return result;
+    }
+    rows.push(...result.value);
+  }
+  return ok(rows);
+}
+
 function haveSameTicketImportGeneration(
   before: readonly TicketOpportunityParentRow[],
   after: readonly TicketOpportunityParentRow[],
@@ -227,7 +297,39 @@ function haveSameTicketImportGeneration(
 const eventDisplaySchema = z.object({
   title: z.string().min(1),
   venue: z.string().nullable(),
+  source_url: z.string().nullable().optional(),
 });
+
+function resolveOfficialUrl(
+  opportunitySourceUrl: string | null,
+  eventSourceUrl: string | null,
+): string | null {
+  if (opportunitySourceUrl !== null && opportunitySourceUrl.length > 0) {
+    return opportunitySourceUrl;
+  }
+  if (eventSourceUrl !== null && eventSourceUrl.length > 0) {
+    return eventSourceUrl;
+  }
+  return null;
+}
+
+function compareMilestonesChronologically(
+  left: TicketOpportunityMilestone,
+  right: TicketOpportunityMilestone,
+): number {
+  const instantDiff = compareInstants(
+    ticketOpportunityMilestoneSortInstant(left),
+    ticketOpportunityMilestoneSortInstant(right),
+  );
+  if (instantDiff !== 0) {
+    return instantDiff;
+  }
+  const typeDiff = left.milestoneType.localeCompare(right.milestoneType);
+  if (typeDiff !== 0) {
+    return typeDiff;
+  }
+  return left.id.localeCompare(right.id);
+}
 
 function mapNullableCancellationInstant(
   value: string | null,
@@ -355,6 +457,11 @@ function mapTicketOpportunityListRow(
     }
     milestones.push(milestoneResult.value);
   }
+  milestones.sort(compareMilestonesChronologically);
+  targetOccurrences.sort((left, right) => {
+    const diff = compareInstants(left.startsAt, right.startsAt);
+    return diff !== 0 ? diff : left.id.localeCompare(right.id);
+  });
 
   const freshness = mapCatalogFreshnessFacts(
     "ticket_opportunity_freshness",
@@ -375,61 +482,59 @@ function mapTicketOpportunityListRow(
     ),
     eventTitle: eventDisplay.data.title,
     eventVenue: eventDisplay.data.venue,
+    officialUrl: resolveOfficialUrl(
+      opportunityResult.value.sourceUrl,
+      eventDisplay.data.source_url ?? null,
+    ),
     targetOccurrences,
     freshness: freshness.value,
   });
 }
 
-/**
- * TicketOpportunity + milestones + target occurrences を shared catalog
- * data として読む。販売機会の意味は Spec 008、日程の扱いは Spec 003 に従う。
- *
- * `ticket_opportunities`/`ticket_opportunity_target_occurrences`/
- * `ticket_opportunity_milestones` はいずれも `using (true)` の shared
- * read-only catalog（current schema/RLS contract）なので、
- * authenticated である限り0件は常に「本当に0件」。全3 resource は
- * exact-count keyset paging で読む。
- *
- * `events` と target occurrence の `event_occurrences` は各 parent に
- * 1件の to-one embed なので parent/child pagingで完全性を保てる。一方、
- * target occurrences と milestones は to-many embed であり、PostgRESTの
- * parent rangeだけでは子の `max_rows` 到達を検出できない。したがって
- * parent rowsを先にkeyset readし、to-many resourcesをそれぞれ全件keyset
- * readしてIDで再結合する。これはparentごとのN+1ではなく、最大3つの
- * sequential resource scansに限定した最小のquery shapeである。Import RPCは
- * parent更新時に`updated_at`を更新するため、child scans後にparentのID/
- * `updated_at`を再読して、対応するimport generationがscan中にcommitした
- * ことだけを検証する。これはwhole-list snapshot保証ではない。
- */
-export async function listTicketOpportunities(
+async function readTicketOpportunities(
   client: SupabaseClient<Database>,
+  eventId?: EventId,
 ): Promise<ReadResult<readonly TicketOpportunityDetail[]>> {
   for (
     let attempt = 0;
     attempt < MAX_TICKET_IMPORT_GENERATION_ATTEMPTS;
     attempt += 1
   ) {
-    const parentRowsResult = await listTicketOpportunityParents(client);
+    const parentRowsResult = await listTicketOpportunityParents(
+      client,
+      eventId,
+    );
     if (!parentRowsResult.ok) {
       return parentRowsResult;
     }
 
-    const parentIds = new Set(parentRowsResult.value.map((row) => row.id));
+    const parentIdList = parentRowsResult.value.map((row) => row.id);
+    const parentIds = new Set(parentIdList);
     if (parentIds.size === 0) {
       return ok([]);
     }
 
-    const targetRowsResult = await listTicketOpportunityTargets(client);
+    const childScope = eventId === undefined ? undefined : parentIdList;
+    const targetRowsResult = await listTicketOpportunityTargets(
+      client,
+      childScope,
+    );
     if (!targetRowsResult.ok) {
       return targetRowsResult;
     }
 
-    const milestoneRowsResult = await listTicketOpportunityMilestones(client);
+    const milestoneRowsResult = await listTicketOpportunityMilestones(
+      client,
+      childScope,
+    );
     if (!milestoneRowsResult.ok) {
       return milestoneRowsResult;
     }
 
-    const verificationRowsResult = await listTicketOpportunityParents(client);
+    const verificationRowsResult = await listTicketOpportunityParents(
+      client,
+      eventId,
+    );
     if (!verificationRowsResult.ok) {
       return verificationRowsResult;
     }
@@ -487,6 +592,45 @@ export async function listTicketOpportunities(
   }
 
   return err(readError("failure"));
+}
+
+/**
+ * TicketOpportunity + milestones + target occurrences を shared catalog
+ * data として読む。販売機会の意味は Spec 008、日程の扱いは Spec 003 に従う。
+ *
+ * `ticket_opportunities`/`ticket_opportunity_target_occurrences`/
+ * `ticket_opportunity_milestones` はいずれも `using (true)` の shared
+ * read-only catalog（current schema/RLS contract）なので、
+ * authenticated である限り0件は常に「本当に0件」。全3 resource は
+ * exact-count keyset paging で読む。
+ *
+ * `events` と target occurrence の `event_occurrences` は各 parent に
+ * 1件の to-one embed なので parent/child pagingで完全性を保てる。一方、
+ * target occurrences と milestones は to-many embed であり、PostgRESTの
+ * parent rangeだけでは子の `max_rows` 到達を検出できない。したがって
+ * parent rowsを先にkeyset readし、to-many resourcesをそれぞれ全件keyset
+ * readしてIDで再結合する。これはparentごとのN+1ではなく、最大3つの
+ * sequential resource scansに限定した最小のquery shapeである。Import RPCは
+ * parent更新時に`updated_at`を更新するため、child scans後にparentのID/
+ * `updated_at`を再読して、対応するimport generationがscan中にcommitした
+ * ことだけを検証する。これはwhole-list snapshot保証ではない。
+ */
+export async function listTicketOpportunities(
+  client: SupabaseClient<Database>,
+): Promise<ReadResult<readonly TicketOpportunityDetail[]>> {
+  return readTicketOpportunities(client);
+}
+
+/**
+ * Read one Event's TicketOpportunities (with precision-preserving milestones,
+ * effective cancellation, and official URL fallback aligned with
+ * `getCatalogEventDetail`) as an independent read result for Event detail.
+ */
+export async function listTicketOpportunitiesByEventId(
+  client: SupabaseClient<Database>,
+  eventId: EventId,
+): Promise<ReadResult<readonly TicketOpportunityDetail[]>> {
+  return readTicketOpportunities(client, eventId);
 }
 
 export function buildTicketOpportunityAggregates(
