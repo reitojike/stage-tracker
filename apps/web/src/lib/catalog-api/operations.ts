@@ -11,6 +11,8 @@ import {
 import { getCatalogApiQueryRunner } from "@/lib/catalog-api/db";
 import {
   getCatalogEventDetail,
+  listCatalogImportHealth,
+  type CatalogImportHealth,
   getCatalogOccurrenceDetail,
   listCatalogEventsInRange,
   listCatalogTicketDeadlines,
@@ -260,6 +262,24 @@ export async function readCatalogTicketDeadlines(input: {
     return { ok: true, body: { filters, deadlines } };
   } catch {
     console.error("Catalog API v1 failed to list ticket deadlines");
+    return failure(500, "query_failed");
+  }
+}
+
+export async function readCatalogImportHealth(): Promise<
+  CatalogApiOperationResult<{
+    readonly sources: readonly CatalogImportHealth[];
+  }>
+> {
+  const runner = getCatalogApiQueryRunner();
+  if (runner === null) return failure(503, "not_configured");
+  try {
+    return {
+      ok: true,
+      body: { sources: await listCatalogImportHealth(runner) },
+    };
+  } catch {
+    console.error("Catalog API v1 failed to read import health");
     return failure(500, "query_failed");
   }
 }

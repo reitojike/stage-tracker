@@ -1009,3 +1009,38 @@ export async function listCatalogTicketDeadlines(
 
   return mapped.map((entry) => entry.deadline);
 }
+
+const importHealthSchema = z.object({
+  sourceId: z.string(),
+  displayName: z.string(),
+  status: z.enum(["running", "completed", "failed"]).nullable(),
+  finishedAt: rawInstantSchema.nullable(),
+  failureClassification: z
+    .enum([
+      "source_fetch",
+      "source_parse",
+      "provider_unavailable",
+      "validation",
+      "unexpected",
+    ])
+    .nullable(),
+  candidateCount: z.int().nonnegative(),
+  heldPageCount: z.int().nonnegative(),
+  hasStaleRunning: z.boolean(),
+});
+
+export type CatalogImportHealth = z.infer<typeof importHealthSchema>;
+
+export async function listCatalogImportHealth(
+  runner: CatalogApiQueryRunner,
+): Promise<readonly CatalogImportHealth[]> {
+  const result = await runner.query(`
+    select source_id as "sourceId", display_name as "displayName", status,
+           finished_at as "finishedAt", failure_classification as "failureClassification",
+           candidate_count as "candidateCount", held_page_count as "heldPageCount",
+           has_stale_running as "hasStaleRunning"
+    from catalog_api.import_health
+    order by source_id
+  `);
+  return z.array(importHealthSchema).parse(result.rows);
+}

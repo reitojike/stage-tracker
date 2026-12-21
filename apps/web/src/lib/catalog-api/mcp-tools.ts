@@ -3,6 +3,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   readCatalogEventDetail,
+  readCatalogImportHealth,
   readCatalogEventsInRange,
   readCatalogOccurrenceDetail,
   readCatalogTicketDeadlines,
@@ -22,6 +23,7 @@ import {
 
 export const CATALOG_MCP_TOOL_NAMES = {
   listEvents: "list_catalog_events",
+  importHealth: "get_import_health",
   getEvent: "get_catalog_event",
   getOccurrence: "get_catalog_occurrence",
   listTicketDeadlines: "list_catalog_ticket_deadlines",
@@ -62,6 +64,17 @@ function includeCanceledToRaw(value: boolean | undefined): string | null {
 }
 
 export function registerCatalogMcpTools(server: McpServer): void {
+  server.registerTool(
+    CATALOG_MCP_TOOL_NAMES.importHealth,
+    {
+      title: "Get import health",
+      description:
+        "Latest run and pending candidate and held page counts per source. Alert on failed status or hasStaleRunning (expired or released lease).",
+      inputSchema: z.object({}),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    async () => toToolResult(await readCatalogImportHealth()),
+  );
   server.registerTool(
     CATALOG_MCP_TOOL_NAMES.listEvents,
     {

@@ -158,6 +158,7 @@ describe("proxy and Catalog Read API v1 request boundary", () => {
     "/api/v1/catalog/events/00000000-0000-4000-8000-000000000001",
     "/api/v1/catalog/occurrences/00000000-0000-4000-8000-000000000101",
     "/api/v1/catalog/ticket-deadlines",
+    "/api/v1/catalog/import-health",
     "/api/mcp",
   ])(
     "passes exact Catalog API v1 / MCP path %s to route-level bearer enforcement without browser session lookup",
