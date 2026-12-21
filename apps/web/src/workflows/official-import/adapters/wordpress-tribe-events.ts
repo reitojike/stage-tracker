@@ -152,6 +152,21 @@ const ALTERNATIVE_BEFORE = new RegExp(
   "iu",
 );
 
+/** Labels that can own a clock without being read as doors/start. */
+const OTHER_TIME_LABEL_SOURCE = String.raw`(?:終演|終了|END(?![A-Za-z]))`;
+const ALTERNATIVE_WITH_LABEL = new RegExp(
+  `^(?:${TENTATIVE_SOURCE})?\\s*(?:${ALTERNATIVE_SEPARATOR})\\s*(?:${CLOCK_SOURCE})(?:${TENTATIVE_SOURCE})?\\s*[：:]?\\s*(?:開場|開演|OPEN|START|${OTHER_TIME_LABEL_SOURCE})`,
+  "iu",
+);
+/**
+ * The clock an ALTERNATIVE_AFTER match points at carries its own label
+ * right after it (`/ 18:00終演`, `／15:00開演`): it belongs to that label,
+ * not to the clock before the separator.
+ */
+function alternativeClockHasOwnLabel(after: string): boolean {
+  return ALTERNATIVE_WITH_LABEL.test(after);
+}
+
 interface BodyClock {
   readonly kind: "doors" | "start";
   readonly minutes: number;
@@ -228,7 +243,11 @@ function overviewClocks(region: string): BodyClock[] | null {
     const doors = clockMinutes(pair[1] ?? "");
     const start = clockMinutes(pair[3] ?? "");
     if (doors === null || start === null) return null;
-    if (ALTERNATIVE_AFTER.test(region.slice(pair.index + pair[0].length)))
+    const afterPair = region.slice(pair.index + pair[0].length);
+    if (
+      ALTERNATIVE_AFTER.test(afterPair) &&
+      !alternativeClockHasOwnLabel(afterPair)
+    )
       return null;
     clocks.push(
       { kind: "doors", minutes: doors, tentative: pair[2] !== undefined },
@@ -274,6 +293,43 @@ function overviewClocks(region: string): BodyClock[] | null {
     claimed.add(clock.at);
     bound.set(index, clock);
   });
+  const boundClockAts = new Set([...bound.values()].map((span) => span.at));
+  /**
+   * A neighbouring clock is not an extra candidate for this label when it
+   * belongs to another label: bound to a doors/start label
+   * (`開場13:30／15:00開演`), or carrying a label we do not extract
+   * (`開演15:00 / 18:00終演`, `終演18:00`).
+   */
+  const clockBelongsToAnotherLabel = (
+    span: (typeof clockSpans)[number],
+  ): boolean => {
+    if (boundClockAts.has(span.at)) return true;
+    const after = text.slice(span.end);
+    if (
+      new RegExp(
+        `^(?:${TENTATIVE_SOURCE})?\\s*(?:${OTHER_TIME_LABEL_SOURCE})`,
+        "iu",
+      ).test(after)
+    )
+      return true;
+    const before = text.slice(0, span.at);
+    return new RegExp(
+      `(?:${OTHER_TIME_LABEL_SOURCE})\\s*[：:]?\\s*$`,
+      "iu",
+    ).test(before);
+  };
+  const hasAlternativeAfter = (clock: (typeof clockSpans)[number]) => {
+    if (!ALTERNATIVE_AFTER.test(text.slice(clock.end))) return false;
+    const next = clockSpans.find((span) => span.at >= clock.end);
+    return next === undefined || !clockBelongsToAnotherLabel(next);
+  };
+  const hasAlternativeBefore = (clock: (typeof clockSpans)[number]) => {
+    if (!ALTERNATIVE_BEFORE.test(text.slice(0, clock.at))) return false;
+    const previous = [...clockSpans]
+      .reverse()
+      .find((span) => span.end <= clock.at);
+    return previous === undefined || !clockBelongsToAnotherLabel(previous);
+  };
   for (const [index, label] of labels.entries()) {
     const clock = bound.get(index);
     if (clock === undefined) {
@@ -282,11 +338,7 @@ function overviewClocks(region: string): BodyClock[] | null {
     }
     const minutes = clockMinutes(clock.text);
     if (minutes === null) return null;
-    if (
-      ALTERNATIVE_AFTER.test(text.slice(clock.end)) ||
-      ALTERNATIVE_BEFORE.test(text.slice(0, clock.at))
-    )
-      return null;
+    if (hasAlternativeAfter(clock) || hasAlternativeBefore(clock)) return null;
     clocks.push({
       kind: label.kind,
       minutes,

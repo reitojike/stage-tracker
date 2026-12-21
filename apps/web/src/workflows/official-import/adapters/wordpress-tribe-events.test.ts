@@ -503,6 +503,49 @@ describe("WordPress Tribe Events family adapter", () => {
       },
     );
 
+    it.each([
+      "開場13:30／15:00開演",
+      "開場13:30/15:00開演",
+      "開場13:30 ／ 15:00開演",
+    ])(
+      "binds a clock after a slash to its own label, not to the previous label (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: "2026-10-10T13:30:00+09:00",
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      "開演15:00 / 18:00終演",
+      "開演15:00／18:00終演",
+      "開場13:30 開演15:00 / 18:00終演",
+      "開場/開演 13:30/15:00 / 18:00終演",
+    ])(
+      "does not treat a closing time as an extra start candidate (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: times.includes("13:30")
+              ? "2026-10-10T13:30:00+09:00"
+              : null,
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
     it("reads paired doors and start clocks", async () => {
       const draft = await acquireWith({
         description: "<p>日程：10月10日（土） 開場/開演 13:30/15:00</p>",
