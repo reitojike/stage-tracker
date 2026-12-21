@@ -5,6 +5,7 @@ import { resolveScreenNow } from "@/app/_lib/now";
 import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
 import { loadHomeTicketDeadlines } from "./_lib/home-loader";
 import { HomeView } from "./_components/HomeView";
+import { loadTicketClassificationFilter } from "./_lib/ticket-classification-filter";
 
 /**
  * `/` home. Read-only - no Server Action/mutation on this screen (this
@@ -32,6 +33,20 @@ export default async function HomePage() {
 
   const now = resolveScreenNow();
   const ticketState = await loadHomeTicketDeadlines(supabase, now);
+  // 申し込み期限の分類絞り込み（Spec 011、Issue #1140）。表示する締切の
+  // 親 Event だけを照合する。
+  const filter = await loadTicketClassificationFilter(
+    supabase,
+    ticketState.variant === "populated"
+      ? ticketState.data.map((deadline) => deadline.row.eventId)
+      : [],
+  );
 
-  return <HomeView ticketState={ticketState} today={now.todayTokyoDate} />;
+  return (
+    <HomeView
+      ticketState={ticketState}
+      today={now.todayTokyoDate}
+      filter={filter}
+    />
+  );
 }
