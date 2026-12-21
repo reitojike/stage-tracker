@@ -17,6 +17,9 @@ name: Verify
 # jobs each run one slice of it so failures are attributable per
 # responsibility instead of only via the aggregate command's exit code. The
 # Database job keeps one runner, one Supabase stack, and one dependency install.
+# (Issue #1143: the local sequence's `pnpm run build` step - the Next.js
+# production build - is no longer part of `Verify / Build`; in CI it runs
+# inside `Verify / E2E` instead, see below.)
 #
 # `Verify / Migration Ordering Fence` (Issue #131) is a fourth, pull_request-
 # only job: it also needs no remote Supabase credentials, but is not part of
@@ -44,6 +47,25 @@ name: Verify
 # the startup set gets it that same retry coverage and leaves it cached
 # locally by the time type generation runs, instead of a bare uncached pull
 # at that later, unretried point.
+#
+# Issue #1143: Next.js のビルドを 2 回走らせない。
+# - `Verify / Build` は Storybook の build / test（`pnpm run verify:build`）だけを
+#   検証する。Next.js の production build（`next build`）は `Verify / E2E` の
+#   Playwright webServer（apps/web/playwright.config.ts の
+#   `next build && next start`。CI では `reuseExistingServer: false` なので毎回
+#   build する）が担う。build に失敗すると webServer が起動せず E2E が失敗する
+#   ので、Next.js の build 検証は E2E の required check に含まれる。
+#   local の `pnpm run verify` は従来どおり `pnpm run build` を含む（package.json）。
+# - 文書だけの PR（判定は scripts/lib/docsOnlyChange.mjs。曖昧なら検証する側に
+#   倒す）では、各 job を **起動したうえで** 重い step だけを skip して成功させる。
+#   `paths-ignore` で job 自体を起動しない方式は、required check が「未実行」の
+#   まま PR をブロックするので採らない。job の表示名（check 名）は変えない。
+#   Markdown も Prettier の対象なので、`Verify / Code` は文書だけの PR でも
+#   `format:check` を実行する。`main` への push では常にすべて実行する。
+# - `Verify / Timing Summary` は各 job / step の所要時間を Step Summary に記録する
+#   観測用の job で、required check ではなく、失敗しても run を失敗にしない。
+# - `Verify / E2E` は retry で合格した Playwright test を Step Summary と warning
+#   annotation に出す。合格基準（retries の回数）は変えない。
 
 on:
   push:
@@ -70,9 +92,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # fetch-depth: 2 は、文書だけの PR かの判定（merge commit と第 1 親の差分）に使う。
       - name: Checkout stage-tracker
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup pnpm
@@ -84,11 +108,24 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
 
+      - name: Detect docs-only change
+        id: docs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/detect-docs-only-change.mjs
+
+      # 文書だけの PR でも format:check（Prettier は Markdown も検査する）に必要。
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Verify / Code
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run verify:code
+
+      - name: Verify / Code (docs-only format check)
+        if: steps.docs.outputs.docs_only == 'true'
+        run: pnpm run format:check
 
   build:
     name: Verify / Build
@@ -98,6 +135,7 @@ jobs:
       - name: Checkout stage-tracker
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup pnpm
@@ -109,21 +147,34 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
 
+      - name: Detect docs-only change
+        id: docs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/detect-docs-only-change.mjs
+
       - name: Install dependencies
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
 
       # Storybook's standard test-runner uses Playwright Chromium. Keep this
       # browser-capable path in the Build lane; the fast unit-test path in
       # Verify / Code remains jsdom-only.
       - name: Install Playwright Chromium for Storybook
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run e2e:install-browsers
 
-      # apps/web の env スキーマ（T3 Env + Zod）は実行時に必要な値を要求するが、
-      # この job が検証するのはコンパイルが通ることであって env 配線の正しさではない。
-      # 実際の env 検証は Vercel の build が本物の値で行う。
-      # 検証を skip するのではなく明らかに偽の placeholder を渡すことで、
-      # スキーマ自体（URL 形式等）は依然として実行される。成果物は破棄される。
+      # Issue #1143: この lane は Storybook の build / test だけを検証する
+      # （`verify:build` = `test:storybook`）。Next.js の build 検証は
+      # Verify / E2E が担う（workflow 冒頭のコメント参照）。
+      #
+      # Storybook が読み込む component が apps/web の env スキーマ（T3 Env + Zod）
+      # を経由しても失敗しないよう、明らかに偽の placeholder を渡す。検証を skip
+      # するのではなく placeholder を渡すので、スキーマ自体（URL 形式等）は依然と
+      # して実行される。成果物は破棄される。
       - name: Verify / Build
+        if: steps.docs.outputs.docs_only != 'true'
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.invalid
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-build-placeholder-not-a-real-key
@@ -137,6 +188,7 @@ jobs:
       - name: Checkout stage-tracker
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup pnpm
@@ -148,7 +200,15 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
 
+      - name: Detect docs-only change
+        id: docs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/detect-docs-only-change.mjs
+
       - name: Install dependencies
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
 
       # Issue #209: this runner is always a fresh GitHub-hosted VM with no
@@ -163,9 +223,11 @@ jobs:
       # check step below is the exact grouped command composed by
       # verify:database:checks, so CI keeps the same DB coverage.
       - name: Start local Supabase
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run verify:database:start
 
       - name: Verify / DB checks
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run verify:database:db-checks
 
       # Distinguishes deadlock/concurrency failures (SQLSTATE 40P01, already
@@ -213,6 +275,9 @@ jobs:
   # Database`'s own (`verify:database:start` + `supabase db reset`), just
   # against this job's own fresh Supabase stack on this job's own runner,
   # never sharing state with that job.
+  #
+  # Issue #1143: この job の `next build` が、pre-merge における Next.js の
+  # production build 検証を兼ねる（`Verify / Build` からは外した）。
   e2e:
     name: Verify / E2E
     runs-on: ubuntu-latest
@@ -221,6 +286,7 @@ jobs:
       - name: Checkout stage-tracker
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Setup pnpm
@@ -232,16 +298,26 @@ jobs:
           node-version: '26'
           cache: 'pnpm'
 
+      - name: Detect docs-only change
+        id: docs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/detect-docs-only-change.mjs
+
       - name: Install dependencies
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm install --frozen-lockfile
 
       # Chromium only (this suite's single project, apps/web/playwright.config.ts)
       # - installing every browser Playwright supports would just cost cold-start
       # time this job never uses.
       - name: Install Playwright Chromium
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run e2e:install-browsers
 
       - name: Start local Supabase
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run verify:database:start
 
       # Always a fresh runner (same reasoning as `Verify / Database`'s own
@@ -252,11 +328,47 @@ jobs:
       # run: では node_modules/.bin が PATH に無く exit 127
       # (command not found) になる。この job の他のステップと、Verify /
       # Database の全ステップも同じ理由で pnpm script を経由している。
+      # Issue #1143 でもこの reset は残す（時間短縮だけを理由に、前提を明示する
+      # この意図を覆さない）。skip するのは E2E 全体を skip する文書だけの PR のみ。
       - name: Reset local Supabase
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run db:reset
 
+      # Issue #1143: Next.js の build cache（Turbopack の永続 cache を含む
+      # `apps/web/.next/cache`）。**保存は `main` への push だけ**で、そこでは
+      # restore せずに cache の無い状態から build し、E2E まで成功したときだけ
+      # 保存する。PR は restore だけを行う。したがって cache の中身は常に
+      # 「main で cache 無しに build して E2E が通った状態」由来で、PR の build
+      # 結果や失敗した build の状態は cache に入らない。cache が PR の検証結果を
+      # 誤らせた場合でも、merge 後の main の Verify は cache 無しで build する。
+      # key は lockfile（依存）と commit に紐付け、restore は同じ lockfile の
+      # 最新の cache に前方一致させる。
+      - name: Restore Next.js build cache
+        if: github.event_name == 'pull_request' && steps.docs.outputs.docs_only != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
       - name: Verify / E2E
+        if: steps.docs.outputs.docs_only != 'true'
         run: pnpm run test:e2e
+
+      # retry で合格した test を Step Summary と warning annotation に出す。
+      # 観測の記録なので合否には関与させない（continue-on-error）。
+      - name: Summarize Playwright tests passed on retry
+        if: ${{ !cancelled() && steps.docs.outputs.docs_only != 'true' }}
+        continue-on-error: true
+        run: node scripts/playwright-flaky-summary.mjs apps/web/test-results/results.json apps/web/e2e/
+
+      - name: Save Next.js build cache
+        if: success() && github.event_name == 'push' && steps.docs.outputs.docs_only != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-build-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
 
       # Local Supabase only ever runs with its published local demo
       # keys/JWT secret (never real credentials, same note as `Verify /
@@ -325,3 +437,38 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm run supabase:migrations:artifact-fence
+
+  # Issue #1143「まず CI の所要時間を計測する」。この run の各 job / step の
+  # 待ち時間・所要時間を GitHub REST API から取り、Step Summary に表として残す
+  # （run ごとに同じ形の表が残るので、変更の前後を並べて比較できる）。
+  # 追加のサービスや有料機能は使わない。
+  #
+  # 観測用であり required check ではない。どの job が失敗しても記録するため
+  # `!cancelled()` で動かし、記録の失敗で run を失敗にしないよう集計 step は
+  # continue-on-error にする。checkout は scripts/ を読むためだけで、
+  # token は job 一覧の読み取り（actions: read）にだけ使う。
+  timing-summary:
+    name: Verify / Timing Summary
+    needs: [code, build, database, e2e, migration-ordering-fence]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout stage-tracker
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Write CI timing summary
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" > "${RUNNER_TEMP}/jobs.json"
+          node scripts/ci-timing-summary.mjs "${RUNNER_TEMP}/jobs.json" "Verify / Timing Summary" >> "${GITHUB_STEP_SUMMARY}"

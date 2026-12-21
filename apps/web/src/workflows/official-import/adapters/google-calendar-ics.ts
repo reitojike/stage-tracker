@@ -12,6 +12,7 @@ import { calendarDate, tokyoDateTime } from "./japanese-date";
 interface CalendarFeedConfig {
   readonly feedUrl: string;
   readonly sourceKeyPrefix: string;
+  readonly genre: string;
   readonly group: { readonly key: string; readonly displayName: string };
 }
 
@@ -20,6 +21,7 @@ const FEEDS: Readonly<Record<string, CalendarFeedConfig>> = {
     feedUrl:
       "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
     sourceKeyPrefix: "gcal:pupa",
+    genre: "idol",
     group: { key: "pupa", displayName: "ピューパ!!" },
   },
 };
@@ -530,6 +532,7 @@ export function createGoogleCalendarIcsAdapter(
               event.startsOn === event.endsOn
                 ? occurrencesFor(event.startsOn, decision.lines)
                 : [],
+            genre: feed.genre,
             groups: [feed.group],
           };
           drafts.push({

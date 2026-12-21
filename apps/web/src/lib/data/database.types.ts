@@ -19,6 +19,26 @@ export type Database = {
                   Relationships: [
 
                   ]
+                },"event_freshness": {
+                  Row: {
+                    "content_changed_at": string | null,"content_fingerprint": string | null,"created_at": string,"event_id": string,"last_checked_at": string | null,"source_id": string | null,"source_url": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content_changed_at"?: string | null,"content_fingerprint"?: string | null,"created_at"?: string,"event_id": string,"last_checked_at"?: string | null,"source_id"?: string | null,"source_url"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "content_changed_at"?: string | null,"content_fingerprint"?: string | null,"created_at"?: string,"event_id"?: string,"last_checked_at"?: string | null,"source_id"?: string | null,"source_url"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_freshness_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: true
+      referencedRelation: "events"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"event_groups": {
                   Row: {
                     "created_at": string,"event_id": string,"group_id": string
@@ -236,6 +256,26 @@ isOneToOne: false
       columns: ["event_id"]
 isOneToOne: false
       referencedRelation: "events"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"ticket_opportunity_freshness": {
+                  Row: {
+                    "content_changed_at": string | null,"content_fingerprint": string | null,"created_at": string,"last_checked_at": string | null,"opportunity_id": string,"source_id": string | null,"source_url": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content_changed_at"?: string | null,"content_fingerprint"?: string | null,"created_at"?: string,"last_checked_at"?: string | null,"opportunity_id": string,"source_id"?: string | null,"source_url"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "content_changed_at"?: string | null,"content_fingerprint"?: string | null,"created_at"?: string,"last_checked_at"?: string | null,"opportunity_id"?: string,"source_id"?: string | null,"source_url"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ticket_opportunity_freshness_opportunity_id_fkey"
+      columns: ["opportunity_id"]
+isOneToOne: true
+      referencedRelation: "ticket_opportunities"
       referencedColumns: ["id"]
     }
                   ]
@@ -543,6 +583,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"record_official_import_source_checks":
+{ Args: { "p_checks": Json,"p_run_id": string,"p_source_id": string }; Returns: number
+                           },
 "release_official_import_run_attempt":
 { Args: { "p_attempt_token": string,"p_run_id": string,"p_source_id": string }; Returns: string
                            },

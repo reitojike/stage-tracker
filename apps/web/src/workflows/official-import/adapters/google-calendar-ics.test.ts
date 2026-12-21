@@ -162,6 +162,7 @@ describe("Google Calendar ICS adapter", () => {
         startsOn: "2026-12-26",
         endsOn: "2026-12-26",
         occurrences: [],
+        genre: "idol",
         groups: [{ key: "pupa", displayName: "ピューパ!!" }],
       },
     });
@@ -769,6 +770,7 @@ describe("Google Calendar ICS shadow-equivalent rerun", () => {
       },
       releaseRun: async () => "released",
       failRun: async () => "failed",
+      recordSourceChecks: async () => 0,
     };
     return { repository, stored };
   }

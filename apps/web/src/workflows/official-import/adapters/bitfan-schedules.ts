@@ -194,6 +194,7 @@ export function createBitfanSchedulesAdapter(
                 startsOn,
                 endsOn: facts.end.slice(0, 10),
                 occurrences: [],
+                genre: "idol",
                 groups: [
                   { key: "sayostay", displayName: "さよならステイチューン" },
                 ],

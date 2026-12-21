@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { instantSchema } from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import { resolveScreenNow } from "@/app/_lib/now";
@@ -177,5 +178,101 @@ describe("loadTicketsTimeline", () => {
     const state = await loadTicketsTimeline(createTestClient(), NOW);
 
     expect(state.variant).toBe("unavailable");
+  });
+});
+
+describe("loadTicketsTimeline freshness (Issue #1142)", () => {
+  function opportunityRow(freshness: unknown) {
+    return {
+      id: "44444444-4444-4444-8444-444444444444",
+      event_id: "22222222-2222-4222-8222-222222222222",
+      target_scope: "event_wide",
+      display_name: "一般発売",
+      source_key: "src-1",
+      source_url: null,
+      memo: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      events: { title: "テスト公演", venue: "テスト劇場", canceled_at: null },
+      ticket_opportunity_freshness: freshness,
+    };
+  }
+
+  it("reads the freshness embed and derives one mark per row at now", async () => {
+    let select: string | null = null;
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, ({ request }) => {
+        select = new URL(request.url).searchParams.get("select");
+        return HttpResponse.json(
+          [
+            opportunityRow({
+              content_changed_at: "2026-02-27T00:00:00Z",
+              source_url:
+                "https://www1.ticket-web-shochiku.com/t/info/schedule.html",
+              last_checked_at: "2026-02-28T00:00:00Z",
+            }),
+          ],
+          { headers: { "content-range": "0-0/1" } },
+        );
+      }),
+    );
+
+    const state = await loadTicketsTimeline(createTestClient(), NOW);
+
+    expect(select).toContain(
+      "ticket_opportunity_freshness(content_changed_at,source_url,last_checked_at)",
+    );
+    expect(state.variant).toBe("populated");
+    if (state.variant === "populated") {
+      expect(state.data.groups[0]?.rows[0]?.freshness).toEqual({
+        mark: "updated",
+        sourceCheck: {
+          sourceUrl:
+            "https://www1.ticket-web-shochiku.com/t/info/schedule.html",
+          checkedAt: instantSchema.parse("2026-02-28T00:00:00Z"),
+        },
+      });
+    }
+  });
+
+  it("treats a missing freshness row as no change and no check", async () => {
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
+        HttpResponse.json([opportunityRow(null)], {
+          headers: { "content-range": "0-0/1" },
+        }),
+      ),
+    );
+
+    const state = await loadTicketsTimeline(createTestClient(), NOW);
+
+    expect(state.variant).toBe("populated");
+    if (state.variant === "populated") {
+      expect(state.data.groups[0]?.rows[0]?.freshness).toEqual({
+        mark: null,
+        sourceCheck: null,
+      });
+    }
+  });
+
+  it("fails closed on a malformed freshness timestamp", async () => {
+    server.use(
+      http.get(`${REST_URL}/ticket_opportunities`, () =>
+        HttpResponse.json(
+          [
+            opportunityRow({
+              content_changed_at: "not-a-time",
+              source_url: null,
+              last_checked_at: null,
+            }),
+          ],
+          { headers: { "content-range": "0-0/1" } },
+        ),
+      ),
+    );
+
+    const state = await loadTicketsTimeline(createTestClient(), NOW);
+
+    expect(state.variant).toBe("error");
   });
 });

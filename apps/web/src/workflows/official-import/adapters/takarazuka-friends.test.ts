@@ -505,6 +505,7 @@ describe("Takarazuka Friends PDF adapter", () => {
           commitCandidates,
           releaseRun: vi.fn(async () => "released" as const),
           failRun,
+          recordSourceChecks: vi.fn(async () => 0),
         };
         const provider = {
           async extractTakarazukaFriends() {

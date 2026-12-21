@@ -8,6 +8,7 @@ import {
   ticketOpportunityMilestoneIdSchema,
   ticketOpportunityMilestoneSchema,
   tokyoCalendarDateSchema,
+  type CatalogFreshness,
   type TicketOpportunityMilestone,
 } from "@stage-tracker/domain";
 import type { BlockState } from "@/app/_lib/read-state";
@@ -25,6 +26,7 @@ function row(
     milestoneType: TicketOpportunityMilestone["milestoneType"];
     isEffectivelyCanceled: boolean;
     sourceUrl: string | null;
+    freshness: CatalogFreshness;
   }> = {},
 ) {
   const {
@@ -33,6 +35,7 @@ function row(
     isEffectivelyCanceled = false,
     sourceUrl = "https://example.com/tickets",
     milestoneType = "sale_start",
+    freshness = { mark: null, sourceCheck: null },
   } = overrides;
   return {
     opportunityId: ticketOpportunityIdSchema.parse(
@@ -61,6 +64,7 @@ function row(
     targetScope: "event_wide",
     targetOccurrences: [],
     sourceUrl,
+    freshness,
   } satisfies import("../_lib/tickets-loader").TicketsTimelineRow;
 }
 
@@ -591,5 +595,61 @@ describe("販売機会名の表示（PR #381 review）", () => {
       expect(rowLink).not.toContainElement(official);
       expect(official.parentElement).toHaveClass("relative", "z-10");
     });
+  });
+});
+
+describe("TicketsView freshness (Issue #1142)", () => {
+  function populated(freshness: CatalogFreshness) {
+    return {
+      variant: "populated",
+      data: { groups: [{ monthKey: "2026-03", rows: [row({ freshness })] }] },
+    } satisfies BlockState<TicketsTimelineState>;
+  }
+
+  it.each([
+    ["new", "新着"],
+    ["updated", "更新"],
+  ] as const)("shows the %s mark on the receipt row", (mark, label) => {
+    render(
+      <TicketsView
+        state={populated({ mark, sourceCheck: null })}
+        today={TODAY}
+      />,
+    );
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it("shows no mark and no check line without freshness signals", () => {
+    render(
+      <TicketsView
+        state={populated({ mark: null, sourceCheck: null })}
+        today={TODAY}
+      />,
+    );
+    expect(screen.queryByText("新着")).not.toBeInTheDocument();
+    expect(screen.queryByText("更新")).not.toBeInTheDocument();
+    expect(screen.queryByText(/最終確認日/)).not.toBeInTheDocument();
+  });
+
+  it("labels the last check as the official comparison day", () => {
+    render(
+      <TicketsView
+        state={populated({
+          mark: null,
+          sourceCheck: {
+            sourceUrl:
+              "https://www1.ticket-web-shochiku.com/t/info/schedule.html",
+            checkedAt: instantSchema.parse("2026-02-27T15:30:00.000Z"),
+          },
+        })}
+        today={TODAY}
+      />,
+    );
+    // 2026-02-27T15:30Z is 2026-02-28 00:30 in Tokyo.
+    expect(
+      screen.getByText(
+        "出典：www1.ticket-web-shochiku.com・最終確認日（公式と照合した日）：2026年2月28日(土)",
+      ),
+    ).toBeInTheDocument();
   });
 });

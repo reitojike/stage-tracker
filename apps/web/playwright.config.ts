@@ -47,7 +47,16 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
-  reporter: [["html", { open: "never" }]],
+  // CI では JSON report も書く。retry で合格した（flaky な）test は job として
+  // 成功するので気付きにくい。`.github/workflows/verify.yml` の Verify / E2E が
+  // この report から flaky な test を拾い、Step Summary と warning annotation に
+  // 出す（Issue #1143）。合格基準（retries の回数）は変えない。
+  reporter: process.env.CI
+    ? [
+        ["html", { open: "never" }],
+        ["json", { outputFile: "test-results/results.json" }],
+      ]
+    : [["html", { open: "never" }]],
   use: {
     baseURL,
     trace: "on-first-retry",

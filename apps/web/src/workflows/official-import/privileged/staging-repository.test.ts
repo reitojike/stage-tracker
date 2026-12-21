@@ -151,3 +151,44 @@ it("sends both null dates to the partial batch RPC for an undated Takarazuka hol
   ).resolves.toBe(0);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+describe("official source check recording", () => {
+  it("sends unchanged comparisons to the service-role RPC", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      expect(new URL(String(input)).pathname).toBe(
+        "/rest/v1/rpc/record_official_import_source_checks",
+      );
+      expect(JSON.parse(String(init?.body))).toEqual({
+        p_run_id: "run",
+        p_source_id: "source",
+        p_checks: [
+          {
+            candidate_kind: "event",
+            target_id: "00000000-0000-4000-8000-000000000010",
+            canonical_url: "https://official.example/event/1",
+          },
+        ],
+      });
+      return Response.json(1);
+    });
+    await expect(
+      repositoryWithFetch(fetch).recordSourceChecks("run", "source", [
+        {
+          candidateKind: "event",
+          targetId: "00000000-0000-4000-8000-000000000010",
+          canonicalUrl: "https://official.example/event/1",
+        },
+      ]),
+    ).resolves.toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces an RPC failure to the caller", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ code: "22023", message: "bad" }, { status: 400 }),
+    );
+    await expect(
+      repositoryWithFetch(fetch).recordSourceChecks("run", "source", []),
+    ).rejects.toThrow("Failed to record official import source checks");
+  });
+});
