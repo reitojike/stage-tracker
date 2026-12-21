@@ -176,6 +176,15 @@ TicketOpportunityを含むEvent lifecycleのcross-domain consequenceはSpec 008�
 - **EV-024**: Event ownerは、Event rangeと影響するOccurrenceの時刻を、最終状態が
   containment invariantを満たす別期間へcoordinatedに移動できる。中間状態の一時的な
   invariant違反だけを理由に、正当なcoordinated rescheduleを恒久的に拒否しない。
+- **EV-025**: Event detailは、Eventの追加から14日以内なら「新着」、それより前に
+  追加されたEventの主要な内容（公式取り込みの差分判定と同じ項目: title、venue、
+  source URL、memo、Event range、Occurrenceの開始・終了・開場時刻）が14日以内に
+  変わったなら「更新」の印を出す。両方に当たる場合は「新着」だけを出す。中止と
+  分類（genre / group）の変更は「更新」に含めない。
+- **EV-026**: 公式取り込みの照合結果がある場合、Event detailは出典と最終確認日を
+  表示する。最終確認日は完了した取り込みが公式ページとEventを照合した日であり、
+  内容に変更がなかった照合でも進む。表示の文言は、内容が変わった日と誤読させない。
+  この印・表示は利用者ごとの既読状態や表示設定を持たない。
 
 ## Cross-domain Boundary
 

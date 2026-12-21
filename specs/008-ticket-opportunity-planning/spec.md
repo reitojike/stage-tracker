@@ -152,6 +152,7 @@ timeline rowの保持を確認する。
 - **FR-032**: 一覧は保持履歴の終了表示より中止を優先する。
 - **FR-033**: Opportunityがcurrent `/tickets` planning projectionにrowとして現れ、利用可能なofficial source URLがある場合、その`/tickets` rowは利用者がofficial sourceへ到達できるaccess pathを提供する。zero-milestoneまたはretention外などcurrent projectionにrowを生成しないOpportunityについて、選択表示ではFR-039に従う。source URLはOpportunity identityそのものではなく、URLが存在しない、または利用可能なweb linkとして扱えない場合に架空のlinkやsource accessを補完してはならない。exact copy、link component、styling、browser遷移mechanicsはこの文書で定義しない。
 - **FR-034**: `selected_occurrences`のofficial target setは、Occurrenceのstandalone deletionによってsilentに狭められてはならない。selected targetを外す場合は、official target scopeを先にreconcileする。target integrityのためのこの境界は、Event-wide lifecycleのconsequenceやimport mechanicsをこの文書で定義するものではない。
+- **FR-041**: `/tickets`の一覧と選択表示は、Spec 005のEV-025・EV-026と同じ判定で、受付に「新着」「更新」の印と出典・最終確認日を出す。受付の主要な内容は公式取り込みの差分判定と同じ項目（表示名、target scope、source URL、memo、親Event、対象Occurrenceの集合、milestone）とする。
 
 ### Home の申込期限表示
 

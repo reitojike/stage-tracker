@@ -22,3 +22,4 @@ export * from './catalog/ids';
 export * from './catalog/genre';
 export * from './catalog/group';
 export * from './catalog/eventClassification';
+export * from './catalog/freshness';

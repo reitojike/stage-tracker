@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  deriveCatalogFreshness,
   isTicketOpportunityMilestonePast,
   ticketOpportunityIdSchema,
   ticketOpportunityMilestoneSortInstant,
+  type CatalogFreshness,
   type TicketOpportunityId,
 } from "@stage-tracker/domain";
 import {
@@ -33,6 +35,8 @@ export function parseTicketSelection(
 export interface SelectedTicket {
   readonly detail: TicketOpportunityDetail;
   readonly pastMilestoneIds: readonly string[];
+  /** Issue #1142 新着 / 更新 mark and 出典・最終確認日, evaluated at `now`. */
+  readonly freshness: CatalogFreshness;
 }
 
 /** Read the public snapshot before the timeline's bounded date projection. */
@@ -68,6 +72,7 @@ export async function loadSelectedTicket(
           ),
         },
         pastMilestoneIds,
+        freshness: deriveCatalogFreshness(detail.freshness, now.nowInstant),
       };
     },
     (selected) => selected === null,

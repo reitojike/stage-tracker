@@ -65,6 +65,18 @@ export class OfficialImportAttemptRetryError extends Error {
 export type RunAttemptTransition =
   "released" | "not_owner" | "completed" | "failed";
 
+/**
+ * One official comparison that found the catalog target already current:
+ * the official page (`canonicalUrl`) the run compared with the existing
+ * Event / TicketOpportunity (`targetId`). Issue #1142's 最終確認日 advances
+ * from these even though no review candidate changes the catalog.
+ */
+export interface OfficialImportSourceCheck {
+  readonly candidateKind: "event" | "ticket_opportunity";
+  readonly targetId: string;
+  readonly canonicalUrl: string;
+}
+
 export interface OfficialImportStagingRepository {
   prepareRun(
     runId: string,
@@ -92,6 +104,44 @@ export interface OfficialImportStagingRepository {
     classification: RunFailureClassification,
     clue?: TerminalFailureClue,
   ): Promise<RunAttemptTransition>;
+  /** Only valid after the run completed; the database owns the check time. */
+  recordSourceChecks(
+    runId: string,
+    sourceId: string,
+    checks: readonly OfficialImportSourceCheck[],
+  ): Promise<number>;
+}
+
+/**
+ * Only a deterministic match whose plan is `unchanged` proves that the
+ * catalog target equals the official page. Semantic matches, creates, and
+ * pending updates do not: the catalog either is not the compared target or
+ * does not yet show what the official page says.
+ */
+export function selectUnchangedSourceChecks(
+  candidates: readonly (
+    EventDurableCandidate | TicketOpportunityDurableCandidate
+  )[],
+): OfficialImportSourceCheck[] {
+  return candidates.flatMap((candidate): OfficialImportSourceCheck[] => {
+    if (
+      candidate.deterministicMatchStatus !== "matched" ||
+      candidate.planSummary.action !== "unchanged"
+    )
+      return [];
+    const targetId =
+      candidate.candidateKind === "event"
+        ? candidate.resolvedEventId
+        : candidate.resolvedTicketOpportunityId;
+    if (targetId === null) return [];
+    return [
+      {
+        candidateKind: candidate.candidateKind,
+        targetId,
+        canonicalUrl: candidate.canonicalUrl,
+      },
+    ];
+  });
 }
 
 function startAttemptLeaseHeartbeat(
@@ -175,6 +225,31 @@ function isTransientFailure(
     classification === "source_fetch" ||
     classification === "provider_unavailable"
   );
+}
+
+/**
+ * The run is already committed and completed here, so a failed freshness
+ * write must not turn it into a failed or retried run; the next completed
+ * run advances the same 最終確認日.
+ */
+async function recordCompletedRunSourceChecks(
+  repository: OfficialImportStagingRepository,
+  runId: string,
+  sourceId: string,
+  candidates: readonly (
+    EventDurableCandidate | TicketOpportunityDurableCandidate
+  )[],
+): Promise<void> {
+  const checks = selectUnchangedSourceChecks(candidates);
+  if (checks.length === 0) return;
+  try {
+    await repository.recordSourceChecks(runId, sourceId, checks);
+  } catch {
+    console.error("Failed to record official import source checks", {
+      sourceId,
+      checkCount: checks.length,
+    });
+  }
 }
 
 export async function executeOfficialImportShadowRun(
@@ -436,6 +511,12 @@ export async function executeOfficialImportShadowRun(
             candidates,
             heldPages,
           );
+    await recordCompletedRunSourceChecks(
+      repository,
+      runId,
+      source.id,
+      candidates,
+    );
     return {
       status: "completed",
       runId,

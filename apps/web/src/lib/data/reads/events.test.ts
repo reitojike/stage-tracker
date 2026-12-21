@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
-import { eventIdSchema } from "@stage-tracker/domain";
+import { eventIdSchema, instantSchema } from "@stage-tracker/domain";
 import type { Database } from "../database.types";
 import { server } from "@/test/msw/server";
 import { getEventWithOccurrences } from "./events";
@@ -149,5 +149,60 @@ describe("getEventWithOccurrences", () => {
     if (!result.ok) {
       expect(result.error.kind).toBe("failure");
     }
+  });
+});
+
+describe("getEventWithOccurrences freshness (Issue #1142)", () => {
+  it("embeds the freshness row and maps it for the shared derivation", async () => {
+    let select: string | null = null;
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        select = new URL(request.url).searchParams.get("select");
+        return HttpResponse.json(
+          [
+            eventRow({
+              event_freshness: {
+                content_changed_at: "2026-02-01T00:00:00Z",
+                source_url: "https://kageki.hankyu.co.jp/revue/2026/a.html",
+                last_checked_at: "2026-02-10T00:00:00Z",
+              },
+            }),
+          ],
+          { status: 200 },
+        );
+      }),
+    );
+
+    const result = await getEventWithOccurrences(createTestClient(), eventId);
+
+    expect(select).toBe(
+      "*,event_occurrences(*),event_freshness(content_changed_at,source_url,last_checked_at)",
+    );
+    expect(result.ok && result.value[0]?.freshness).toEqual({
+      createdAt: instantSchema.parse("2026-01-01T00:00:00Z"),
+      contentChangedAt: instantSchema.parse("2026-02-01T00:00:00Z"),
+      sourceCheck: {
+        sourceUrl: "https://kageki.hankyu.co.jp/revue/2026/a.html",
+        checkedAt: instantSchema.parse("2026-02-10T00:00:00Z"),
+      },
+    });
+  });
+
+  it("keeps an Event without a freshness row readable", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json([eventRow({ event_freshness: null })], {
+          status: 200,
+        }),
+      ),
+    );
+
+    const result = await getEventWithOccurrences(createTestClient(), eventId);
+
+    expect(result.ok && result.value[0]?.freshness).toEqual({
+      createdAt: instantSchema.parse("2026-01-01T00:00:00Z"),
+      contentChangedAt: null,
+      sourceCheck: null,
+    });
   });
 });

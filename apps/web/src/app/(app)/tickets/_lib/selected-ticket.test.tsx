@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import {
   err,
+  instantSchema,
   ok,
   ticketOpportunityIdSchema,
   ticketOpportunityWithTargetsSchema,
@@ -73,6 +74,11 @@ function detail(id = A): TicketOpportunityDetail {
     eventTitle: "テスト公演",
     eventVenue: null,
     targetOccurrences: [],
+    freshness: {
+      createdAt: instantSchema.parse(stamp),
+      contentChangedAt: null,
+      sourceCheck: null,
+    },
   };
 }
 
@@ -148,7 +154,11 @@ describe("ticket selection", () => {
 });
 
 function selected(entry = detail()): SelectedTicket {
-  return { detail: entry, pastMilestoneIds: [] };
+  return {
+    detail: entry,
+    pastMilestoneIds: [],
+    freshness: { mark: null, sourceCheck: null },
+  };
 }
 function state(entry: SelectedTicket) {
   return { variant: "populated" as const, data: entry };
@@ -216,5 +226,68 @@ describe("selected receipt display", () => {
     expect(
       screen.getByText("チケット受付を読み込めませんでした"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("selected receipt freshness (Issue #1142)", () => {
+  it("derives the mark and the official check at the screen's now", async () => {
+    const base = detail();
+    reads.public.mockResolvedValueOnce(
+      ok([
+        {
+          ...base,
+          freshness: {
+            createdAt: instantSchema.parse(stamp),
+            contentChangedAt: instantSchema.parse("2026-02-25T00:00:00Z"),
+            sourceCheck: {
+              sourceUrl: "https://official.example.test/schedule",
+              checkedAt: instantSchema.parse("2026-02-28T00:00:00Z"),
+            },
+          },
+        },
+      ]),
+    );
+    const result = await loadSelectedTicket(client, A, now);
+    if (result.variant !== "populated" || result.data === null)
+      throw new Error("expected selected record");
+    expect(result.data.freshness).toEqual({
+      mark: "updated",
+      sourceCheck: {
+        sourceUrl: "https://official.example.test/schedule",
+        checkedAt: instantSchema.parse("2026-02-28T00:00:00Z"),
+      },
+    });
+  });
+
+  it("shows the mark, the source link and the comparison-day wording", () => {
+    render(
+      <SelectedTicketView
+        state={state({
+          ...selected(),
+          freshness: {
+            mark: "new",
+            sourceCheck: {
+              sourceUrl: "https://official.example.test/schedule",
+              checkedAt: instantSchema.parse("2026-02-28T00:00:00Z"),
+            },
+          },
+        })}
+      />,
+    );
+    expect(screen.getByText("新着")).toBeInTheDocument();
+    expect(screen.getByText("出典")).toBeInTheDocument();
+    expect(
+      screen.getByText("最終確認日（公式と照合した日）"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2026年2月28日(土)")).toBeInTheDocument();
+    expect(
+      screen.getByText(/内容が変わった日ではありません/),
+    ).toBeInTheDocument();
+  });
+
+  it("omits the check rows when no official check is recorded", () => {
+    render(<SelectedTicketView state={state(selected())} />);
+    expect(screen.queryByText("出典")).not.toBeInTheDocument();
+    expect(screen.queryByText(/最終確認日/)).not.toBeInTheDocument();
   });
 });

@@ -8,6 +8,7 @@ import {
   occurrenceIdSchema,
   ok,
   ticketOpportunityWithTargetsSchema,
+  type CatalogFreshnessFacts,
   type Instant,
   type OccurrenceId,
   type Occurrence,
@@ -25,6 +26,11 @@ import {
   type TicketOpportunityRow,
 } from "../mappers/ticketRow";
 import { mapOccurrenceRow, type OccurrenceRow } from "../mappers/eventRow";
+import {
+  CATALOG_FRESHNESS_COLUMNS,
+  mapCatalogFreshnessFacts,
+  type CatalogFreshnessEmbed,
+} from "../mappers/freshnessRow";
 import { mapRows } from "../row-mapping";
 import { readError } from "../read-error";
 import { classifyPostgrestError } from "../supabase-select";
@@ -39,6 +45,7 @@ export interface TicketOpportunityListRow extends TicketOpportunityRow {
     readonly venue: string | null;
     readonly canceled_at: string | null;
   } | null;
+  readonly ticket_opportunity_freshness?: CatalogFreshnessEmbed;
   readonly ticket_opportunity_target_occurrences: readonly {
     readonly opportunity_id: string;
     readonly occurrence_id: string;
@@ -63,6 +70,8 @@ export interface TicketOpportunityDetail {
   readonly eventTitle: string;
   readonly eventVenue: string | null;
   readonly targetOccurrences: readonly Occurrence[];
+  /** Issue #1142 新着 / 更新 / 出典・最終確認日 inputs for this 受付. */
+  readonly freshness: CatalogFreshnessFacts;
 }
 
 async function listTicketOpportunityParents(
@@ -71,7 +80,10 @@ async function listTicketOpportunityParents(
   return runKeysetSupabaseSelect((cursor, limit) => {
     const query = client
       .from("ticket_opportunities")
-      .select("*, events(title, venue, canceled_at)", { count: "exact" });
+      .select(
+        `*, events(title, venue, canceled_at), ticket_opportunity_freshness(${CATALOG_FRESHNESS_COLUMNS})`,
+        { count: "exact" },
+      );
     const afterCursor = cursor === null ? query : query.gt("id", cursor);
     return afterCursor
       .order("id", { ascending: true })
@@ -344,6 +356,16 @@ function mapTicketOpportunityListRow(
     milestones.push(milestoneResult.value);
   }
 
+  const freshness = mapCatalogFreshnessFacts(
+    "ticket_opportunity_freshness",
+    row.id,
+    opportunityResult.value.createdAt,
+    row.ticket_opportunity_freshness,
+  );
+  if (!freshness.ok) {
+    return freshness;
+  }
+
   return ok({
     opportunityWithTargets: withTargetsParsed.data,
     milestones,
@@ -354,6 +376,7 @@ function mapTicketOpportunityListRow(
     eventTitle: eventDisplay.data.title,
     eventVenue: eventDisplay.data.venue,
     targetOccurrences,
+    freshness: freshness.value,
   });
 }
 
