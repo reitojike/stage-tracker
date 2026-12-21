@@ -106,7 +106,7 @@ pnpm run verify
 ```
 
 local / agent向けのone-command full deterministic verificationです。内部では
-責務ごとに分けた3つのcomposition scriptを順に実行します。GitHub Actions
+責務ごとに分けた3つのcomposition scriptと、Next.jsの`build`を順に実行します。GitHub Actions
 (`.github/workflows/verify.yml`) 上でもこの3責務を `Verify / Code` /
 `Verify / Build` / `Verify / Database` という独立jobへ分割しており、
 `Verify / Database` は `Start local Supabase` / `Verify / DB checks` のnamed
@@ -119,9 +119,14 @@ real HTTP/browser coverageは独立した`Verify / E2E`がauthorityです。
   deterministic checkです。`typecheck`はworkspace packageに加えてroot
   `test/rls/**/*.ts`も`test/rls/tsconfig.json`でblocking検証します。Auth unit
   testだけを絞って再実行する場合は`pnpm run test:auth:unit`を使えます。
-- `pnpm run verify:build` — `build` / `build-storybook`（component catalogの
-  static build。Storybookのruntime Node要件がrepoのNode baselineと非互換化
-  する事態をCIで検知するためblocking checkに含めています）。
+- `pnpm run build` — Next.jsのproduction build。`pnpm run verify`はこれを
+  `verify:code`の後に実行します。CIでは`Verify / Build`ではなく`Verify / E2E`
+  （Playwrightのwebserverが`next build && next start`を実行する）がNext.jsの
+  build検証を担います（Issue #1143。Next.jsのbuildを2回走らせないため）。
+- `pnpm run verify:build` — `test:storybook`（`build-storybook`によるcomponent
+  catalogのstatic buildと、そのStorybook test。Storybookのruntime Node要件が
+  repoのNode baselineと非互換化する事態をCIで検知するためblocking checkに
+  含めています）。CIの`Verify / Build`はこれだけを実行します。
 - `pnpm run verify:database` — local Supabaseを起動・resetした上で、
   `verify:database:checks` を実行します。これはDB層の
   `supabase:types:check` / `test:rls` / `test:db` を

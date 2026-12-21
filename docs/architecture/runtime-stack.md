@@ -133,8 +133,11 @@ blocker ではありません。merge-ready は次の repository evidence で判
 - current exact-head の Codex review が clean であること
 - unresolved review threads が 0 であること
 
-GitHub Verify / Build が引き続き pre-merge の deterministic build verification
-を担います。Vercel Production deployment は `main` push 後に作成される外部
+pre-merge の deterministic build verification は引き続き GitHub の required CI
+が担います。Next.js の production build は `Verify / E2E`（Playwright の webServer
+が `next build && next start` を実行する）が、Storybook の build と test は
+`Verify / Build` が検証します（Issue #1143。Next.js の build を 2 回走らせない
+ため、`Verify / Build` からは Next.js の build を外しました）。Vercel Production deployment は `main` push 後に作成される外部
 evidence であり、Production failure は正常扱いしません。Preview を作らない
 trade-offとして、Vercel 固有の environment/config failure が pre-merge では
 なく Production deployment 後に初めて見つかる可能性があります。その場合は
