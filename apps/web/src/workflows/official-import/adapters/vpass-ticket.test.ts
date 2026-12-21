@@ -239,15 +239,18 @@ function more(i: number) {
 function pages(list: string[], body = detail) {
   return vi.fn(async (_source: typeof east, url: string) => {
     const parsed = new URL(url);
-    const html = parsed.pathname.includes("/detail/")
+    // Synthetic "detail/<n>" links and live-style "/<n>/" links both serve
+    // the detail page.
+    const isDetail =
+      parsed.pathname.includes("/detail/") ||
+      /^\/\d+\/$/u.test(parsed.pathname);
+    const html = isDetail
       ? body
       : list[Number(parsed.searchParams.get("page") ?? 1) - 1];
     if (!html) throw new Error("unexpected request");
     // Detail pages are whole documents already; listing markup is wrapped.
     return {
-      ...(await (
-        parsed.pathname.includes("/detail/") ? rawFixture(html) : fixture(html)
-      )()),
+      ...(await (isDetail ? rawFixture(html) : fixture(html))()),
       url,
     };
   });
@@ -637,15 +640,44 @@ describe("Vpass east archived detail page", () => {
     expect(JSON.stringify(read)).not.toMatch(/\d{1,2}:\d{2}|<|T\d{2}/u);
   });
 
-  it("does not fetch the detail of an open row linked like the live page", async () => {
-    // The live listing links rows to "/270472/"-style paths outside
-    // `allowedPathPrefixes`; open rows are still checked before any fetch.
+  it("fetches the detail of an open row linked like the live page", async () => {
+    // The live listing links rows to "/270472/"-style numeric paths directly
+    // under the document root, which the east source now allows.
     const fetcher = archivedListing("/270472/");
-    await expect(
-      createVpassTicketAdapter(fetcher).acquire(east),
-    ).rejects.toThrow(SourceParseFailure);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    const drafts = await createVpassTicketAdapter(fetcher).acquire(east);
+    // Listing page plus exactly that detail page.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.map(([, url]) => String(url))).toEqual([
+      east.canonicalUrl,
+      "https://www.vpassticket.jp/270472/",
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      eventReference: {
+        title: archivedPublished.title,
+        venue: "東京宝塚劇場",
+        startsOn: "2026-11-22",
+        endsOn: "2026-12-02",
+      },
+      proposal: {
+        displayName: archivedHeading.slice(1),
+        milestones: [
+          { type: "application_close", precision: "date", date: "2026-07-02" },
+        ],
+      },
+    });
   });
+
+  it.each(["/270472", "/270472/extra/", "/270472a/"])(
+    "does not fetch the detail of an open row linked to %s",
+    async (href) => {
+      const fetcher = archivedListing(href);
+      await expect(
+        createVpassTicketAdapter(fetcher).acquire(east),
+      ).rejects.toThrow(SourceParseFailure);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
 
   const titleEnd = "S席チケット＋選べるお食事プラン</h3>";
   const regionSpan =
