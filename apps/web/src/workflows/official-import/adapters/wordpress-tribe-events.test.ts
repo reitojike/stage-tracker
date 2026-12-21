@@ -358,4 +358,138 @@ describe("WordPress Tribe Events family adapter", () => {
     );
     await expect(adapter.acquire(kyurushite)).rejects.toThrow();
   });
+
+  describe("detail-page body enrichment for all-day events", () => {
+    const acquireWith = async (changed: Record<string, unknown>) => {
+      const adapter = createWordpressTribeEventsAdapter(async (_source, url) =>
+        document(url, {
+          events: [
+            { ...event(kyurushite.allowedOrigin, 1368), ...changed },
+          ],
+          total: 1,
+          total_pages: 1,
+        }),
+      );
+      const [draft] = await adapter.acquire(kyurushite);
+      if (draft?.candidateKind !== "event")
+        throw new Error("event draft missing");
+      return draft;
+    };
+
+    it("creates an occurrence from the body overview (Idol Xmas Fes 2026 shape)", async () => {
+      const draft = await acquireWith({
+        start_date: "2026-12-24 00:00:00",
+        end_date: "2026-12-24 23:59:59",
+        venue: { venue: "横浜アリーナ" },
+        description:
+          "<p>日程：12月24日（木）</p>" +
+          "<p>場所：横浜アリーナ</p>" +
+          "<p>場所：開場13:30/ 開演15:00</p>" +
+          "<p>出演：きゅるりんってしてみて</p>" +
+          "<p>チケット：指定席 ¥6,000円</p>" +
+          "<p>受付期間：9/20(日)19:00～9/27(日)23:59</p>",
+      });
+      expect(draft.proposal).toMatchObject({
+        venue: "横浜アリーナ",
+        startsOn: "2026-12-24",
+        endsOn: "2026-12-24",
+        occurrences: [
+          {
+            doorsAt: "2026-12-24T13:30:00+09:00",
+            startsAt: "2026-12-24T15:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      });
+    });
+
+    it("keeps the event date-only when the body names no performance time", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土）</p><p>場所：Test Hall</p>" +
+          "<p>詳細は後日発表します。</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+      expect(draft.proposal.venue).toBe("Test Hall");
+    });
+
+    it("keeps the event date-only when the body start time is tentative", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Test Hall 開場13:30 開演15:00（予定）</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("keeps the event date-only when the body names two different start times", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Test Hall 開場13:30 開演15:00 開演18:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("fills a missing API venue from the body and still reads the times", async () => {
+      const draft = await acquireWith({
+        venue: [],
+        description:
+          "<p>日程：10月10日（土） 場所：Body Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.venue).toBe("Body Hall");
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it("never overrides an API venue with the body venue", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Body Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.venue).toBe("Test Hall");
+      expect(draft.proposal.occurrences).toHaveLength(1);
+    });
+
+    it("places the occurrence on the single body-named day of a multi-day event", async () => {
+      const draft = await acquireWith({
+        end_date: "2026-10-11 23:59:59",
+        description:
+          "<p>日程：10月11日（日） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-11T13:30:00+09:00",
+          startsAt: "2026-10-11T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it("keeps a multi-day event date-only when the body names several days", async () => {
+      const draft = await acquireWith({
+        end_date: "2026-10-11 23:59:59",
+        description:
+          "<p>日程：10月10日（土）・11日（日） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("keeps the event date-only when the body names a day outside the event", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月12日（月） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("ignores a malformed description instead of failing the scan", async () => {
+      const draft = await acquireWith({ description: 42 });
+      expect(draft.proposal.occurrences).toEqual([]);
+      expect(draft.proposal.venue).toBe("Test Hall");
+    });
+  });
 });

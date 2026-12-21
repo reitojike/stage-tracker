@@ -10,9 +10,14 @@ import {
   assertAllowedSourceUrl,
   type OfficialSourceDefinition,
 } from "../source-registry";
-import { normalizedText, parseHtml } from "./html";
+import { descendants, elementName, normalizedText, parseHtml } from "./html";
 import { fetchOfficialJson, type OfficialJsonFetcher } from "./http";
-import { calendarDate } from "./japanese-date";
+import {
+  calendarDate,
+  enumerateDates,
+  parseJapaneseClock,
+  tokyoDateTime,
+} from "./japanese-date";
 
 const API_PATH = "/wp-json/tribe/events/v1/events/";
 const MAX_PAGES = 20;
@@ -34,6 +39,12 @@ const eventSchema = z
       z.array(z.unknown()).length(0),
       z.null(),
     ]),
+    /**
+     * Rendered detail-page body (HTML) already carried by the same API
+     * response. Optional evidence only: an absent or malformed body keeps the
+     * Event date-only instead of failing the scan.
+     */
+    description: z.string().nullish().catch(null),
   })
   .passthrough();
 
@@ -69,6 +80,265 @@ function text(value: string): string {
   return normalizedText(parseHtml(value));
 }
 
+/**
+ * Text nodes are normalized one by one and joined with a space so that
+ * adjacent paragraphs (`<p>日程：…</p><p>場所：…</p>`) stay separable.
+ */
+function bodyText(html: string): string {
+  return descendants(
+    parseHtml(html),
+    (node) =>
+      node.nodeName === "#text" &&
+      !(
+        "parentNode" in node &&
+        node.parentNode !== null &&
+        ["script", "style"].includes(elementName(node.parentNode) ?? "")
+      ),
+  )
+    .map(normalizedText)
+    .filter((segment) => segment !== "")
+    .join(" ");
+}
+
+/** `日程：` / `日時：` / `公演日：` / `開催日時：`, never `受付日時：`. */
+const DATE_LABEL =
+  /(?<!\p{L})(?:(?:公演|開催)?(?:日程|日時|日付)|公演日|開催日|DATE(?![A-Za-z]))\s*[：:]/giu;
+/** The first `label：` (not a clock such as `15:00`) after a value. */
+const NEXT_LABEL =
+  /\s[^\s：:\d][^\s：:]{0,11}[：:]|(?<![A-Za-z])(?:開場|開演|OPEN|START)(?![A-Za-z])/iu;
+const BODY_DATE =
+  /(?<!\d)(?:(\d{4})\s*[年./-]\s*)?(\d{1,2})\s*[月./-]\s*(\d{1,2})(?!\d)\s*日?/gu;
+/** `12月24日・25日`, `12/24〜12/25`: more than one performance day. */
+const FOLLOWING_DAY = /^\s*(?:[（(][^）)]*[）)])?\s*[〜~～\-・,、＆&]\s*\d/u;
+/**
+ * Ticket sale / lottery windows follow the performance overview and carry
+ * their own clocks (`受付期間：9/20(日)19:00～9/27(日)23:59`); clocks are read
+ * only between the overview's date label and the first such section.
+ */
+const TICKET_SECTION =
+  /チケット|TICKET|受付|販売|発売|料金|前売|当日券|抽選|先行|申込|購入/iu;
+const VENUE_VALUE =
+  /(?<!\p{L})(?:会場|場所|VENUE)\s*[：:]\s*(.*?)(?=\s*(?<![A-Za-z])(?:開場|開演|OPEN|START)(?![A-Za-z])|\s+[^\s：:\d][^\s：:]{0,11}[：:]|\s*[（(]〒|\s+■|\s*【|\s*[／|]|$)/giu;
+const MAX_VENUE_LENGTH = 60;
+const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分)?`;
+const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
+const TIME_LABEL =
+  /(?<![A-Za-z])(開場|開演|OPEN|START)(?![A-Za-z])(?:時間|時刻)?/giu;
+/** `開場/開演 13:30/15:00` pairs both labels with two clocks. */
+const PAIRED_TIMES = new RegExp(
+  `(?<![A-Za-z])(?:開場|OPEN)\\s*[／/・]\\s*(?:開演|START)(?:時間|時刻)?\\s*[：:]?\\s*(${CLOCK_SOURCE})(\\s*[（(]?\\s*予定)?\\s*[／/]\\s*(${CLOCK_SOURCE})(\\s*[（(]?\\s*予定)?`,
+  "giu",
+);
+const LABEL_TO_CLOCK = /^\s*[：:]?\s*[（(]?\s*/u;
+const TENTATIVE_AFTER_CLOCK = /^\s*[)）]?\s*[（(]?\s*予定/u;
+
+interface BodyClock {
+  readonly kind: "doors" | "start";
+  readonly minutes: number;
+  readonly tentative: boolean;
+}
+
+function dateInPeriod(
+  year: number | null,
+  month: number,
+  day: number,
+  startsOn: string,
+  endsOn: string,
+): string | null {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const candidates = enumerateDates(startsOn, endsOn).filter((date) =>
+    year === null
+      ? date.endsWith(`-${pad(month)}-${pad(day)}`)
+      : date === `${String(year).padStart(4, "0")}-${pad(month)}-${pad(day)}`,
+  );
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
+}
+
+/**
+ * The one performance day the body names under a date label, only when it
+ * falls inside the API period. Several days, ranges, or a day outside the
+ * period resolve to null.
+ */
+function bodyDate(text: string, startsOn: string, endsOn: string) {
+  const resolved = new Set<string>();
+  let firstLabelAt: number | null = null;
+  for (const label of text.matchAll(DATE_LABEL)) {
+    firstLabelAt ??= label.index;
+    const rest = text.slice(label.index + label[0].length);
+    const end = NEXT_LABEL.exec(rest)?.index ?? rest.length;
+    const value = rest.slice(0, end);
+    const dates = [...value.matchAll(BODY_DATE)];
+    if (dates.length === 0) continue;
+    for (const match of dates) {
+      const after = value.slice(match.index + match[0].length);
+      if (FOLLOWING_DAY.test(after)) return null;
+      const date = dateInPeriod(
+        match[1] === undefined ? null : Number(match[1]),
+        Number(match[2]),
+        Number(match[3]),
+        startsOn,
+        endsOn,
+      );
+      if (date === null) return null;
+      resolved.add(date);
+    }
+  }
+  const [only] = resolved;
+  return resolved.size === 1 && only !== undefined && firstLabelAt !== null
+    ? { date: only, overviewAt: firstLabelAt }
+    : null;
+}
+
+function clockMinutes(text: string): number | null {
+  const clock = parseJapaneseClock(text);
+  if (clock === null || clock.hour > 23 || clock.minute > 59) return null;
+  return clock.hour * 60 + clock.minute;
+}
+
+/**
+ * Binds each 開場/開演 (OPEN/START) label to the clock right after it
+ * (`開場13:30`), or else to an unclaimed clock right before it (`13:30開場`).
+ * A start label without a readable clock (`開演時間未定`) makes the overview
+ * unreadable (null).
+ */
+function overviewClocks(region: string): BodyClock[] | null {
+  const clocks: BodyClock[] = [];
+  let text = region;
+  for (const pair of region.matchAll(PAIRED_TIMES)) {
+    const doors = clockMinutes(pair[1] ?? "");
+    const start = clockMinutes(pair[3] ?? "");
+    if (doors === null || start === null) return null;
+    clocks.push(
+      { kind: "doors", minutes: doors, tentative: pair[2] !== undefined },
+      { kind: "start", minutes: start, tentative: pair[4] !== undefined },
+    );
+    text =
+      text.slice(0, pair.index) +
+      " ".repeat(pair[0].length) +
+      text.slice(pair.index + pair[0].length);
+  }
+  const clockSpans = [...text.matchAll(CLOCK)].map((match) => ({
+    at: match.index,
+    end: match.index + match[0].length,
+    text: match[0],
+  }));
+  const labels = [...text.matchAll(TIME_LABEL)].map((match) => ({
+    kind: /^(?:開場|OPEN)$/iu.test(match[1] ?? "")
+      ? ("doors" as const)
+      : ("start" as const),
+    at: match.index,
+    end: match.index + match[0].length,
+  }));
+  const claimed = new Set<number>();
+  const bound = new Map<number, (typeof clockSpans)[number]>();
+  labels.forEach((label, index) => {
+    const gap = LABEL_TO_CLOCK.exec(text.slice(label.end))?.[0].length ?? 0;
+    const clock = clockSpans.find((span) => span.at === label.end + gap);
+    if (clock === undefined) return;
+    claimed.add(clock.at);
+    bound.set(index, clock);
+  });
+  labels.forEach((label, index) => {
+    if (bound.has(index)) return;
+    const clock = clockSpans.find(
+      (span) =>
+        !claimed.has(span.at) &&
+        /^\s*$/u.test(text.slice(span.end, label.at)),
+    );
+    if (clock === undefined) return;
+    claimed.add(clock.at);
+    bound.set(index, clock);
+  });
+  for (const [index, label] of labels.entries()) {
+    const clock = bound.get(index);
+    if (clock === undefined) {
+      if (label.kind === "start") return null;
+      continue;
+    }
+    const minutes = clockMinutes(clock.text);
+    if (minutes === null) return null;
+    clocks.push({
+      kind: label.kind,
+      minutes,
+      tentative: TENTATIVE_AFTER_CLOCK.test(text.slice(clock.end)),
+    });
+  }
+  return clocks;
+}
+
+function bodyVenue(text: string): string | null {
+  const venues = new Set<string>();
+  for (const match of text.matchAll(VENUE_VALUE)) {
+    const venue = (match[1] ?? "").trim();
+    if (venue === "") continue;
+    if (venue.length > MAX_VENUE_LENGTH) return null;
+    venues.add(venue);
+  }
+  const [only] = venues;
+  return venues.size === 1 && only !== undefined ? only : null;
+}
+
+function hhmm(minutes: number) {
+  return { hour: Math.floor(minutes / 60), minute: minutes % 60 };
+}
+
+/**
+ * Reads the performance overview (日程・会場・開場・開演) of an all-day Tribe
+ * event body. Only one distinct, non-tentative START on a single day inside
+ * the API period becomes an Occurrence; anything else stays Event-only.
+ */
+function bodyFacts(
+  description: string | null | undefined,
+  startsOn: string,
+  endsOn: string,
+): {
+  readonly venue: string | null;
+  readonly occurrences: readonly {
+    readonly doorsAt: string | null;
+    readonly startsAt: string;
+    readonly endsAt: null;
+  }[];
+} {
+  const none = { venue: null, occurrences: [] };
+  if (description === null || description === undefined) return none;
+  const text = bodyText(description);
+  if (text === "") return none;
+  const day = bodyDate(text, startsOn, endsOn);
+  if (day === null) return none;
+  const venue = bodyVenue(text);
+  const overview = text.slice(day.overviewAt);
+  const ticketAt = TICKET_SECTION.exec(overview)?.index ?? overview.length;
+  const clocks = overviewClocks(overview.slice(0, ticketAt));
+  if (clocks === null || clocks.some((clock) => clock.tentative))
+    return { venue, occurrences: [] };
+  const starts = new Set(
+    clocks.filter((c) => c.kind === "start").map((c) => c.minutes),
+  );
+  const doors = new Set(
+    clocks.filter((c) => c.kind === "doors").map((c) => c.minutes),
+  );
+  const [start] = starts;
+  if (starts.size !== 1 || start === undefined || doors.size > 1)
+    return { venue, occurrences: [] };
+  const [door] = doors;
+  if (door !== undefined && door > start) return { venue, occurrences: [] };
+  const startClock = hhmm(start);
+  const doorClock = door === undefined ? null : hhmm(door);
+  return {
+    venue,
+    occurrences: [
+      {
+        doorsAt:
+          doorClock === null
+            ? null
+            : tokyoDateTime(day.date, doorClock.hour, doorClock.minute),
+        startsAt: tokyoDateTime(day.date, startClock.hour, startClock.minute),
+        endsAt: null,
+      },
+    ],
+  };
+}
+
 function classificationFor(source: OfficialSourceDefinition) {
   if (source.id === "event.kyurushite.schedule") {
     return {
@@ -99,15 +369,22 @@ function draftFor(
   if (Date.parse(end.at) < Date.parse(start.at)) throw new SourceParseFailure();
   const title = text(event.title);
   if (title === "") throw new SourceParseFailure();
-  const venue = Array.isArray(event.venue)
+  const apiVenue = Array.isArray(event.venue)
     ? null
     : event.venue === null
       ? null
       : text(event.venue.venue);
-  if (venue === "") throw new SourceParseFailure();
-  const occurrences = event.all_day
-    ? []
-    : [{ doorsAt: null, startsAt: start.at, endsAt: end.at }];
+  if (apiVenue === "") throw new SourceParseFailure();
+  // All-day entries carry no structured time; the body may still publish
+  // the overview. The API venue always wins over the body.
+  const body = event.all_day
+    ? bodyFacts(event.description, start.date, end.date)
+    : null;
+  const venue = apiVenue ?? body?.venue ?? null;
+  const occurrences =
+    body !== null
+      ? body.occurrences
+      : [{ doorsAt: null, startsAt: start.at, endsAt: end.at }];
   const classification = classificationFor(source);
   const proposal = {
     sourceKey: `tribe:${new URL(source.canonicalUrl).hostname}:${event.id}`,
