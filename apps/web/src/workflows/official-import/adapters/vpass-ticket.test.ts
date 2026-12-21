@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderUnavailableFailure, SourceParseFailure } from "../acquisition";
 import type { OfficialHtmlFetcher } from "./http";
 import { getOfficialSource } from "../source-registry";
-import { createVpassTicketAdapter, readVpassListing } from "./vpass-ticket";
+import {
+  createVpassTicketAdapter,
+  readVpassDetail,
+  readVpassListing,
+} from "./vpass-ticket";
 
 function source(region: string) {
   const result = getOfficialSource(`ticket.vpass.takarazuka-${region}`);
@@ -177,13 +181,50 @@ describe("Vpass east", () => {
   );
 });
 
-// Synthetic links and detail lines delimit the contract pending live DOM evidence.
-const detail =
-  "<p>公演名：宙組</p><p>会場：東京宝塚劇場</p><p>公演期間：2030-01-10～2030-01-31</p>";
-const crossYearDetail = detail.replace(
-  "2030-01-10～2030-01-31",
-  "2030-12-15～2031-01-31",
-);
+/** Visible "M/D(曜)" form of a date, as the live detail page shows it. */
+function shown(date: string) {
+  const day = new Date(`${date}T00:00:00Z`);
+  return `${day.getUTCMonth() + 1}/${day.getUTCDate()}(${"日月火水木金土"[day.getUTCDay()]})`;
+}
+/**
+ * Synthetic detail page in the DOM shape of the archived detail page
+ * (`__fixtures__/vpass-east-20260612/`): title in `h3.eventTitle`, venue in
+ * the event table, a yearless visible period and the calendar script holding
+ * the dates. Synthetic contract data only; these dates are NOT in the HTML
+ * evidence.
+ */
+function detailPage({
+  title = "宙組",
+  venue = "東京宝塚劇場",
+  startsOn = "2030-01-10",
+  endsOn = "2030-01-31",
+  schedule = true,
+} = {}) {
+  const calendar = `<div id="schedule"><h5>公演スケジュール・開演時間</h5>
+<ul><li><b>公演期間</b></li><li>${shown(startsOn)}～${shown(endsOn)}</li></ul>
+<script>var calendar = new FullCalendar.Calendar(el, { initialDate: "${startsOn}", eventSources: [{ events: [{"start":"${startsOn}","title":"13:30"},{"start":"${endsOn}","title":"15:30"}] }] });</script>
+<div id="calArea"><div id="calendar"></div></div></div>`;
+  return `<!DOCTYPE html><html lang="ja"><head><title>公演詳細 | Vpassチケット</title></head><body>
+<header><ul class="flexBox"><li><a href="/about/">初めての方へ</a></li><li><a href="/faq/">よくある質問</a></li></ul></header>
+<main class="pageWrap" id="detail21new"><div id="eventDetailWrap"><div id="eventIntro">
+<div class="eventIntro"><ul class="iconList"><li class="eCat blue smabig">エントリー受付中：12月16日まで</li></ul>
+<h3 class="eventTitle"><span style="font-size: 70%;">[東京]</span><br />
+${title}</h3></div>
+<h4 class="detailtitle">公演情報</h4>
+<div id="eventcont" class="patternA">${schedule ? calendar : ""}
+<div id="txtDetail"><h5>公演内容</h5><table class="eventTable"><tbody>
+<tr><th>演目</th><td><p>『作品名』</p></td></tr>
+<tr><th>会場</th><td><p>${venue}</p></td></tr>
+</tbody></table></div></div></div></div></main>
+<footer><ul><li><a href="/kiyaku2024/">利用規約・個人情報の取扱いに関する同意条項</a></li></ul></footer>
+</body></html>`;
+}
+// Synthetic links and detail pages delimit the contract.
+const detail = detailPage();
+const crossYearDetail = detailPage({
+  startsOn: "2030-12-15",
+  endsOn: "2031-01-31",
+});
 function offer(i: number) {
   return item(
     ["エントリー受付中：12月16日まで"],
@@ -202,7 +243,7 @@ function pages(list: string[], body = detail) {
       ? body
       : list[Number(parsed.searchParams.get("page") ?? 1) - 1];
     if (!html) throw new Error("unexpected request");
-    // Detail pages stay synthetic line fragments (no live DOM evidence yet).
+    // Detail pages are whole documents already; listing markup is wrapped.
     return {
       ...(await (
         parsed.pathname.includes("/detail/") ? rawFixture(html) : fixture(html)
@@ -339,8 +380,8 @@ describe("Vpass continuation and publication evidence", () => {
     ["ambiguous cross-year deadline", "01月04日", crossYearDetail],
     ["two years", "01月16日", detail],
     ["no valid year", "02月29日", detail],
-    ["invalid period", "12月16日", detail.replace("01-31", "02-30")],
-    ["missing period", "12月16日", detail.split("公演期間")[0] ?? ""],
+    ["invalid period", "12月16日", detail.replace("～1/31(", "～2/30(")],
+    ["missing period", "12月16日", detailPage({ schedule: false })],
     ["wrong venue", "12月16日", detail.replace("東京宝塚劇場", "別会場")],
     ["wrong title", "12月16日", detail.replace("宙組", "月組")],
   ])("rejects %s", async (_, deadline, html) => {
@@ -504,5 +545,256 @@ describe("Vpass east archived whole page", () => {
         rows: 0,
       }),
     );
+  });
+});
+
+/**
+ * Whole detail page as archived by the Internet Archive; the detail of the
+ * listing row "/270472/" in `vpass-east-20260713/`.
+ * Source: https://web.archive.org/web/20260612043319id_/https://www.vpassticket.jp/270472/
+ * Captured by the archive at 2026-06-12T04:33:19Z (HTTP 200, text/html,
+ * original Content-Length 47142) and fetched from the archive on 2026-12-21
+ * (no request to the site itself). Saved unmodified except two whitespace
+ * normalisations so `git diff --check` passes: the indent of line 23
+ * ("  \t" -> "\t\t\t", same byte length) and three CRLF line ends (lines
+ * 261, 262 and 282) turned into LF, which the HTML parser normalises anyway.
+ * Archived body 47,142 B, sha256 df2f6549…c7dd7d0e; fixture 47,139 B, sha256
+ * cf2d368f…56232254. It is a public page without login state and contains no
+ * personal data or credentials (only the site's public analytics ID and
+ * Facebook SDK appId).
+ */
+const ARCHIVED_DETAIL = readFileSync(
+  path.join(
+    __dirname,
+    "__fixtures__",
+    "vpass-east-20260612",
+    "detail-270472.html",
+  ),
+  "utf8",
+);
+// Listing heading of "/270472/" (archived listing, rows[1]) and the reception
+// status the detail page showed when it was captured.
+const archivedHeading =
+  "■プラチナランク・ゴールドランク会員さま 特典付公演 東京宝塚劇場 星組 貸切公演 S席チケット＋選べるお食事プラン [東京]";
+const archivedStatus = "エントリー受付中：07月02日まで";
+const archivedRow = { heading: archivedHeading, status: archivedStatus };
+const archivedPublished = {
+  title: "東京宝塚劇場 星組 貸切公演 S席チケット＋選べるお食事プラン",
+  venue: "東京宝塚劇場",
+  startsOn: "2026-11-22",
+  endsOn: "2026-12-02",
+  deadlineYear: 2026,
+};
+function archivedListing(href = "detail/270472") {
+  return pages(
+    [item([archivedStatus, "貸切公演"], archivedHeading, ["©宝塚歌劇"], href)],
+    ARCHIVED_DETAIL,
+  );
+}
+
+describe("Vpass east archived detail page", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("reads title, venue and period from the whole detail page", () => {
+    expect(readVpassListing(ARCHIVED_PAGE).rows[1]).toMatchObject({
+      heading: archivedHeading,
+      detailHref: "/270472/",
+    });
+    // The page is a whole document, not three lines of text.
+    expect(ARCHIVED_DETAIL).toMatch(/<header[\s>][\s\S]*<footer[\s>]/u);
+    expect(readVpassDetail(ARCHIVED_DETAIL, archivedRow)).toEqual(
+      archivedPublished,
+    );
+  });
+
+  it("turns the archived detail into one dated draft without inventing times", async () => {
+    const fetcher = archivedListing();
+    const drafts = await createVpassTicketAdapter(fetcher).acquire(east);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      eventReference: {
+        title: archivedPublished.title,
+        venue: "東京宝塚劇場",
+        startsOn: "2026-11-22",
+        endsOn: "2026-12-02",
+      },
+      proposal: {
+        displayName: archivedHeading.slice(1),
+        milestones: [
+          { type: "application_close", precision: "date", date: "2026-07-02" },
+        ],
+      },
+    });
+    // Calendar times ("11:00", "13:30") and the "17:00" closing time in the
+    // page text are not read.
+    const draft = drafts[0];
+    expect(draft && "eventReference" in draft).toBe(true);
+    const { observedAt, ...read } = draft ?? {};
+    expect(observedAt).toBe("2026-12-19T00:00:00Z");
+    expect(JSON.stringify(read)).not.toMatch(/\d{1,2}:\d{2}|<|T\d{2}/u);
+  });
+
+  it("does not fetch the detail of an open row linked like the live page", async () => {
+    // The live listing links rows to "/270472/"-style paths outside
+    // `allowedPathPrefixes`; open rows are still checked before any fetch.
+    const fetcher = archivedListing("/270472/");
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).rejects.toThrow(SourceParseFailure);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  const titleEnd = "S席チケット＋選べるお食事プラン</h3>";
+  const regionSpan =
+    '<span style="font-size: 70%; font-weight: lighter;">[東京]</span><br />';
+  const periodItem = "<li>11/22(日)～12/2(水)</li>";
+  it.each([
+    [
+      "a second title",
+      titleEnd,
+      titleEnd + '<h3 class="eventTitle">東京宝塚劇場 星組</h3>',
+    ],
+    ["a title without its region", regionSpan, ""],
+    ["a different region", "[東京]</span>", "[神奈川]</span>"],
+    ["a title outside the listing heading", titleEnd, "A席チケット</h3>"],
+    [
+      "markup inside the title",
+      regionSpan + "\n東京宝塚劇場",
+      regionSpan + "\n<em>東京宝塚劇場</em>",
+    ],
+    [
+      "a second status badge",
+      '<li class="eCat ylw">貸切公演</li></ul>',
+      '<li class="eCat">エントリー受付中：07月09日まで</li></ul>',
+    ],
+    [
+      "an unknown badge",
+      '<li class="eCat ylw">貸切公演</li></ul>',
+      '<li class="eCat ylw">先行抽選</li></ul>',
+    ],
+    [
+      "a second venue row",
+      "<th>会場</th>",
+      "<th>会場</th><td><p>東京宝塚劇場</p></td></tr><tr><th>会場</th>",
+    ],
+    [
+      "a venue on two lines",
+      "<td><p><span>東京宝塚劇場</span></p>",
+      "<td><p><span>東京宝塚劇場</span><br />KAAT神奈川芸術劇場</p>",
+    ],
+    [
+      "a venue outside the listing heading",
+      "<td><p><span>東京宝塚劇場</span></p>",
+      "<td><p><span>日比谷劇場</span></p>",
+    ],
+    ["a missing period label", "<b>公演期間</b>", "<b>公演日</b>"],
+    [
+      "a period with another format",
+      periodItem,
+      "<li>2026/11/22(日)～2026/12/2(水)</li>",
+    ],
+    ["a single performance date", periodItem, "<li>11/22(日)</li>"],
+    [
+      "a period with a second line",
+      periodItem,
+      periodItem + "<li>12/9(水)</li>",
+    ],
+    ["a wrong weekday", "11/22(日)～", "11/22(月)～"],
+    [
+      "a calendar starting on another date",
+      'initialDate: "2026-11-22"',
+      'initialDate: "2026-11-23"',
+    ],
+    [
+      "two calendars",
+      '<div id="schedule">',
+      '<div id="schedule"><script>var c = { initialDate: "2026-11-22" };</script>',
+    ],
+    [
+      "a performance outside the period",
+      '{"start":"2026-12-02","title":"13:30"}',
+      '{"start":"2026-12-02","title":"13:30"},{"start":"2026-12-09","title":"13:30"}',
+    ],
+    [
+      "a timed calendar entry",
+      '{"start":"2026-12-02","title":"13:30"}',
+      '{"start":"2026-12-02T13:30","title":"13:30"}',
+    ],
+    ["a second main", "</main>", "</main><main></main>"],
+    [
+      "a second schedule",
+      "</main>",
+      '</main><div id="schedule"><ul><li>公演期間</li><li>1/1(金)～1/2(土)</li></ul></div>',
+    ],
+  ])("rejects the detail page with %s", (_, from, to) => {
+    const mutated = ARCHIVED_DETAIL.replace(from, to);
+    expect(mutated).not.toBe(ARCHIVED_DETAIL);
+    expect(() => readVpassDetail(mutated, archivedRow)).toThrow(
+      SourceParseFailure,
+    );
+  });
+
+  it.each([
+    ["the listing page", ARCHIVED_PAGE],
+    [
+      "the archived header without its detail",
+      ARCHIVED_DETAIL.slice(0, ARCHIVED_DETAIL.indexOf("<main ")),
+    ],
+    [
+      "a block page served with 200",
+      "<html><head><title>Forbidden</title></head><body><h1>403 Forbidden</h1></body></html>",
+    ],
+  ])("rejects %s as a detail page", (_, html) => {
+    expect(() => readVpassDetail(html, archivedRow)).toThrow(
+      SourceParseFailure,
+    );
+  });
+
+  it.each(["11月25日", "02月30日"])(
+    "rejects the deadline %s that has no unique year in the archived period",
+    (deadline) => {
+      expect(() =>
+        readVpassDetail(ARCHIVED_DETAIL, {
+          heading: archivedHeading,
+          status: `エントリー受付中：${deadline}まで`,
+        }),
+      ).toThrow(SourceParseFailure);
+    },
+  );
+
+  it("logs one detail-stage diagnostic when the detail cannot be read", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const mutated = ARCHIVED_DETAIL.replace("11/22(日)～", "11/22(月)～");
+    const fetcher = pages(
+      [
+        item(
+          [archivedStatus, "貸切公演"],
+          archivedHeading,
+          ["©宝塚歌劇"],
+          "detail/270472",
+        ),
+      ],
+      mutated,
+    );
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).rejects.toMatchObject({ name: "SourceParseFailure" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("Vpass page could not be read", {
+      sourceId: east.id,
+      stage: "detail",
+      ordinal: 1,
+      reason: "unsupported_format",
+      bytes: new TextEncoder().encode(mutated).byteLength,
+      contentHash: createHash("sha256").update(mutated).digest("hex"),
+      mains: 1,
+      articles: 0,
+      rows: 0,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/vpassticket|<|■/u);
   });
 });
