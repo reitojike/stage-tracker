@@ -12,13 +12,28 @@ import {
   CompactList,
   LinkButton,
   ListRow,
+  ListRowActions,
+  ListRowChevron,
+  ListRowOverlayLink,
   PageHeading,
   SectionHeading,
   StatePanel,
 } from "@stage-tracker/ui";
-import { classifyListReadResult, getEventWithOccurrences } from "@/lib/data";
-import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
+import {
+  classifyListReadResult,
+  getEventWithOccurrences,
+  listTicketOpportunitiesByEventId,
+} from "@/lib/data";
+import { formatTokyoCalendarDateRangeWithYearJa } from "@/lib/tokyo-format";
+import {
+  classifyBlock1,
+  READ_FAILURE_RETRY_HINT_JA,
+} from "@/app/_lib/read-state";
 import { resolveScreenNow } from "@/app/_lib/now";
+import {
+  formatMilestoneTypeJa,
+  formatMilestoneWhenJa,
+} from "@/app/_lib/ticket-milestone-format";
 import {
   CatalogFreshnessBadge,
   CatalogSourceCheckDetails,
@@ -31,6 +46,7 @@ import {
   buildCatalogEditHref,
   type CatalogSearchParams,
 } from "./_lib/backHref";
+import { buildEventTicketItems } from "./_lib/eventTickets";
 import {
   formatOccurrenceDateTime,
   formatOccurrenceDoors,
@@ -86,7 +102,10 @@ export default async function EventDetailPage({
       </div>
     );
   }
-  const eventReadResult = await getEventWithOccurrences(supabase, eventId);
+  const [eventReadResult, ticketsReadResult] = await Promise.all([
+    getEventWithOccurrences(supabase, eventId),
+    listTicketOpportunitiesByEventId(supabase, eventId),
+  ]);
 
   const eventState = classifyListReadResult(eventReadResult);
 
@@ -127,10 +146,18 @@ export default async function EventDetailPage({
   const focusOccurrenceId =
     typeof search.occurrence === "string" ? search.occurrence : null;
   const occurrences = eventDetail.occurrences;
+  const now = resolveScreenNow();
   const freshness = deriveCatalogFreshness(
     eventDetail.freshness,
-    resolveScreenNow().nowInstant,
+    now.nowInstant,
   );
+  const ticketsState = classifyBlock1(
+    ticketsReadResult,
+    (details) => buildEventTicketItems(details, now),
+    (items) => items.length === 0,
+  );
+  const hasClassification =
+    eventDetail.genre !== null || eventDetail.groups.length > 0;
 
   return (
     <div className={CONTENT_CLASS}>
@@ -158,7 +185,29 @@ export default async function EventDetailPage({
         ) : null}
       </header>
 
+      {hasClassification ? (
+        <div className="flex flex-wrap items-center gap-xs">
+          {eventDetail.genre !== null ? (
+            <Badge variant="outline">{eventDetail.genre.displayName}</Badge>
+          ) : null}
+          {eventDetail.groups.map((group) => (
+            <Badge key={group.id} variant="outline">
+              {group.displayName}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+
       <dl className="flex flex-col gap-xs">
+        <div className="flex flex-col gap-2xs">
+          <dt className="text-caption text-muted-foreground">開催期間</dt>
+          <dd className="text-body-sm text-foreground">
+            {formatTokyoCalendarDateRangeWithYearJa(
+              eventDetail.event.startsOn,
+              eventDetail.event.endsOn,
+            )}
+          </dd>
+        </div>
         {eventDetail.event.venue !== null ? (
           <div className="flex flex-col gap-2xs">
             <dt className="text-caption text-muted-foreground">会場</dt>
@@ -199,6 +248,113 @@ export default async function EventDetailPage({
         ) : null}
         <CatalogSourceCheckDetails sourceCheck={freshness.sourceCheck} />
       </dl>
+
+      <section
+        aria-labelledby="event-tickets-heading"
+        className="flex flex-col gap-sm"
+      >
+        <SectionHeading
+          id="event-tickets-heading"
+          className="flex items-baseline justify-between border-b-2 border-foreground pb-card-block"
+        >
+          チケット販売情報{" "}
+          {ticketsState.variant === "populated" ? (
+            <span className="font-normal text-muted-foreground">
+              {ticketsState.data.length}件
+            </span>
+          ) : ticketsState.variant === "empty" ? (
+            <span className="font-normal text-muted-foreground">0件</span>
+          ) : null}
+        </SectionHeading>
+        {ticketsState.variant === "populated" ? (
+          <CompactList>
+            {ticketsState.data.map((item) => (
+              <li key={item.id}>
+                <ListRow className="items-start justify-between hover:bg-muted">
+                  <ListRowOverlayLink
+                    href={item.href}
+                    aria-label={`${item.displayName}のチケット受付詳細`}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col gap-xs">
+                    <div className="flex flex-wrap items-center gap-xs">
+                      <p
+                        className={
+                          item.isEffectivelyCanceled
+                            ? "text-title font-medium leading-title text-muted-foreground line-through break-words"
+                            : "text-title font-medium leading-title text-foreground break-words"
+                        }
+                      >
+                        {item.displayName}
+                      </p>
+                      {item.statusBadge !== null ? (
+                        <Badge variant={item.statusBadge.variant}>
+                          {item.statusBadge.label}
+                        </Badge>
+                      ) : null}
+                      <CatalogFreshnessBadge mark={item.freshness.mark} />
+                    </div>
+                    {item.keyMilestones.length > 0 ? (
+                      <ul className="flex flex-col gap-2xs">
+                        {item.keyMilestones.map((milestone) => (
+                          <li
+                            key={milestone.id}
+                            className="text-body-sm text-muted-foreground"
+                          >
+                            {formatMilestoneTypeJa(milestone.milestoneType)}{" "}
+                            {formatMilestoneWhenJa(milestone)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-body-sm text-muted-foreground">
+                        受付の日程情報はありません
+                      </p>
+                    )}
+                    {item.targetScopeLabel !== null ? (
+                      <p className="text-caption text-muted-foreground">
+                        {item.targetScopeLabel}
+                      </p>
+                    ) : null}
+                    {item.officialHost !== null ? (
+                      <p className="text-caption text-muted-foreground break-words">
+                        公式サイト：{item.officialHost}
+                      </p>
+                    ) : null}
+                    {item.officialUrl !== null ? (
+                      <ListRowActions>
+                        <AnchorButton
+                          href={item.officialUrl}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          variant="link"
+                          size="xs"
+                        >
+                          公式情報
+                        </AnchorButton>
+                      </ListRowActions>
+                    ) : null}
+                  </div>
+                  <ListRowChevron />
+                </ListRow>
+              </li>
+            ))}
+          </CompactList>
+        ) : (
+          <StatePanel
+            variant={ticketsState.variant}
+            title={
+              ticketsState.variant === "empty"
+                ? "チケット販売情報はまだ登録されていません"
+                : ticketsState.variant === "unavailable"
+                  ? "チケット販売情報を確認できません"
+                  : "チケット販売情報を読み込めませんでした"
+            }
+            {...(ticketsState.variant === "error"
+              ? { description: READ_FAILURE_RETRY_HINT_JA }
+              : {})}
+          />
+        )}
+      </section>
 
       <section
         aria-labelledby="event-occurrences-heading"
