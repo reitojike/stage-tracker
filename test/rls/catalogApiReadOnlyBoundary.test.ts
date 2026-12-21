@@ -32,6 +32,7 @@ function getPgErrorCode(error: unknown): string | undefined {
 const EXPECTED_CATALOG_API_VIEWS = [
   'event_groups',
   'events',
+  'import_health',
   'occurrences',
   'ticket_opportunities',
   'ticket_opportunity_milestones',
