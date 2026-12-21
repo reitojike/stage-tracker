@@ -493,7 +493,10 @@ describe("listEventClassificationsByIds", () => {
     ]);
 
     expect(requestedUrl).not.toBeNull();
-    const url = requestedUrl as unknown as URL;
+    if (requestedUrl === null) {
+      throw new Error("events request was not captured");
+    }
+    const url: URL = requestedUrl;
     expect(url.searchParams.get("id")).toBe(`in.(${EVENT_A},${EVENT_B})`);
     expect(url.searchParams.get("select")).toBe(
       "id,genres(*),event_groups(group_id)",

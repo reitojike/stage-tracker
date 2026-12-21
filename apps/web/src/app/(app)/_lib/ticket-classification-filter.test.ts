@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/data/database.types";
 import { DEFAULT_CATALOG_FILTER_SELECTION } from "../catalog/_lib/catalog-filters";
 import {
@@ -25,11 +25,21 @@ vi.mock("@/lib/data", async (original) => ({
   listEventClassificationsByIds: mocks.classifications,
 }));
 
-const SUPABASE = {} as SupabaseClient<Database>;
+const SUPABASE: SupabaseClient<Database> = createClient<Database>(
+  "https://example-project.supabase.test",
+  "anon-key",
+  { auth: { persistSession: false, autoRefreshToken: false } },
+);
 
-const ROWS = (
-  Object.keys(FIXTURE_EVENT_IDS) as (keyof typeof FIXTURE_EVENT_IDS)[]
-).map((key) => ({
+const FIXTURE_KEYS = [
+  "hana",
+  "tsuki",
+  "kabukiza",
+  "idol",
+  "unclassified",
+] as const;
+
+const ROWS = FIXTURE_KEYS.map((key) => ({
   key,
   eventId: FIXTURE_EVENT_IDS[key],
   eventVenue: FIXTURE_EVENT_VENUES[key],
