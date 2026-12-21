@@ -191,6 +191,9 @@ describe("Google Calendar ICS adapter", () => {
       "18:30",
     ],
     ["a Japanese 開場/開演 pair", "開場/開演 17:30/18:00", "17:30", "18:00"],
+    ["OP and ST abbreviations", "OP 16:00 / ST 16:20", "16:00", "16:20"],
+    ["an OP/ST clock pair", "OP/ST 16:00/16:20", "16:00", "16:20"],
+    ["an ST without OP", "ST 17:00", null, "17:00"],
     [
       "an OPEN/START pair with a stated START",
       "OPEN/START 18:00/18:30\\n開演18:30",
@@ -227,6 +230,9 @@ describe("Google Calendar ICS adapter", () => {
     ["a tentative Japanese 開場", "開場18:00 予定/開演18:30"],
     ["a tentative OPEN in a clock pair", "OPEN/START 18:00(予定)/18:30"],
     ["a tentative START in a clock pair", "OPEN/START 18:00/18:30(予定)"],
+    ["a tentative OP", "OP 16:00(予定) / ST 16:20"],
+    ["a tentative ST", "OP 16:00 / ST 16:20(予定)"],
+    ["two different ST times", "OP 12:00 / ST 12:30\\nOP 18:00 / ST 18:30"],
     [
       "a clock pair conflicting with a single START",
       "OPEN/START 18:00/18:30\\nSTART 19:00",

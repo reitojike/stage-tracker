@@ -323,15 +323,16 @@ const LIVE_SUMMARY =
 const PLACEHOLDER_SUMMARY = /予定/u;
 const PLANNED_LIVE_SUMMARY = /ライブ予定/u;
 const START_CLOCK =
-  /(?<![A-Za-z])(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開演|START|ST)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const DOORS_CLOCK =
-  /(?<![A-Za-z])(?:開場|OPEN)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開場|OPEN|OP)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 /**
- * `OPEN/START 18:00/18:30` (or `開場/開演 …`) pairs the two labels with two
- * clocks in order, so the first clock is the OPEN and the second the START.
+ * `OPEN/START 18:00/18:30` (or `開場/開演 …`, or the abbreviated
+ * `OP/ST …`) pairs the two labels with two clocks in order, so the first
+ * clock is the OPEN and the second the START.
  */
 const PAIRED_CLOCKS =
-  /(?<![A-Za-z])(?:開場|OPEN)\s*[/／]\s*(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?\s*[/／]\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開場|OPEN|OP)\s*[/／]\s*(?:開演|START|ST)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?\s*[/／]\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const PART_PREFIX =
   /^(?:昼[〜~]夕|昼|夜|夕方|夕|朝|深夜|終日)(?:予定)?(?:\s+|$)/u;
 
