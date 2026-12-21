@@ -363,9 +363,7 @@ describe("WordPress Tribe Events family adapter", () => {
     const acquireWith = async (changed: Record<string, unknown>) => {
       const adapter = createWordpressTribeEventsAdapter(async (_source, url) =>
         document(url, {
-          events: [
-            { ...event(kyurushite.allowedOrigin, 1368), ...changed },
-          ],
+          events: [{ ...event(kyurushite.allowedOrigin, 1368), ...changed }],
           total: 1,
           total_pages: 1,
         }),

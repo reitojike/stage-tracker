@@ -242,8 +242,7 @@ function overviewClocks(region: string): BodyClock[] | null {
     if (bound.has(index)) return;
     const clock = clockSpans.find(
       (span) =>
-        !claimed.has(span.at) &&
-        /^\s*$/u.test(text.slice(span.end, label.at)),
+        !claimed.has(span.at) && /^\s*$/u.test(text.slice(span.end, label.at)),
     );
     if (clock === undefined) return;
     claimed.add(clock.at);
@@ -293,7 +292,7 @@ function bodyFacts(
   endsOn: string,
 ): {
   readonly venue: string | null;
-  readonly occurrences: readonly {
+  readonly occurrences: {
     readonly doorsAt: string | null;
     readonly startsAt: string;
     readonly endsAt: null;
