@@ -404,15 +404,24 @@ function parseDetail(
   };
 }
 
-function groupFor(source: OfficialSourceDefinition) {
+function classificationFor(source: OfficialSourceDefinition) {
   if (source.id === "event.cynhn.calendar") {
-    return [{ key: "cynhn", displayName: "CYNHN" }];
+    return {
+      genre: "idol",
+      groups: [{ key: "cynhn", displayName: "CYNHN" }],
+    };
   }
   if (source.id === "event.meme-tokyo.calendar") {
-    return [{ key: "meme-tokyo", displayName: "MEME TOKYO." }];
+    return {
+      genre: "idol",
+      groups: [{ key: "meme-tokyo", displayName: "MEME TOKYO." }],
+    };
   }
   if (source.id === "event.arcana-project.calendar") {
-    return [{ key: "arcana-project", displayName: "ARCANA PROJECT" }];
+    return {
+      genre: "idol",
+      groups: [{ key: "arcana-project", displayName: "ARCANA PROJECT" }],
+    };
   }
   return undefined;
 }
@@ -429,7 +438,7 @@ export function createSkiyakiCalendarAdapter(
       // The cap covers every month read in this scan, not each page.
       if (facts.length > MAX_DETAILS_PER_SCAN)
         throw new SourceParseFailure(calendar.indexUrl, "request_limit");
-      const groups = groupFor(source);
+      const classification = classificationFor(source);
       const drafts: EventAcquisitionDraft[] = [];
       for (
         let offset = 0;
@@ -454,7 +463,12 @@ export function createSkiyakiCalendarAdapter(
                 endsOn: fact.endsOn,
                 // A single summary time is not projected onto every day.
                 occurrences: singleDay ? [...parsed.occurrences] : [],
-                ...(groups === undefined ? {} : { groups }),
+                ...(classification === undefined
+                  ? {}
+                  : {
+                      genre: classification.genre,
+                      groups: classification.groups,
+                    }),
               };
               return {
                 candidateKind: "event",

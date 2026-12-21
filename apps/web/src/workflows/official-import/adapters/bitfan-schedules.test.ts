@@ -95,6 +95,7 @@ describe("Bitfan schedules adapter", () => {
         startsOn: "2026-12-31",
         endsOn: "2027-01-01",
         occurrences: [],
+        genre: "idol",
         groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
       },
     });

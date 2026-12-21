@@ -62,6 +62,7 @@ describe("WordPress Tribe Events family adapter", () => {
         startsOn: "2026-10-10",
         endsOn: "2026-10-10",
         occurrences: [],
+        genre: "idol",
         groups: [{ key: groupKey, displayName: groupName }],
       });
     },

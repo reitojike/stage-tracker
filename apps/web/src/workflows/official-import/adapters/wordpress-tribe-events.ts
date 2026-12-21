@@ -69,12 +69,18 @@ function text(value: string): string {
   return normalizedText(parseHtml(value));
 }
 
-function groupFor(source: OfficialSourceDefinition) {
+function classificationFor(source: OfficialSourceDefinition) {
   if (source.id === "event.kyurushite.schedule") {
-    return { key: "kyurushite", displayName: "きゅるりんってしてみて" };
+    return {
+      genre: "idol",
+      group: { key: "kyurushite", displayName: "きゅるりんってしてみて" },
+    };
   }
   if (source.id === "event.chumtoto.schedule") {
-    return { key: "chumtoto", displayName: "ChumToto" };
+    return {
+      genre: "idol",
+      group: { key: "chumtoto", displayName: "ChumToto" },
+    };
   }
   throw new SourceParseFailure();
 }
@@ -102,6 +108,7 @@ function draftFor(
   const occurrences = event.all_day
     ? []
     : [{ doorsAt: null, startsAt: start.at, endsAt: end.at }];
+  const classification = classificationFor(source);
   const proposal = {
     sourceKey: `tribe:${new URL(source.canonicalUrl).hostname}:${event.id}`,
     title,
@@ -110,7 +117,8 @@ function draftFor(
     startsOn: start.date,
     endsOn: end.date,
     occurrences,
-    groups: [groupFor(source)],
+    genre: classification.genre,
+    groups: [classification.group],
   };
   return {
     candidateKind: "event",
@@ -134,7 +142,7 @@ export function createWordpressTribeEventsAdapter(
     async acquire(source): Promise<readonly EventAcquisitionDraft[]> {
       if (source.extractor !== "wordpress_tribe_events")
         throw new SourceParseFailure(source.canonicalUrl);
-      withSourceParsePage(source.canonicalUrl, () => groupFor(source));
+      withSourceParsePage(source.canonicalUrl, () => classificationFor(source));
       const initial = new URL(API_PATH, source.canonicalUrl);
       initial.searchParams.set("per_page", "50");
       let next: string | null = initial.toString();
