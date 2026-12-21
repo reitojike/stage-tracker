@@ -16,6 +16,7 @@ export interface MonthCalendarProps {
   readonly viewModel: MonthCalendarViewModel;
   readonly selectedDate: TokyoCalendarDate | null;
   readonly today: TokyoCalendarDate;
+  readonly query?: string;
 }
 
 /**
@@ -28,6 +29,7 @@ export function MonthCalendar({
   viewModel,
   selectedDate,
   today,
+  query = "",
 }: MonthCalendarProps) {
   return (
     <MonthGrid<DayCellViewModel, WeekViewModel>
@@ -79,7 +81,7 @@ export function MonthCalendar({
             inCurrentMonth={day.inCurrentMonth}
             role={day.role}
             columnIndex={columnIndex}
-            href={catalogDayHref(day.date)}
+            href={catalogDayHref(day.date, query)}
             ariaLabel={labelParts.join("、")}
             isToday={isToday}
             isSelected={isSelected}
@@ -136,6 +138,8 @@ export function MonthCalendar({
                           hidden.eventId,
                           viewModel.month,
                           selectedDate,
+                          undefined,
+                          query,
                         )}
                         className="font-performance underline hover:text-foreground"
                         title={title}
