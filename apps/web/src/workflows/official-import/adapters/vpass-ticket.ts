@@ -11,8 +11,10 @@ import {
   attribute,
   descendants,
   elementName,
+  hasClass,
   normalizedText,
   parseHtml,
+  type HtmlNode,
 } from "./html";
 import { fetchOfficialHtml, type OfficialHtmlFetcher } from "./http";
 import {
@@ -36,68 +38,167 @@ interface Listing {
   };
 }
 
-// The fixture uses semantic HTML solely to group observed lines.
-export function readVpassListing(html: string) {
-  const document = parseHtml(html);
-  const items = descendants(document, (node) => elementName(node) === "li");
-  const text = normalizedText(document);
+type Slot = "label" | "heading" | "note" | "list" | "invalid" | "other";
+
+// Labels shown beside the reception status. Anything else is unknown markup.
+const ROW_LABELS = new Set(["貸切公演"]);
+// Notes are free text (credits change per production) but must not carry a
+// second heading or any reception/deadline wording that could compete with
+// the status label.
+const STATUS_WORDING = /■|受付|締切|エントリー/u;
+
+function isRow(node: HtmlNode) {
+  return elementName(node) === "article" && hasClass(node, "eventItem");
+}
+
+/** Visible text nodes below `node`, skipping script/style/template bodies. */
+function visibleText(
+  node: HtmlNode,
+  slot: (element: HtmlNode, inherited: Slot) => Slot | "skip",
+  inherited: Slot = "other",
+  out: { slot: Slot; text: string }[] = [],
+) {
+  const name = elementName(node);
+  if (name === "script" || name === "style" || name === "template") return out;
+  if (node.nodeName === "#text") {
+    const text = normalizedText(node);
+    if (text) out.push({ slot: inherited, text });
+    return out;
+  }
+  const own = name ? slot(node, inherited) : inherited;
+  if (own === "skip") return out;
+  if ("childNodes" in node)
+    for (const child of node.childNodes) visibleText(child, slot, own, out);
+  return out;
+}
+
+function count(texts: { text: string }[], pattern: RegExp) {
+  return texts.reduce(
+    (total, { text }) => total + (text.match(pattern)?.length ?? 0),
+    0,
+  );
+}
+
+function readRow(item: HtmlNode): Listing {
+  const links = descendants(item, (node) => elementName(node) === "a");
+  const labelLists = descendants(item, (node) => elementName(node) === "ul");
+  const headingNodes = descendants(item, (node) => elementName(node) === "h3");
+  const labelList = labelLists[0];
   if (
-    (text.match(/■/gu) ?? []).length !== items.length ||
-    (text.match(/受付/gu) ?? []).length !== items.length ||
-    !items.length
+    links.length > 1 ||
+    labelLists.length !== 1 ||
+    !labelList ||
+    !hasClass(labelList, "iconList") ||
+    headingNodes.length !== 1
   )
     throw new SourceParseFailure();
-  const rows: Listing[] = items.map((item) => {
-    const lines = descendants(item, (node) => node.nodeName === "#text")
-      .map(normalizedText)
-      .filter(Boolean);
-    const headings = lines.filter((line) => line.startsWith("■"));
-    const statuses = lines.filter((line) => line.includes("受付"));
-    const heading = headings[0];
-    const status = statuses[0];
-    if (headings.length !== 1 || !heading || statuses.length !== 1 || !status)
-      throw new SourceParseFailure();
-    const notes = lines.filter((line) => line !== heading && line !== status);
-    if (
-      notes.some(
-        (note) =>
-          ![
-            "貸切公演",
-            "☆貸切公演好評につき、他日時での追加販売！",
-            "©宝塚歌劇",
-            "※写真は公演内容とは異なります",
-          ].includes(note),
-      )
-    )
-      throw new SourceParseFailure();
-    const links = descendants(item, (node) => elementName(node) === "a");
-    if (links.length > 1) throw new SourceParseFailure();
-    return {
-      heading,
-      status,
-      notes,
-      detailHref: links[0] ? attribute(links[0], "href") : null,
-    };
+  // Every visible line of a row must sit in a known slot: a status/label
+  // badge (`ul.iconList > li`), the single `h3` heading, or a `p` note.
+  const texts = visibleText(item, (element, inherited) => {
+    const name = elementName(element);
+    if (name === "ul") return inherited === "other" ? "list" : "invalid";
+    if (name === "li") return inherited === "list" ? "label" : "invalid";
+    if (name === "h3") return inherited === "other" ? "heading" : "invalid";
+    if (name === "p") return inherited === "other" ? "note" : "invalid";
+    return inherited;
   });
+  if (
+    texts.some(
+      ({ slot }) => slot === "other" || slot === "list" || slot === "invalid",
+    )
+  )
+    throw new SourceParseFailure();
+  const labels = texts.filter(({ slot }) => slot === "label");
+  const headings = texts.filter(({ slot }) => slot === "heading");
+  const notes = texts
+    .filter(({ slot }) => slot === "note")
+    .map(({ text }) => text);
+  const statuses = labels.filter(({ text }) => text.includes("受付"));
+  const heading = headings[0]?.text;
+  const status = statuses[0]?.text;
+  if (
+    headings.length !== 1 ||
+    !heading ||
+    !heading.startsWith("■") ||
+    (heading.match(/■/gu) ?? []).length !== 1 ||
+    heading.includes("受付") ||
+    statuses.length !== 1 ||
+    !status ||
+    (status.match(/受付/gu) ?? []).length !== 1 ||
+    status.includes("■") ||
+    labels.some(({ text }) => text !== status && !ROW_LABELS.has(text)) ||
+    notes.some((note) => STATUS_WORDING.test(note))
+  )
+    throw new SourceParseFailure();
+  return {
+    heading,
+    status,
+    notes: [
+      ...labels.map(({ text }) => text).filter((text) => text !== status),
+      ...notes,
+    ],
+    detailHref: links[0] ? attribute(links[0], "href") : null,
+  };
+}
+
+/**
+ * Reads the listing from the whole category page.
+ *
+ * Row evidence (Internet Archive snapshot of 2026-07-13, see the test fixture
+ * `__fixtures__/vpass-east-20260713/`): the page has exactly one `<main>`, and
+ * every offer is an `article.eventItem` inside it holding one link, one
+ * `ul.iconList` of badges (one of which is the reception status), one `h3`
+ * heading starting with "■", and `p` notes. Header, navigation, banners,
+ * breadcrumb and footer are outside `<main>` and are not listing rows, so
+ * their `li` elements are ignored. In exchange the page must not show a "■"
+ * heading or an `article` anywhere outside those rows, and `<main>` may hold
+ * nothing but the rows and an optional single "もっと見る" control.
+ */
+export function readVpassListing(html: string) {
+  const document = parseHtml(html);
+  const mains = descendants(document, (node) => elementName(node) === "main");
+  const main = mains[0];
+  if (mains.length !== 1 || !main) throw new SourceParseFailure();
+  const items = descendants(main, isRow);
+  if (
+    !items.length ||
+    descendants(document, (node) => elementName(node) === "article").length !==
+      items.length ||
+    items.some((item) => descendants(item, isRow).length !== 1)
+  )
+    throw new SourceParseFailure();
+  const rows = items.map(readRow);
+
+  const outsideMain = visibleText(document, (element, inherited) =>
+    element === main ? "skip" : inherited,
+  );
+  const inMain = visibleText(main, () => "other");
+  const besideRows = visibleText(main, (element, inherited) =>
+    isRow(element) ? "skip" : inherited,
+  ).map(({ text }) => text);
+  if (
+    count(outsideMain, /■/gu) !== 0 ||
+    count(inMain, /■/gu) !== items.length ||
+    count(inMain, /受付/gu) !== items.length
+  )
+    throw new SourceParseFailure();
+  // Only the continuation control may occur beside the listing rows.
+  const moreCount = count(inMain, /もっと見る/gu);
+  if (
+    moreCount > 1 ||
+    besideRows.join("") !== (moreCount === 1 ? "もっと見る" : "")
+  )
+    throw new SourceParseFailure();
+  // The live control is a script-driven `div` without a URL; only an `a` with
+  // an `href` yields a continuation the adapter can follow.
   const more = descendants(
-    document,
+    main,
     (node) =>
       elementName(node) === "a" && normalizedText(node) === "もっと見る",
   );
-  const count = text.match(/もっと見る/gu)?.length ?? 0;
-  // Only the continuation label may occur outside the listing rows.
-  const outside: string[] = [];
-  function readOutside(node: typeof document) {
-    if (elementName(node) === "li") return;
-    if (node.nodeName === "#text") outside.push(normalizedText(node));
-    if ("childNodes" in node) node.childNodes.forEach(readOutside);
-  }
-  readOutside(document);
-  if (count > 1 || outside.join("") !== (count === 1 ? "もっと見る" : ""))
-    throw new SourceParseFailure();
   return {
     rows,
-    hasMore: count === 1,
+    hasMore: moreCount === 1,
     nextHref: more[0] ? attribute(more[0], "href") : null,
   };
 }
@@ -171,6 +272,62 @@ function readDetail(html: string, row: Listing) {
   return { title, venue, startsOn, endsOn, deadlineYear };
 }
 
+type VpassFailureStage = "listing" | "row" | "continuation" | "detail";
+
+/**
+ * Minimal production diagnostic for parse failures (Issue 1153).
+ *
+ * A parse failure is only reachable after the shared fetcher accepted the
+ * response, i.e. a 2xx status (after allowed redirects) with a `text/html`
+ * Content-Type; anything else is a `SourceFetchFailure`. The log adds what the
+ * run record cannot show: which step rejected the page, its size and hash, and
+ * how many listing rows the parser saw. It never logs the body or any URL
+ * (`safeFailureUrl` intentionally does not admit Vpass pages).
+ */
+function diagnoseParseFailure<T>(
+  source: OfficialSourceDefinition,
+  page: Awaited<ReturnType<OfficialHtmlFetcher>>,
+  ordinal: number,
+  stage: () => VpassFailureStage,
+  parse: () => T,
+): T {
+  try {
+    return parse();
+  } catch (error) {
+    if (error instanceof SourceParseFailure) {
+      let mains = -1;
+      let articles = -1;
+      let rows = -1;
+      try {
+        const document = parseHtml(page.body);
+        mains = descendants(
+          document,
+          (node) => elementName(node) === "main",
+        ).length;
+        articles = descendants(
+          document,
+          (node) => elementName(node) === "article",
+        ).length;
+        rows = descendants(document, isRow).length;
+      } catch {
+        // Keep the counts unknown; the original failure is what matters.
+      }
+      console.error("Vpass page could not be read", {
+        sourceId: source.id,
+        stage: stage(),
+        ordinal,
+        reason: error.reason,
+        bytes: new TextEncoder().encode(page.body).byteLength,
+        contentHash: page.contentHash,
+        mains,
+        articles,
+        rows,
+      });
+    }
+    throw error;
+  }
+}
+
 async function loadListing(
   source: OfficialSourceDefinition,
   fetcher: OfficialHtmlFetcher,
@@ -191,28 +348,40 @@ async function loadListing(
   while (true) {
     visited.add(page.url);
     hash.update(page.contentHash);
-    const next = withSourceParsePage(page.url, () => {
-      const listing = readVpassListing(page.body);
-      for (const row of listing.rows) {
-        if (!/^■[^■[\]]+ \[東京\]$/u.test(row.heading))
-          throw new SourceParseFailure();
+    const current = page;
+    let stage: VpassFailureStage = "listing";
+    const next = withSourceParsePage(current.url, () =>
+      diagnoseParseFailure(
+        source,
+        current,
+        visited.size,
+        () => stage,
+        () => {
+          const listing = readVpassListing(current.body);
+          stage = "row";
+          for (const row of listing.rows) {
+            if (!/^■[^■[\]]+ \[東京\]$/u.test(row.heading))
+              throw new SourceParseFailure();
 
-        if (row.status !== "受付終了") {
-          if (!/^エントリー受付中：\d{2}月\d{2}日まで$/u.test(row.status))
-            throw new SourceParseFailure();
-        }
-        if (row.status !== "受付終了" || row.detailHref) {
-          row.detailHref = allowedLink(source, page.url, row.detailHref);
-        }
-        rows.push(row);
-      }
-      if (!listing.hasMore) return null;
-      const url = allowedLink(source, page.url, listing.nextHref);
-      if (visited.size >= MAX_LIST_PAGES)
-        throw new SourceParseFailure(page.url, "request_limit");
-      if (visited.has(url)) throw new SourceParseFailure();
-      return url;
-    });
+            if (row.status !== "受付終了") {
+              if (!/^エントリー受付中：\d{2}月\d{2}日まで$/u.test(row.status))
+                throw new SourceParseFailure();
+            }
+            if (row.status !== "受付終了" || row.detailHref) {
+              row.detailHref = allowedLink(source, current.url, row.detailHref);
+            }
+            rows.push(row);
+          }
+          if (!listing.hasMore) return null;
+          stage = "continuation";
+          const url = allowedLink(source, current.url, listing.nextHref);
+          if (visited.size >= MAX_LIST_PAGES)
+            throw new SourceParseFailure(current.url, "request_limit");
+          if (visited.has(url)) throw new SourceParseFailure();
+          return url;
+        },
+      ),
+    );
     if (!next) break;
     page = await fetcher(source, next);
     if (visited.has(page.url)) throw new SourceParseFailure(page.url);
@@ -231,7 +400,13 @@ async function loadListing(
     const detail = await fetcher(source, row.detailHref);
     hash.update(detail.contentHash);
     row.published = withSourceParsePage(detail.url, () =>
-      readDetail(detail.body, row),
+      diagnoseParseFailure(
+        source,
+        detail,
+        open.indexOf(row) + 1,
+        () => "detail",
+        () => readDetail(detail.body, row),
+      ),
     );
   }
   return {
