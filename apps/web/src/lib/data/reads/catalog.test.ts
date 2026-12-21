@@ -1,7 +1,11 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
-import { groupIdSchema, tokyoCalendarDateSchema } from "@stage-tracker/domain";
+import {
+  eventIdSchema,
+  groupIdSchema,
+  tokyoCalendarDateSchema,
+} from "@stage-tracker/domain";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
 import {
@@ -9,6 +13,7 @@ import {
   listCatalogGroups,
   listCatalogVenues,
   listEventCatalogInRange,
+  listEventClassificationsByIds,
   listGroupsByIds,
 } from "./catalog";
 
@@ -437,5 +442,117 @@ describe("listGroupsByIds", () => {
         true,
       );
     }
+  });
+});
+
+describe("listEventClassificationsByIds", () => {
+  const EVENT_A = eventIdSchema.parse("11111111-1111-4111-8111-111111111111");
+  const EVENT_B = eventIdSchema.parse("22222222-2222-4222-8222-222222222222");
+
+  it("returns an empty result without a request when given no ids", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () => {
+        throw new Error("should not be called");
+      }),
+    );
+
+    const result = await listEventClassificationsByIds(createTestClient(), []);
+
+    expect(result).toEqual({ ok: true, value: [] });
+  });
+
+  it("maps explicit genre / group classification and keeps unclassified events unclassified", async () => {
+    let requestedUrl: URL | null = null;
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        requestedUrl = new URL(request.url);
+        return HttpResponse.json(
+          [
+            {
+              id: EVENT_A,
+              genres: {
+                id: "33333333-3333-4333-8333-333333333333",
+                key: "takarazuka",
+                display_name: "宝塚",
+                sort_order: 1,
+              },
+              event_groups: [
+                { group_id: "44444444-4444-4444-8444-444444444444" },
+              ],
+            },
+            { id: EVENT_B, genres: null, event_groups: [] },
+          ],
+          { status: 200, headers: { "content-range": "0-1/2" } },
+        );
+      }),
+    );
+
+    const result = await listEventClassificationsByIds(createTestClient(), [
+      EVENT_A,
+      EVENT_B,
+    ]);
+
+    expect(requestedUrl).not.toBeNull();
+    if (requestedUrl === null) {
+      throw new Error("events request was not captured");
+    }
+    const url: URL = requestedUrl;
+    expect(url.searchParams.get("id")).toBe(`in.(${EVENT_A},${EVENT_B})`);
+    expect(url.searchParams.get("select")).toBe(
+      "id,genres(*),event_groups(group_id)",
+    );
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        {
+          eventId: EVENT_A,
+          genre: {
+            id: "33333333-3333-4333-8333-333333333333",
+            key: "takarazuka",
+            displayName: "宝塚",
+            sortOrder: 1,
+          },
+          groupIds: ["44444444-4444-4444-8444-444444444444"],
+        },
+        { eventId: EVENT_B, genre: null, groupIds: [] },
+      ],
+    });
+  });
+
+  it("classifies a failure response as failure instead of empty", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json(
+          { message: "internal error", details: "", hint: "", code: "XX000" },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    const result = await listEventClassificationsByIds(createTestClient(), [
+      EVENT_A,
+    ]);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe("failure");
+    }
+  });
+
+  it("fails closed on an invalid group id instead of dropping it", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json(
+          [{ id: EVENT_A, genres: null, event_groups: [{ group_id: "bad" }] }],
+          { status: 200, headers: { "content-range": "0-0/1" } },
+        ),
+      ),
+    );
+
+    const result = await listEventClassificationsByIds(createTestClient(), [
+      EVENT_A,
+    ]);
+
+    expect(result.ok).toBe(false);
   });
 });

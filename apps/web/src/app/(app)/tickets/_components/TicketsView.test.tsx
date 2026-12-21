@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { formatMilestoneTypeJa } from "@/app/_lib/ticket-milestone-format";
 import {
   eventIdSchema,
@@ -14,6 +15,12 @@ import {
 import type { BlockState } from "@/app/_lib/read-state";
 import type { TicketsTimelineState } from "../_lib/tickets-loader";
 import { TicketsView } from "./TicketsView";
+import {
+  CLASSIFICATION_FILTER,
+  FIXTURE_EVENT_IDS,
+  FIXTURE_EVENT_VENUES,
+  NO_FILTER_SELECTION_OPTIONS,
+} from "../../_lib/__fixtures__/classification-filter";
 
 const TODAY = tokyoCalendarDateSchema.parse("2026-03-01");
 
@@ -27,6 +34,9 @@ function row(
     isEffectivelyCanceled: boolean;
     sourceUrl: string | null;
     freshness: CatalogFreshness;
+    eventId: string;
+    eventTitle: string;
+    eventVenue: string | null;
   }> = {},
 ) {
   const {
@@ -42,7 +52,9 @@ function row(
       overrides.opportunityId ?? "44444444-4444-4444-8444-444444444444",
     ),
     displayName,
-    eventId: eventIdSchema.parse("22222222-2222-4222-8222-222222222222"),
+    eventId: eventIdSchema.parse(
+      overrides.eventId ?? "22222222-2222-4222-8222-222222222222",
+    ),
     milestone: ticketOpportunityMilestoneSchema.parse({
       id: ticketOpportunityMilestoneIdSchema.parse(
         overrides.milestoneId ?? "55555555-5555-4555-8555-555555555555",
@@ -59,8 +71,9 @@ function row(
     sortInstant: instantSchema.parse("2026-03-10T10:00:00.000Z"),
     isPostFinalRetainedHistory,
     isEffectivelyCanceled,
-    eventTitle: "テスト公演",
-    eventVenue: "テスト劇場",
+    eventTitle: overrides.eventTitle ?? "テスト公演",
+    eventVenue:
+      overrides.eventVenue === undefined ? "テスト劇場" : overrides.eventVenue,
     targetScope: "event_wide",
     targetOccurrences: [],
     sourceUrl,
@@ -77,7 +90,13 @@ const POPULATED: BlockState<TicketsTimelineState> = {
 
 describe("TicketsView", () => {
   it("gives each current Opportunity row a stable Home deep-link target", () => {
-    render(<TicketsView today={TODAY} state={POPULATED} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={POPULATED}
+      />,
+    );
 
     expect(
       document.getElementById(
@@ -87,7 +106,13 @@ describe("TicketsView", () => {
   });
 
   it("exposes URL-backed filters and marks the current view", () => {
-    render(<TicketsView today={TODAY} state={POPULATED} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={POPULATED}
+      />,
+    );
 
     expect(screen.getByRole("link", { name: "今後" })).toHaveAttribute(
       "aria-current",
@@ -100,7 +125,13 @@ describe("TicketsView", () => {
   });
 
   it("renders the empty state copy", () => {
-    render(<TicketsView today={TODAY} state={{ variant: "empty" }} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={{ variant: "empty" }}
+      />,
+    );
     expect(
       screen.getByText("今後の抽選・販売スケジュールはありません"),
     ).toBeInTheDocument();
@@ -108,7 +139,12 @@ describe("TicketsView", () => {
 
   it("uses neutral date wording for an empty past view", () => {
     render(
-      <TicketsView today={TODAY} view="past" state={{ variant: "empty" }} />,
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        view="past"
+        state={{ variant: "empty" }}
+      />,
     );
 
     expect(
@@ -118,7 +154,13 @@ describe("TicketsView", () => {
   });
 
   it("renders the error state as an alert with a generic retry hint (never a raw message)", () => {
-    render(<TicketsView today={TODAY} state={{ variant: "error" }} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={{ variant: "error" }}
+      />,
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "チケット情報を読み込めませんでした",
     );
@@ -128,7 +170,13 @@ describe("TicketsView", () => {
   });
 
   it("renders the unavailable state distinctly from error", () => {
-    render(<TicketsView today={TODAY} state={{ variant: "unavailable" }} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={{ variant: "unavailable" }}
+      />,
+    );
     expect(
       screen.getByText("チケット情報を確認できません"),
     ).toBeInTheDocument();
@@ -136,13 +184,25 @@ describe("TicketsView", () => {
   });
 
   it("groups populated rows by month", () => {
-    render(<TicketsView today={TODAY} state={POPULATED} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={POPULATED}
+      />,
+    );
     expect(screen.getByText("2026年3月")).toBeInTheDocument();
     expect(screen.getByText("販売開始")).toBeInTheDocument();
   });
 
   it("provides official-source access for a renderable source URL", () => {
-    render(<TicketsView today={TODAY} state={POPULATED} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={POPULATED}
+      />,
+    );
 
     expect(screen.getByRole("link", { name: "公式情報" })).toHaveAttribute(
       "href",
@@ -170,7 +230,13 @@ describe("TicketsView", () => {
     };
     const before = structuredClone(state);
 
-    render(<TicketsView today={TODAY} state={state} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={state}
+      />,
+    );
 
     expect(
       screen.getByText(formatMilestoneTypeJa("result_announcement")),
@@ -186,6 +252,7 @@ describe("TicketsView", () => {
     const host = `${"a".repeat(63)}.example.com`;
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         state={{
           variant: "populated",
@@ -207,6 +274,7 @@ describe("TicketsView", () => {
   it("does not render a source hostname for an unrenderable URL", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         state={{
           variant: "populated",
@@ -231,6 +299,7 @@ describe("TicketsView", () => {
   it("keeps similarly named same-day opportunities distinct and shows each source host", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         state={{
           variant: "populated",
@@ -279,6 +348,7 @@ describe("TicketsView", () => {
     (_caseName, sourceUrl) => {
       render(
         <TicketsView
+          filter={NO_FILTER_SELECTION_OPTIONS}
           today={TODAY}
           state={{
             variant: "populated",
@@ -304,6 +374,7 @@ describe("TicketsView", () => {
     try {
       render(
         <TicketsView
+          filter={NO_FILTER_SELECTION_OPTIONS}
           today={TODAY}
           state={{
             variant: "populated",
@@ -363,6 +434,7 @@ describe("TicketsView", () => {
   it("labels a retained application-close row 受付終了", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         view="past"
         state={{
@@ -389,6 +461,7 @@ describe("TicketsView", () => {
   it("prioritizes 中止 over retained history", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         view="past"
         state={{
@@ -418,6 +491,7 @@ describe("TicketsView", () => {
   it("shows 中止 on a canceled row", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         state={{
           variant: "populated",
@@ -443,6 +517,7 @@ describe("TicketsView", () => {
   it("labels a retained sale-start row 過去 instead of 受付終了", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         today={TODAY}
         view="past"
         state={{
@@ -489,7 +564,13 @@ describe("販売機会名の表示（PR #381 review）", () => {
       },
     };
 
-    render(<TicketsView today={TODAY} state={state} />);
+    render(
+      <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
+        today={TODAY}
+        state={state}
+      />,
+    );
 
     // 種別と日時だけでは 2 行が同一に見える。販売機会名がその唯一の
     // 判別材料なので、両方が実際に描画されていることを確認する。
@@ -500,6 +581,7 @@ describe("販売機会名の表示（PR #381 review）", () => {
     function renderRows(rows: ReturnType<typeof row>[], today = TODAY) {
       render(
         <TicketsView
+          filter={NO_FILTER_SELECTION_OPTIONS}
           today={today}
           state={{
             variant: "populated",
@@ -612,6 +694,7 @@ describe("TicketsView freshness (Issue #1142)", () => {
   ] as const)("shows the %s mark on the receipt row", (mark, label) => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         state={populated({ mark, sourceCheck: null })}
         today={TODAY}
       />,
@@ -622,6 +705,7 @@ describe("TicketsView freshness (Issue #1142)", () => {
   it("shows no mark and no check line without freshness signals", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         state={populated({ mark: null, sourceCheck: null })}
         today={TODAY}
       />,
@@ -634,6 +718,7 @@ describe("TicketsView freshness (Issue #1142)", () => {
   it("labels the last check as the official comparison day", () => {
     render(
       <TicketsView
+        filter={NO_FILTER_SELECTION_OPTIONS}
         state={populated({
           mark: null,
           sourceCheck: {
@@ -651,5 +736,274 @@ describe("TicketsView freshness (Issue #1142)", () => {
         "出典：www1.ticket-web-shochiku.com・最終確認日（公式と照合した日）：2026年2月28日(土)",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("TicketsView classification filter (Issue #1140)", () => {
+  const FILTER_STORAGE_KEY = "stage-tracker:tickets-filter:v1";
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function fixtureRow(
+    key: keyof typeof FIXTURE_EVENT_IDS,
+    index: number,
+    overrides: { isPostFinalRetainedHistory?: boolean } = {},
+  ) {
+    return row({
+      ...overrides,
+      opportunityId: `44444444-4444-4444-8444-44444444444${index}`,
+      milestoneId: `55555555-5555-4555-8555-55555555555${index}`,
+      eventId: FIXTURE_EVENT_IDS[key],
+      eventTitle: `${key}公演`,
+      eventVenue: FIXTURE_EVENT_VENUES[key],
+    });
+  }
+
+  const STATE: BlockState<TicketsTimelineState> = {
+    variant: "populated",
+    data: {
+      groups: [
+        {
+          monthKey: "2026-03",
+          rows: [
+            fixtureRow("hana", 1),
+            fixtureRow("tsuki", 2),
+            fixtureRow("kabukiza", 3),
+            fixtureRow("idol", 4),
+            fixtureRow("unclassified", 5),
+          ],
+        },
+      ],
+    },
+  };
+
+  async function applyFilter(
+    user: ReturnType<typeof userEvent.setup>,
+    choose: (sheet: HTMLElement) => Promise<void>,
+  ) {
+    await user.click(
+      screen.getByRole("button", {
+        name: /^絞り込み(（適用中）)?$/,
+      }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "絞り込み" });
+    await choose(sheet);
+    await user.click(
+      within(sheet).getByRole("button", { name: "この条件で絞り込む" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "絞り込み" }),
+      ).not.toBeInTheDocument(),
+    );
+  }
+
+  function visibleTitles(): string[] {
+    return screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "")
+      .flatMap((text) =>
+        ["hana", "tsuki", "kabukiza", "idol", "unclassified"].filter((key) =>
+          text.includes(`${key}公演`),
+        ),
+      );
+  }
+
+  it("offers the catalog's genre choices and narrows rows by genre", async () => {
+    const user = userEvent.setup();
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+    expect(visibleTitles()).toEqual([
+      "hana",
+      "tsuki",
+      "kabukiza",
+      "idol",
+      "unclassified",
+    ]);
+
+    await applyFilter(user, async (sheet) => {
+      expect(
+        within(sheet)
+          .getAllByRole("radio")
+          .map((radio) => radio.textContent),
+      ).toEqual(["すべて", "宝塚", "歌舞伎", "アイドル"]);
+      await user.click(within(sheet).getByRole("radio", { name: "宝塚" }));
+    });
+
+    expect(visibleTitles()).toEqual(["hana", "tsuki"]);
+    expect(screen.getByText("絞り込み中:")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "絞り込み（適用中）" }),
+    ).toBeInTheDocument();
+    expect(
+      JSON.parse(window.localStorage.getItem(FILTER_STORAGE_KEY) ?? "{}"),
+    ).toMatchObject({ genreKey: "takarazuka" });
+  });
+
+  it("narrows by the genre's group facet (組)", async () => {
+    const user = userEvent.setup();
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+
+    await applyFilter(user, async (sheet) => {
+      await user.click(within(sheet).getByRole("radio", { name: "宝塚" }));
+      expect(
+        within(sheet).getByRole("group", { name: "組（複数選べます）" }),
+      ).toBeInTheDocument();
+      await user.click(within(sheet).getByRole("checkbox", { name: "月組" }));
+    });
+
+    expect(visibleTitles()).toEqual(["tsuki"]);
+    expect(screen.getByText("宝塚 / 月組")).toBeInTheDocument();
+  });
+
+  it("narrows by the genre's venue facet with exact venue match", async () => {
+    const user = userEvent.setup();
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+
+    await applyFilter(user, async (sheet) => {
+      await user.click(within(sheet).getByRole("radio", { name: "歌舞伎" }));
+      await user.click(
+        within(sheet).getByRole("checkbox", { name: "歌舞伎座" }),
+      );
+    });
+
+    // 同じ会場でも genre が無い Event は hit しない（Spec 011 CF-010）。
+    expect(visibleTitles()).toEqual(["kabukiza"]);
+  });
+
+  it("shows a zero-result message with a way to clear the filter", async () => {
+    const user = userEvent.setup();
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+
+    await applyFilter(user, async (sheet) => {
+      await user.click(within(sheet).getByRole("radio", { name: "歌舞伎" }));
+      await user.click(
+        within(sheet).getByRole("checkbox", { name: "新橋演舞場" }),
+      );
+    });
+
+    expect(
+      screen.getByText("条件に合うチケット情報がありません"),
+    ).toBeInTheDocument();
+    expect(visibleTitles()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "条件を解除する" }));
+
+    expect(
+      screen.queryByText("条件に合うチケット情報がありません"),
+    ).not.toBeInTheDocument();
+    expect(visibleTitles()).toHaveLength(5);
+    expect(
+      JSON.parse(window.localStorage.getItem(FILTER_STORAGE_KEY) ?? "{}"),
+    ).toMatchObject({ genreKey: null, groupIds: [], venues: [] });
+  });
+
+  it("clears the applied filter from the summary row", async () => {
+    const user = userEvent.setup();
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+    await applyFilter(user, async (sheet) => {
+      await user.click(within(sheet).getByRole("radio", { name: "アイドル" }));
+    });
+    expect(visibleTitles()).toEqual(["idol"]);
+
+    await user.click(screen.getByRole("button", { name: "絞り込みを解除" }));
+
+    expect(visibleTitles()).toHaveLength(5);
+    expect(screen.queryByText("絞り込み中:")).not.toBeInTheDocument();
+  });
+
+  it("applies the filter on top of the 今後 / 過去 view and keeps the view's own empty state", () => {
+    window.localStorage.setItem(
+      FILTER_STORAGE_KEY,
+      JSON.stringify({ genreKey: "kabuki", groupIds: [], venues: [] }),
+    );
+    render(
+      <TicketsView
+        today={TODAY}
+        view="past"
+        state={{
+          variant: "populated",
+          data: {
+            groups: [
+              {
+                monthKey: "2026-03",
+                rows: [
+                  fixtureRow("hana", 1, { isPostFinalRetainedHistory: true }),
+                  fixtureRow("kabukiza", 3),
+                ],
+              },
+            ],
+          },
+        }}
+        filter={CLASSIFICATION_FILTER}
+      />,
+    );
+
+    // 過去の行（宝塚）は 歌舞伎 の条件で消え、今後の行（歌舞伎）は view で
+    // そもそも出ない - 絞り込み0件の表示になる。
+    expect(
+      screen.getByText("条件に合うチケット情報がありません"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the list visible and disables only the filter when its read fails", () => {
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={{ ok: false, variant: "error" }}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "絞り込み（利用不可）" }),
+    ).toBeDisabled();
+    expect(screen.getByText("絞り込みを利用できません")).toBeInTheDocument();
+    expect(visibleTitles()).toHaveLength(5);
+  });
+
+  it("ignores a stored filter while its read is unavailable", () => {
+    window.localStorage.setItem(
+      FILTER_STORAGE_KEY,
+      JSON.stringify({ genreKey: "takarazuka", groupIds: [], venues: [] }),
+    );
+    render(
+      <TicketsView
+        today={TODAY}
+        state={STATE}
+        filter={{ ok: false, variant: "unavailable" }}
+      />,
+    );
+    expect(visibleTitles()).toHaveLength(5);
   });
 });
