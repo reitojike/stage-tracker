@@ -408,7 +408,9 @@ export function CatalogView({
   const filterActive = isCatalogFilterSelectionActive(applied);
   const queryActive = normalizedQuery.length > 0;
   const isFilteredZero =
-    !isRawEmpty && (filterActive || queryActive) && filteredEntries.length === 0;
+    !isRawEmpty &&
+    (filterActive || queryActive) &&
+    filteredEntries.length === 0;
   const filterSummary = filterOptionsResult.ok
     ? filterSummaryLabel(applied, filterOptionsResult.options)
     : null;
@@ -474,7 +476,11 @@ export function CatalogView({
         className="grid grid-cols-2 border-b border-border"
       >
         <Link
-          href={catalogHref({ mode: "calendar", month, query: normalizedQuery })}
+          href={catalogHref({
+            mode: "calendar",
+            month,
+            query: normalizedQuery,
+          })}
           aria-current={mode === "calendar" ? "page" : undefined}
           className={`flex min-h-11 items-center justify-center text-body-sm outline-none focus-visible:ring-(length:--focus-ring-width) focus-visible:ring-ring/50 ${
             mode === "calendar"

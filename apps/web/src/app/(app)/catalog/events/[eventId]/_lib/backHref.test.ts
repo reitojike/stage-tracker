@@ -51,8 +51,8 @@ describe("buildCatalogEditHref", () => {
   });
 
   it("forwards list mode and search query to edit links", () => {
-    expect(
-      buildCatalogEditHref("event-1", { mode: "list", q: "南座" }),
-    ).toBe("/catalog/events/event-1/edit?mode=list&q=%E5%8D%97%E5%BA%A7");
+    expect(buildCatalogEditHref("event-1", { mode: "list", q: "南座" })).toBe(
+      "/catalog/events/event-1/edit?mode=list&q=%E5%8D%97%E5%BA%A7",
+    );
   });
 });

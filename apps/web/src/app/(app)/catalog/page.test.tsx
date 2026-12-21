@@ -1,9 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  instantSchema,
-  tokyoCalendarDateSchema,
-} from "@stage-tracker/domain";
+import { instantSchema, tokyoCalendarDateSchema } from "@stage-tracker/domain";
 import CatalogPage from "./page";
 import type { CatalogViewProps } from "./_components/CatalogView";
 

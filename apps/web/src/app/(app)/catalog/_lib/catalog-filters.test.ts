@@ -323,7 +323,11 @@ describe("matchesCatalogKeyword / filterCatalogEntriesByKeyword", () => {
       { genreKey: "takarazuka", groupIds: [GROUP_A], venues: [] },
       OPTIONS,
     );
-    const combined = filterCatalogEntriesByKeyword(byFilter, "春の公演", groupNames);
+    const combined = filterCatalogEntriesByKeyword(
+      byFilter,
+      "春の公演",
+      groupNames,
+    );
 
     expect(combined).toHaveLength(1);
     expect(combined[0]?.event.venue).toBe("東京宝塚劇場");
