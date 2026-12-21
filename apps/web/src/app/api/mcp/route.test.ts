@@ -27,6 +27,7 @@ vi.mock("@/lib/catalog-api/db", () => ({
   getCatalogApiQueryRunner: () => mocks.getRunner(),
 }));
 vi.mock("@/lib/catalog-api/queries", () => ({
+  listClassifications: () => Promise.resolve({ genres: [], groups: [] }),
   listCatalogEventsInRange: (...args: unknown[]) => mocks.listEvents(...args),
   getCatalogEventDetail: (...args: unknown[]) => mocks.getEvent(...args),
   getCatalogOccurrenceDetail: (...args: unknown[]) =>
@@ -305,6 +306,97 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("shares filters and optional classifications across both list transports", async () => {
+    const search = {
+      genreKey: "play",
+      groupKey: "stars",
+      keyword: "100%_",
+      updatedSince: "2026-01-01T00:00:00.000Z",
+    };
+    const range = { from: "2026-01-01", to: "2026-01-31" };
+    const query = new URLSearchParams({
+      ...search,
+      ...range,
+      includeClassifications: "true",
+    });
+    for (const [route, tool, list] of [
+      [restListEvents, "list_catalog_events", mocks.listEvents],
+      [restListDeadlines, "list_catalog_ticket_deadlines", mocks.listDeadlines],
+    ] as const) {
+      const rest = await route(
+        restRequest(
+          "/api/v1/catalog/" +
+            (route === restListEvents ? "events" : "ticket-deadlines") +
+            "?" +
+            query.toString(),
+        ),
+      );
+      const result = await callTool(tool, {
+        ...range,
+        ...search,
+        includeClassifications: true,
+      });
+      expect(result.structuredContent).toEqual(await rest.json());
+      expect(result.structuredContent).toMatchObject({
+        classifications: { genres: [], groups: [] },
+      });
+      expect(list.mock.calls[0]?.[1]).toMatchObject(search);
+      expect(list.mock.calls[1]).toEqual(list.mock.calls[0]);
+    }
+  });
+
+  it("only warns beyond 366 inclusive days and preserves open deadline ranges", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const args of [{}, { from: "2000-01-01" }, { to: "2099-01-01" }]) {
+      expect(
+        (await callTool("list_catalog_ticket_deadlines", args)).isError,
+      ).toBe(false);
+      expect(mocks.listDeadlines.mock.calls.at(-1)?.[1]).toMatchObject({
+        from: args.from ?? null,
+        to: args.to ?? null,
+      });
+    }
+    expect(warn).not.toHaveBeenCalled();
+    for (const [tool, operation] of [
+      ["list_catalog_events", "events"],
+      ["list_catalog_ticket_deadlines", "ticket-deadlines"],
+    ] as const) {
+      warn.mockClear();
+      const from = "2024-01-01";
+      expect((await callTool(tool, { from, to: "2024-12-31" })).isError).toBe(
+        false,
+      );
+      expect(warn).not.toHaveBeenCalled();
+      expect(
+        (await callTool(tool, { from, to: "2025-01-01", keyword: "secret" }))
+          .isError,
+      ).toBe(false);
+      expect(warn).toHaveBeenCalledWith("Catalog API v1 range exceeded", {
+        operation,
+        days: 367,
+        maxDays: 366,
+      });
+    }
+  });
+
+  it("rejects invalid search values before querying", async () => {
+    for (const bad of [
+      "updatedSince=2026-01-01",
+      "keyword=%20",
+      "includeClassifications=yes",
+    ]) {
+      expect(
+        (
+          await restListDeadlines(
+            restRequest("/api/v1/catalog/ticket-deadlines?" + bad),
+          )
+        ).status,
+      ).toBe(400);
+    }
+    expect(mocks.listDeadlines).not.toHaveBeenCalled();
   });
 
   it("lists exactly the four read-only catalog tools over tools/list", async () => {
