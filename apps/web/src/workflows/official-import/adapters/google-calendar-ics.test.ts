@@ -607,6 +607,36 @@ describe("Google Calendar ICS adapter", () => {
     },
   );
 
+  it.each([
+    ["a bare live word", "単独", undefined],
+    ["a short kanji-led event phrase", "【ワンマン】新曲お披露目", undefined],
+    ["a kanji-only event phrase", "単独公演", undefined],
+    [
+      "a venue marked as planned in parentheses",
+      "渋谷WOMB（予定）",
+      "ST 19:00",
+    ],
+    [
+      "a venue marked as being arranged in parentheses",
+      "渋谷WOMB（会場調整中）",
+      "ST 19:00",
+    ],
+    [
+      "a venue marked as undecided in brackets",
+      "【会場未定】テストホールＡ",
+      "START 19:00",
+    ],
+  ])(
+    "stages %s without a SUMMARY-only venue",
+    async (_label, summary, description) => {
+      const [draft] = await eventDrafts(
+        ics([{ uid: "summary-no-evidence@google.com", summary, description }]),
+      );
+      expect(draft).toBeDefined();
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
+
   it("does not adopt a SUMMARY venue when a 📍 names a different venue", async () => {
     const [draft] = await eventDrafts(
       ics([

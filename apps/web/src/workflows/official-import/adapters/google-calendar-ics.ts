@@ -394,21 +394,37 @@ function verifiedVenue(
  * name such as `大阪LiveHouse ANIMA` is not rejected for containing them.
  */
 const SUMMARY_VENUE_EVENT_WORD =
-  /ライブ|ワンマン|生誕|周年|フェス|サーキット|ツアー|イベント|出演|公演|予定|オフ会|チェキ会|特典会|サイン会|撮影会|配信|トーク|ラジオ|舞台|個展|出展|店長|会談|ソロ|(?<![A-Za-z])LIVE(?![A-Za-z])|(?<![A-Za-z])FES(?![A-Za-z])/iu;
+  /ライブ|ワンマン|単独|生誕|周年|フェス|サーキット|ツアー|イベント|出演|公演|予定|オフ会|チェキ会|特典会|サイン会|撮影会|配信|トーク|ラジオ|舞台|個展|出展|店長|会談|ソロ|(?<![A-Za-z])LIVE(?![A-Za-z])|(?<![A-Za-z])FES(?![A-Za-z])/iu;
 const SUMMARY_VENUE_PUNCTUATION = /[。、!！?？『』「」<>＜＞]/u;
+/**
+ * Wording anywhere in the SUMMARY (brackets included) that marks the venue
+ * as not yet settled. It is checked before the brackets are stripped, so
+ * `渋谷WOMB（予定）` or `渋谷WOMB（会場調整中）` keeps the venue unset.
+ */
+const SUMMARY_VENUE_UNSETTLED =
+  /予定|調整中|未定|未確定|未発表|後日発表|近日発表|決定次第|(?<![A-Za-z])TB[AD](?![A-Za-z])/iu;
+/** Words that themselves name a kind of venue. */
 const SUMMARY_VENUE_TOKEN =
-  /HALL|CLUB|LOFT|ARENA|THEATER|THEATRE|STADIUM|DOME|ZEPP|WOMB/iu;
+  /HALL|CLUB|LOFT|ARENA|THEATER|THEATRE|STADIUM|DOME|ZEPP|WOMB|LIVEHOUSE|LIVE HOUSE|STUDIO|ホール|会館|劇場|公会堂|アリーナ|ドーム|スタジオ|シアター|クラブ/iu;
+/**
+ * The common live-house naming form: a kanji place name followed by a
+ * Latin venue name of at least three letters (`新宿ACE`, `名古屋RAD NINE`).
+ */
+const SUMMARY_VENUE_PLACE_AND_NAME =
+  /^\p{Script=Han}{2,4}[A-Za-z][A-Za-z0-9.'&-]{2,}(?:\s[A-Za-z0-9.'&-]+){0,3}$/u;
 
 /**
  * Adopt the SUMMARY's own venue wording without a 📍 corroboration only
- * when the whole remaining wording is venue-shaped: a short name that
- * starts with a place/venue character (kanji, katakana, or a Latin name
- * carrying a venue token), with no event wording and no sentence
- * punctuation. Anything else stays venue-less, as before. This never
- * stages an entry by itself; it only fills the venue of an entry that
- * already has other live evidence.
+ * when the whole remaining wording is venue-shaped and carries positive
+ * venue evidence: a venue word, or the place-name + Latin-name form. A
+ * short name with no event wording, sentence punctuation, or unsettled
+ * marker is not enough on its own (`単独`, `新曲お披露目` stay unset).
+ * Anything else stays venue-less, as before. This never stages an entry
+ * by itself; it only fills the venue of an entry that already has other
+ * live evidence.
  */
 function summaryVenue(summary: string): string | null {
+  if (SUMMARY_VENUE_UNSETTLED.test(summary.normalize("NFKC"))) return null;
   const candidate = summaryVenueCandidate(summary);
   // Shape checks run on the NFKC form (full-width Latin/digits folded);
   // the adopted venue keeps the SUMMARY's original wording.
@@ -419,10 +435,11 @@ function summaryVenue(summary: string): string | null {
   if (SUMMARY_VENUE_PUNCTUATION.test(normalized)) return null;
   if (!/^[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9]/u.test(normalized))
     return null;
-  const hasNameCharacter = /[\p{Script=Han}\p{Script=Katakana}]/u.test(
-    normalized,
-  );
-  if (!hasNameCharacter && !SUMMARY_VENUE_TOKEN.test(normalized)) return null;
+  if (
+    !SUMMARY_VENUE_TOKEN.test(normalized) &&
+    !SUMMARY_VENUE_PLACE_AND_NAME.test(normalized)
+  )
+    return null;
   return candidate;
 }
 
