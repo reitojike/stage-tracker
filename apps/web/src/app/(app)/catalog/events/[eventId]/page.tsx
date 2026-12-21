@@ -1,4 +1,5 @@
 import {
+  deriveCatalogFreshness,
   eventIdSchema,
   isCanceled,
   isEffectivelyCanceled,
@@ -17,6 +18,11 @@ import {
 } from "@stage-tracker/ui";
 import { classifyListReadResult, getEventWithOccurrences } from "@/lib/data";
 import { READ_FAILURE_RETRY_HINT_JA } from "@/app/_lib/read-state";
+import { resolveScreenNow } from "@/app/_lib/now";
+import {
+  CatalogFreshnessBadge,
+  CatalogSourceCheckDetails,
+} from "@/app/_components/CatalogFreshness";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { OccurrenceFocusCue } from "./_components/OccurrenceFocusCue";
 import { ScrollToFocusedOccurrence } from "./_components/ScrollToFocusedOccurrence";
@@ -121,6 +127,10 @@ export default async function EventDetailPage({
   const focusOccurrenceId =
     typeof search.occurrence === "string" ? search.occurrence : null;
   const occurrences = eventDetail.occurrences;
+  const freshness = deriveCatalogFreshness(
+    eventDetail.freshness,
+    resolveScreenNow().nowInstant,
+  );
 
   return (
     <div className={CONTENT_CLASS}>
@@ -135,6 +145,7 @@ export default async function EventDetailPage({
           {isCanceled(eventDetail.event) ? (
             <Badge variant="terminal">中止</Badge>
           ) : null}
+          <CatalogFreshnessBadge mark={freshness.mark} />
         </div>
         {eventDetail.event.ownerId === user.id ? (
           <LinkButton
@@ -186,6 +197,7 @@ export default async function EventDetailPage({
             </dd>
           </div>
         ) : null}
+        <CatalogSourceCheckDetails sourceCheck={freshness.sourceCheck} />
       </dl>
 
       <section

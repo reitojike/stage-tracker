@@ -79,6 +79,7 @@ describe("SKIYAKI calendar parser", () => {
         `skiyaki:${new URL(additionalSource.canonicalUrl).hostname}:101`,
       );
       expect(draft.proposal.startsOn).toBe("2026-09-05");
+      expect(draft.proposal.genre).toBe("idol");
       expect(draft.proposal.groups).toEqual([group]);
       expect(draft.proposal.occurrences).toEqual([
         {
@@ -118,6 +119,7 @@ describe("SKIYAKI calendar parser", () => {
     if (draft?.candidateKind !== "event")
       throw new Error("event draft missing");
     expect(draft.proposal.sourceKey).toBe("skiyaki:cynhn.com:101");
+    expect(draft.proposal.genre).toBe("idol");
     expect(draft.proposal.occurrences).toEqual([]);
   });
 
@@ -524,6 +526,7 @@ describe("SKIYAKI calendar next-month read (CYNHN)", () => {
         title: "January live",
         startsOn: "2027-01-10",
         endsOn: "2027-01-10",
+        genre: "idol",
         groups: [{ key: "cynhn", displayName: "CYNHN" }],
         occurrences: [
           {

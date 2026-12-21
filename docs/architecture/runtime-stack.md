@@ -374,7 +374,7 @@ marker ではなく、依然として reviewer の運用規律が担う。
   要求します。手動CLIのimport RPCは従来の契約を維持します。
 - candidate は公式sourceとProduction DBの間の一時的なreview artifactであり、正本ではありません。
   公演・販売情報の正本は公式source、現在のcatalogの正本はProduction DBです。Ticket applyはshared
-  catalogだけを更新し、`user_ticket_opportunity_states`には到達しません。
+  catalogだけを更新します。利用者ごとの申込状態は保持しません。
 - 宝塚友の会 PDF は PDF bytes を 15 MB、50 pages、manual redirect allowlist に制限し、
   pdfjs-dist でページ内の文字座標から行と列を復元し、一覧と詳細を規則で照合します。
   provider output は strict validation 後に第1〜第3抽選 / 一般前売を別 Opportunity にし、

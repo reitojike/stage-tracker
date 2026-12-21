@@ -41,6 +41,7 @@ function row(isPast: boolean): TicketsTimelineRow {
     targetScope: "event_wide",
     targetOccurrences: [],
     sourceUrl: null,
+    freshness: { mark: null, sourceCheck: null },
   };
 }
 

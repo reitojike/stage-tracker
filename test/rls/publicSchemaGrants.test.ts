@@ -118,13 +118,6 @@ const EXACT_GRANTS: ExactGrantExpectation[] = [
   },
   { table: 'google_calendar_targets', grantee: 'anon', privileges: [] },
   { table: 'google_calendar_targets', grantee: 'authenticated', privileges: ['SELECT'] },
-  { table: 'user_ticket_opportunity_states', grantee: 'anon', privileges: [] },
-  {
-    table: 'user_ticket_opportunity_states',
-    grantee: 'authenticated',
-    privileges: ['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
-    columns: { INSERT: ['user_id', 'opportunity_id', 'status'], UPDATE: ['status'] },
-  },
 ];
 
 for (const expectation of EXACT_GRANTS) {

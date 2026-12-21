@@ -56,11 +56,15 @@ function repositoryHarness() {
             failureClassification: recordedFailure,
           },
   );
+  const recordSourceChecks = vi.fn<
+    OfficialImportStagingRepository["recordSourceChecks"]
+  >(async (_runId, _sourceId, checks) => checks.length);
   const repository: OfficialImportStagingRepository = {
     prepareRun,
     commitCandidates,
     releaseRun,
     failRun,
+    recordSourceChecks,
   };
   return {
     repository,
@@ -69,6 +73,7 @@ function repositoryHarness() {
     commitCandidates,
     releaseRun,
     failRun,
+    recordSourceChecks,
   };
 }
 
@@ -1431,4 +1436,216 @@ it("rechecks the trial allowlist before preparing a shadow run and commits throu
     expect.any(String),
     [],
   );
+});
+
+describe("official source checks after a completed run (Issue #1142)", () => {
+  const source = requireEnabledShadowSource("event.kabuki-bito.schedule");
+  const workUrl = (id: string) =>
+    `https://www.kabuki-bito.jp/theaters/kabukiza/play/${id}`;
+  const draft = (id: string): AcquisitionDraft => ({
+    candidateKind: "event",
+    canonicalUrl: workUrl(id),
+    officialExternalId: id,
+    observedAt: "2026-12-19T00:00:00.000Z",
+    contentHash: "a".repeat(64),
+    proposal: {
+      sourceKey: `kabuki-bito:kabukiza:play:${id}`,
+      title: `公演${id}`,
+      startsOn: "2027-01-02",
+      endsOn: "2027-01-03",
+      occurrences: [{ startsAt: "2027-01-02T11:00:00+09:00" }],
+    },
+  });
+  type EventPlanning = Awaited<
+    ReturnType<OfficialImportCandidatePlanner["planEvent"]>
+  >;
+  const planningById: Record<string, EventPlanning> = {
+    "1": {
+      planFingerprint: "1".repeat(64),
+      deterministicMatchStatus: "matched",
+      semanticMatchStatus: "not_used",
+      resolvedEventId: "event-unchanged",
+      plan: { action: "unchanged", detailsChanged: false, rangeChanged: false },
+    },
+    "2": {
+      planFingerprint: "2".repeat(64),
+      deterministicMatchStatus: "matched",
+      semanticMatchStatus: "not_used",
+      resolvedEventId: "event-updated",
+      plan: { action: "update", detailsChanged: true, rangeChanged: false },
+    },
+    "3": {
+      planFingerprint: "3".repeat(64),
+      deterministicMatchStatus: "unresolved",
+      semanticMatchStatus: "matched",
+      resolvedEventId: "event-semantic",
+      plan: { action: "unchanged", detailsChanged: false, rangeChanged: false },
+    },
+    "4": {
+      planFingerprint: "4".repeat(64),
+      deterministicMatchStatus: "unmatched",
+      semanticMatchStatus: "not_used",
+      resolvedEventId: null,
+      plan: { action: "create", detailsChanged: false, rangeChanged: false },
+    },
+  };
+  const planner: OfficialImportCandidatePlanner = {
+    async planEvent(_source, planned) {
+      const planning = planningById[planned.officialExternalId ?? ""];
+      if (planning === undefined) throw new Error("unexpected draft");
+      return planning;
+    },
+    async planTicketOpportunity() {
+      throw new Error("not used");
+    },
+  };
+
+  it("records only deterministic unchanged matches, after the batch commit", async () => {
+    const harness = repositoryHarness();
+    const result = await executeOfficialImportShadowRun(
+      RUN_ID,
+      ATTEMPT_TOKEN,
+      source,
+      { acquire: async () => ["1", "2", "3", "4"].map(draft) },
+      planner,
+      harness.repository,
+    );
+
+    expect(result).toMatchObject({ status: "completed", candidateCount: 4 });
+    expect(harness.recordSourceChecks).toHaveBeenCalledExactlyOnceWith(
+      RUN_ID,
+      source.id,
+      [
+        {
+          candidateKind: "event",
+          targetId: "event-unchanged",
+          canonicalUrl: workUrl("1"),
+        },
+      ],
+    );
+    expect(
+      harness.commitCandidates.mock.invocationCallOrder[0] ?? Infinity,
+    ).toBeLessThan(
+      harness.recordSourceChecks.mock.invocationCallOrder[0] ?? -Infinity,
+    );
+  });
+
+  it("does not call the RPC when no target was confirmed unchanged", async () => {
+    const harness = repositoryHarness();
+    await executeOfficialImportShadowRun(
+      RUN_ID,
+      ATTEMPT_TOKEN,
+      source,
+      { acquire: async () => ["2", "4"].map(draft) },
+      planner,
+      harness.repository,
+    );
+    expect(harness.commitCandidates).toHaveBeenCalledOnce();
+    expect(harness.recordSourceChecks).not.toHaveBeenCalled();
+  });
+
+  it("keeps the committed run completed when recording the checks fails", async () => {
+    const harness = repositoryHarness();
+    harness.recordSourceChecks.mockRejectedValueOnce(new Error("rpc down"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await executeOfficialImportShadowRun(
+        RUN_ID,
+        ATTEMPT_TOKEN,
+        source,
+        { acquire: async () => [draft("1")] },
+        planner,
+        harness.repository,
+      );
+      expect(result).toMatchObject({ status: "completed", candidateCount: 1 });
+      expect(harness.failRun).not.toHaveBeenCalled();
+      expect(harness.releaseRun).not.toHaveBeenCalled();
+      expect(errorLog).toHaveBeenCalledWith(
+        "Failed to record official import source checks",
+        { sourceId: source.id, checkCount: 1 },
+      );
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("records an unchanged TicketOpportunity by its resolved opportunity", async () => {
+    const ticketSource = requireEnabledShadowSource("ticket.shochiku.schedule");
+    const canonicalUrl =
+      "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_east.html";
+    const harness = repositoryHarness();
+    await executeOfficialImportShadowRun(
+      RUN_ID,
+      ATTEMPT_TOKEN,
+      ticketSource,
+      {
+        async acquire() {
+          return [
+            {
+              candidateKind: "ticket_opportunity",
+              canonicalUrl,
+              observedAt: "2026-12-19T00:00:00.000Z",
+              contentHash: "a".repeat(64),
+              proposal: {
+                eventSourceKey: "kabuki-bito:example",
+                sourceKey: "shochiku:example:general",
+                displayName: "一般販売",
+                targetScope: "event_wide",
+                milestones: [],
+              },
+            },
+          ];
+        },
+      },
+      {
+        async planEvent() {
+          throw new Error("not used");
+        },
+        async planTicketOpportunity() {
+          return {
+            planFingerprint: "b".repeat(64),
+            deterministicMatchStatus: "matched",
+            semanticMatchStatus: "not_used",
+            resolvedEventId: "event-1",
+            resolvedTicketOpportunityId: "opportunity-1",
+            plan: {
+              action: "unchanged",
+              eventChanged: false,
+              detailsChanged: false,
+              occurrencesChanged: false,
+              milestonesChanged: false,
+            },
+          };
+        },
+      },
+      harness.repository,
+    );
+    expect(harness.recordSourceChecks).toHaveBeenCalledExactlyOnceWith(
+      RUN_ID,
+      ticketSource.id,
+      [
+        {
+          candidateKind: "ticket_opportunity",
+          targetId: "opportunity-1",
+          canonicalUrl,
+        },
+      ],
+    );
+  });
+
+  it("does not record anything when the run was already completed by another attempt", async () => {
+    const harness = repositoryHarness();
+    harness.repository.prepareRun = vi.fn<
+      OfficialImportStagingRepository["prepareRun"]
+    >(async () => ({ status: "completed", candidateCount: 1 }));
+    await executeOfficialImportShadowRun(
+      RUN_ID,
+      ATTEMPT_TOKEN,
+      source,
+      { acquire: async () => [draft("1")] },
+      planner,
+      harness.repository,
+    );
+    expect(harness.recordSourceChecks).not.toHaveBeenCalled();
+  });
 });

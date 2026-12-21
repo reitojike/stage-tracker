@@ -2,8 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/data/database.types";
 import {
   buildTicketOpportunityTimelineRows,
+  deriveCatalogFreshness,
   groupTicketOpportunityTimelineRowsByMonth,
   selectTicketOpportunityPrimaryRows,
+  type CatalogFreshness,
   type TicketOpportunityTimelineRow,
   type Occurrence,
   type TicketOpportunityTargetScope,
@@ -40,6 +42,8 @@ export type TicketsTimelineRow = TicketOpportunityTimelineRow & {
   readonly targetScope: TicketOpportunityTargetScope;
   readonly targetOccurrences: readonly Occurrence[];
   readonly sourceUrl: string | null;
+  /** Issue #1142: one shared derivation per Opportunity, evaluated at `now`. */
+  readonly freshness: CatalogFreshness;
 };
 
 export interface TicketsTimelineMonthGroup {
@@ -98,6 +102,10 @@ export async function loadTicketsTimeline(
                 detail.opportunityWithTargets.opportunity.targetScope,
               targetOccurrences: detail.targetOccurrences,
               sourceUrl: detail.opportunityWithTargets.opportunity.sourceUrl,
+              freshness: deriveCatalogFreshness(
+                detail.freshness,
+                now.nowInstant,
+              ),
             };
           }),
         })),

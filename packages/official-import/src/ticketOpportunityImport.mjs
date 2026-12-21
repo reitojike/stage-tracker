@@ -9,8 +9,8 @@
 // import_ticket_opportunity RPC (supabase/migrations/
 // 20260828000300_create_import_ticket_opportunity_rpc.sql) - nothing here
 // issues a raw INSERT/UPDATE/DELETE against ticket_opportunities/
-// ticket_opportunity_target_occurrences/ticket_opportunity_milestones, and
-// nothing here ever touches user_ticket_opportunity_states.
+// ticket_opportunity_target_occurrences/ticket_opportunity_milestones.
+// No personal (per-user) ticket state exists to touch.
 
 import { validateSeedEntryShape } from './ticketOpportunitySeed.mjs';
 

@@ -143,8 +143,7 @@ function idBatches(ids: readonly string[]): string[][] {
  * the identical teardown - specifically the Issue #278 browser write
  * journeys, whose users sign in through the app's magic-link flow rather
  * than the password path createTestActor uses, but which write exactly the
- * same participation / invitation / ticket-planning
- * rows this teardown has always been responsible for.
+ * same catalog fixture rows this teardown is responsible for.
  *
  * Admin-path setup/teardown, not an RLS assertion: it does not decide
  * product deletion/cancellation semantics for any of these tables.
@@ -155,22 +154,14 @@ export async function deleteUserAndOwnedFixtures(userId: string): Promise<void> 
   // Every FK reaching these tables is declared with no ON DELETE action, so
   // fixture teardown has to delete innermost-first or the FK check fails:
   //
-  //   occurrence_invitations -> event_occurrences, auth.users
-  //   occurrence_participations -> event_occurrences, auth.users
   //   event_occurrences -> events
   //   events -> auth.users
   //
   // catalog_creators (Issue #29) needs no equivalent step: its user_id FK is
   // ON DELETE CASCADE, so a granted actor’s membership row goes with the
-  // user.
-  //
-  // Two directions matter for this actor. Rows this actor *created*
-  // elsewhere (participations/invitations on someone else's occurrence) are
-  // removed by user id; rows *other* actors created on this actor’s own
-  // occurrences are removed by occurrence id, since those would otherwise
-  // block deleting this actor’s occurrences. This is admin-path
-  // setup/teardown, not an RLS assertion, and it does not decide product
-  // deletion/cancellation semantics for any of these tables.
+  // user. This is admin-path setup/teardown, not an RLS assertion, and it
+  // does not decide product deletion/cancellation semantics for any of these
+  // tables.
   const { data: ownedEvents, error: selectEventsError } = await admin
     .from('events')
     .select('id')
@@ -182,20 +173,6 @@ export async function deleteUserAndOwnedFixtures(userId: string): Promise<void> 
   }
   const ownedEventIds = ownedEvents.map((event) => event.id);
 
-  const ownedOccurrenceIds: string[] = [];
-  for (const batch of idBatches(ownedEventIds)) {
-    const { data: occurrences, error: selectOccurrencesError } = await admin
-      .from('event_occurrences')
-      .select('id')
-      .in('event_id', batch);
-    if (selectOccurrencesError) {
-      throw new Error(
-        `failed to list fixture occurrences for test user ${userId}: ${selectOccurrencesError.message}`,
-      );
-    }
-    ownedOccurrenceIds.push(...occurrences.map((occurrence) => occurrence.id));
-  }
-
   const failIfError = (label: string, error: PostgrestError | null): void => {
     if (error) {
       throw new Error(
@@ -203,44 +180,6 @@ export async function deleteUserAndOwnedFixtures(userId: string): Promise<void> 
       );
     }
   };
-
-  failIfError(
-    'invitations sent',
-    (await admin.from('occurrence_invitations').delete().eq('inviter_id', userId)).error,
-  );
-  failIfError(
-    'invitations received',
-    (await admin.from('occurrence_invitations').delete().eq('invitee_id', userId)).error,
-  );
-  failIfError(
-    'participations',
-    (await admin.from('occurrence_participations').delete().eq('user_id', userId)).error,
-  );
-  // user_ticket_opportunity_states.user_id references auth.users(id) with
-  // no ON DELETE action either, so a caller's own personal ticket-planning
-  // state has to be removed by user id here. Its opportunity_id FK *is*
-  // ON DELETE CASCADE (via ticket_opportunities -> events), which is why
-  // deleting the *event owner* first has so far been enough for the RLS
-  // suite - but that only holds while teardown order happens to put the
-  // catalog owner first. Deleting by user id makes each user's own
-  // teardown self-sufficient, which is what the Issue #278 journeys (whose
-  // planning-state holder and event owner are torn down independently)
-  // need.
-  failIfError(
-    'ticket planning states',
-    (await admin.from('user_ticket_opportunity_states').delete().eq('user_id', userId)).error,
-  );
-
-  for (const batch of idBatches(ownedOccurrenceIds)) {
-    failIfError(
-      'invitations on owned occurrences',
-      (await admin.from('occurrence_invitations').delete().in('occurrence_id', batch)).error,
-    );
-    failIfError(
-      'participations on owned occurrences',
-      (await admin.from('occurrence_participations').delete().in('occurrence_id', batch)).error,
-    );
-  }
 
   for (const batch of idBatches(ownedEventIds)) {
     failIfError(

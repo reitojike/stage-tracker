@@ -12,6 +12,7 @@ import type { HeldSourcePage } from "../acquisition";
 import {
   OFFICIAL_IMPORT_ATTEMPT_LEASE_SECONDS,
   OfficialImportAttemptRetryError,
+  type OfficialImportSourceCheck,
   type OfficialImportStagingRepository,
   type RunAttemptTransition,
   type RunFailureClassification,
@@ -225,6 +226,28 @@ class SupabaseOfficialImportStagingRepository implements OfficialImportStagingRe
     if (error !== null || data === null)
       throw new Error("Failed to record official import run failure");
     return parseAttemptTransition(data);
+  }
+
+  async recordSourceChecks(
+    runId: string,
+    sourceId: string,
+    checks: readonly OfficialImportSourceCheck[],
+  ): Promise<number> {
+    const { data, error } = await this.client.rpc(
+      "record_official_import_source_checks",
+      {
+        p_run_id: runId,
+        p_source_id: sourceId,
+        p_checks: checks.map((check) => ({
+          candidate_kind: check.candidateKind,
+          target_id: check.targetId,
+          canonical_url: check.canonicalUrl,
+        })),
+      },
+    );
+    if (error !== null || data === null)
+      throw new Error("Failed to record official import source checks");
+    return data;
   }
 }
 

@@ -22,9 +22,7 @@ function tokyoCalendarDate(instantIso: string): string {
 // opportunities.sql and the two migrations after it) - the only write path
 // is the service_role-only import_ticket_opportunity RPC, so every fixture
 // here goes through the admin client, mirroring how #163's real operator
-// import script will call it. user_ticket_opportunity_states, by contrast,
-// is written directly by the acting user's own client in the tests that
-// exercise it - see test/rls/userTicketOpportunityStates.test.ts.
+// import script will call it.
 
 let opportunitySeq = 0;
 
@@ -165,20 +163,6 @@ export async function readMilestonesAsAdmin(opportunityId: string) {
     .eq('opportunity_id', opportunityId);
   if (error) {
     throw new Error(`fixture milestones read failed: ${error.message}`);
-  }
-  return data;
-}
-
-export async function readMyStateAsAdmin(userId: string, opportunityId: string) {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from('user_ticket_opportunity_states')
-    .select()
-    .eq('user_id', userId)
-    .eq('opportunity_id', opportunityId)
-    .maybeSingle();
-  if (error) {
-    throw new Error(`fixture user state read failed: ${error.message}`);
   }
   return data;
 }
