@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  instantSchema,
   eventIdSchema,
   occurrenceIdSchema,
   tokyoCalendarDateSchema,
@@ -9,6 +10,7 @@ import type { CatalogApiQueryRunner } from "./db";
 vi.mock("server-only", () => ({}));
 
 const {
+  listClassifications,
   getCatalogEventDetail,
   getCatalogOccurrenceDetail,
   listCatalogEventsInRange,
@@ -532,4 +534,63 @@ describe("Catalog API v1 read queries", () => {
       expect(windowItem.opportunity.targetOccurrenceIds).toEqual([OCC_ID_2]);
     }
   });
+});
+
+it("binds literal search values to both list queries", async () => {
+  const query = vi
+    .fn<CatalogApiQueryRunner["query"]>()
+    .mockResolvedValue({ rows: [] });
+  const filters = {
+    updatedSince: instantSchema.parse("2026-01-01T00:00:00Z"),
+    genreKey: "play",
+    groupKey: "stars",
+    keyword: "100%_'",
+  };
+  const date = tokyoCalendarDateSchema.parse("2026-01-01");
+  await listCatalogEventsInRange(
+    { query },
+    { from: date, to: date, ...filters },
+  );
+  await listCatalogTicketDeadlines(
+    { query },
+    {
+      from: null,
+      to: null,
+      includeCanceled: true,
+      milestoneType: null,
+      ...filters,
+    },
+  );
+  expect(query).toHaveBeenCalledTimes(2);
+  for (const [index, [sql, params]] of query.mock.calls.entries()) {
+    expect(params?.slice(-4)).toEqual(Object.values(filters));
+    expect(sql).toContain(index === 0 ? "e.updated_at >=" : "m.updated_at >=");
+    expect(sql).toContain("e.genre_key =");
+    expect(sql).toContain("g.group_key =");
+    expect(sql).toContain(
+      index === 0 ? "strpos(lower(e.title)" : "strpos(lower(o.display_name)",
+    );
+    expect(sql).not.toContain(filters.keyword);
+  }
+});
+
+it("selects distinct used classifications and strips extra fields", async () => {
+  const item = {
+    id: "11111111-1111-4111-8111-111111111111",
+    key: "stage",
+    displayName: "舞台",
+  };
+  const query = vi
+    .fn<CatalogApiQueryRunner["query"]>()
+    .mockResolvedValue({ rows: [{ ...item, ownerId: "private" }] });
+  expect(await listClassifications({ query })).toEqual({
+    genres: [item],
+    groups: [item],
+  });
+  expect(query.mock.calls[0]?.[0]).toMatch(
+    /select distinct genre_id[\s\S]*catalog_api.events where genre_id is not null/,
+  );
+  expect(query.mock.calls[1]?.[0]).toMatch(
+    /select distinct group_id[\s\S]*catalog_api.event_groups/,
+  );
 });
