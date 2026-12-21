@@ -79,7 +79,7 @@ function classificationFor(source: OfficialSourceDefinition) {
   if (source.id === "event.chumtoto.schedule") {
     return {
       genre: "idol",
-      group: { key: "chumtoto", displayName: "ChumToto" },
+      group: { key: "idol-chumtoto", displayName: "ChumToto" },
     };
   }
   throw new SourceParseFailure();

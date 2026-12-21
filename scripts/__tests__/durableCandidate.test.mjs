@@ -78,6 +78,31 @@ describe('durable official import candidates', () => {
     });
   });
 
+  test('normalizes leading 劇場： venue prefix on durable Event proposals', () => {
+    for (const [rawVenue, expectedVenue] of [
+      ['劇場：歌舞伎座', '歌舞伎座'],
+      ['劇場：その他', 'その他'],
+    ]) {
+      const candidate = createEventDurableCandidate({
+        ...common,
+        proposal: {
+          sourceKey: 'kabuki:example-venue',
+          title: 'Example Event',
+          venue: rawVenue,
+          startsOn: '2026-10-01',
+          endsOn: '2026-10-01',
+          occurrences: [],
+        },
+        plan: {
+          action: 'create',
+          detailsChanged: false,
+          rangeChanged: false,
+        },
+      });
+      assert.equal(candidate.proposal.venue, expectedVenue);
+    }
+  });
+
   test('rejects an impossible Event date even when there are no occurrences', () => {
     assert.throws(
       () =>

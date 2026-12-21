@@ -46,6 +46,10 @@ export interface ResolvedEventPlan {
   };
 }
 
+export function normalizeEventVenue(value: string): string;
+export function normalizeEventVenue(value: null | undefined): null;
+export function normalizeEventVenue(value: string | null | undefined): string | null;
+
 export function validateEventEntries(
   rawEntries: readonly { readonly raw: unknown; readonly where: string }[],
 ): EventValidationResult;
