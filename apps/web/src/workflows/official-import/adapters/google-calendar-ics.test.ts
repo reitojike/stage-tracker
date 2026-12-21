@@ -630,7 +630,13 @@ describe("Google Calendar ICS adapter", () => {
     "stages %s without a SUMMARY-only venue",
     async (_label, summary, description) => {
       const [draft] = await eventDrafts(
-        ics([{ uid: "summary-no-evidence@google.com", summary, description }]),
+        ics([
+          {
+            uid: "summary-no-evidence@google.com",
+            summary,
+            ...(description === undefined ? {} : { description }),
+          },
+        ]),
       );
       expect(draft).toBeDefined();
       expect(draft?.proposal.venue).toBeNull();
