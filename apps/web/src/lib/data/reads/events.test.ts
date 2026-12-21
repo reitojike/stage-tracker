@@ -176,7 +176,7 @@ describe("getEventWithOccurrences freshness (Issue #1142)", () => {
     const result = await getEventWithOccurrences(createTestClient(), eventId);
 
     expect(select).toBe(
-      "*,event_occurrences(*),event_freshness(content_changed_at,source_url,last_checked_at)",
+      "*,event_occurrences(*),event_freshness(content_changed_at,source_url,last_checked_at),genres(*),event_groups(groups(*))",
     );
     expect(result.ok && result.value[0]?.freshness).toEqual({
       createdAt: instantSchema.parse("2026-01-01T00:00:00Z"),
@@ -204,5 +204,102 @@ describe("getEventWithOccurrences freshness (Issue #1142)", () => {
       contentChangedAt: null,
       sourceCheck: null,
     });
+  });
+});
+
+describe("getEventWithOccurrences classification (Issue #1132)", () => {
+  it("maps embedded genre and deterministically ordered groups", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json(
+          [
+            eventRow({
+              genres: {
+                id: "55555555-5555-4555-8555-555555555555",
+                key: "takarazuka",
+                display_name: "宝塚",
+                sort_order: 1,
+              },
+              event_groups: [
+                {
+                  groups: {
+                    id: "66666666-6666-4666-8666-666666666666",
+                    key: "hoshi",
+                    display_name: "星組",
+                  },
+                },
+                {
+                  groups: {
+                    id: "77777777-7777-4777-8777-777777777777",
+                    key: "tsuki",
+                    display_name: "月組",
+                  },
+                },
+              ],
+            }),
+          ],
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const result = await getEventWithOccurrences(createTestClient(), eventId);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value[0]?.genre).toEqual({
+        id: "55555555-5555-4555-8555-555555555555",
+        key: "takarazuka",
+        displayName: "宝塚",
+        sortOrder: 1,
+      });
+      expect(result.value[0]?.groups).toEqual([
+        {
+          id: "77777777-7777-4777-8777-777777777777",
+          key: "tsuki",
+          displayName: "月組",
+        },
+        {
+          id: "66666666-6666-4666-8666-666666666666",
+          key: "hoshi",
+          displayName: "星組",
+        },
+      ]);
+    }
+  });
+
+  it("maps an unclassified event without fabricating genre or groups", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json([eventRow({ genres: null, event_groups: [] })], {
+          status: 200,
+        }),
+      ),
+    );
+
+    const result = await getEventWithOccurrences(createTestClient(), eventId);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value[0]?.genre).toBeNull();
+      expect(result.value[0]?.groups).toEqual([]);
+    }
+  });
+
+  it("fails closed when an embedded event_groups target is missing", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json([eventRow({ event_groups: [{ groups: null }] })], {
+          status: 200,
+        }),
+      ),
+    );
+
+    const result = await getEventWithOccurrences(createTestClient(), eventId);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe("failure");
+    }
   });
 });

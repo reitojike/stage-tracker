@@ -73,6 +73,7 @@ function detail(id = A): TicketOpportunityDetail {
     isEffectivelyCanceled: false,
     eventTitle: "テスト公演",
     eventVenue: null,
+    officialUrl: "https://official.example.test/event",
     targetOccurrences: [],
     freshness: {
       createdAt: instantSchema.parse(stamp),
