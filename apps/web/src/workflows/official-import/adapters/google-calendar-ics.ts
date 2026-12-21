@@ -22,7 +22,7 @@ const FEEDS: Readonly<Record<string, CalendarFeedConfig>> = {
       "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
     sourceKeyPrefix: "gcal:pupa",
     genre: "idol",
-    group: { key: "pupa", displayName: "ピューパ!!" },
+    group: { key: "idol-pupa", displayName: "ピューパ!!" },
   },
 };
 

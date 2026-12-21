@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 
 import {
@@ -34,11 +36,29 @@ import {
   filterTicketsTimelineGroups,
   type TicketsView as TicketsViewFilter,
 } from "../_lib/tickets-view";
+import {
+  ClassificationFilterSheet,
+  ClassificationFilterSummaryRow,
+  ClassificationFilterZeroState,
+  UnavailableClassificationFilterButton,
+  filterSummaryLabel,
+  usePersistedClassificationFilter,
+} from "../../_components/ClassificationFilter";
+import { isCatalogFilterSelectionActive } from "../../catalog/_lib/catalog-filters";
+import {
+  filterTicketRowsByClassification,
+  type TicketClassificationFilterResult,
+} from "../../_lib/ticket-classification-filter";
+
+const FILTER_STORAGE_KEY = "stage-tracker:tickets-filter:v1";
 
 export interface TicketsViewProps {
   readonly state: BlockState<TicketsTimelineState>;
   readonly today: TokyoCalendarDate;
   readonly view?: TicketsViewFilter;
+  /** Spec 011 の分類絞り込み（Issue #1140）。読み取り失敗時は絞り込みだけを
+   * 利用不可にし、一覧はそのまま表示する。 */
+  readonly filter: TicketClassificationFilterResult;
 }
 
 function ticketTimelineMonthGroupKey(
@@ -60,21 +80,72 @@ function ticketTimelineMonthGroupKey(
  * while the component applies the exact presentation priority owned by this
  * runtime component.
  *
+ * A Client Component because the Spec 011 classification filter selection is
+ * held client-local and persisted browser-locally, like `/catalog`'s. The
+ * classification filter applies on top of the 今後 / 過去 view.
  */
 export function TicketsView({
   state,
   today,
   view = "upcoming",
+  filter,
 }: TicketsViewProps) {
-  const visibleGroups =
+  const {
+    applied,
+    apply: applyFilter,
+    reset: resetFilter,
+  } = usePersistedClassificationFilter(FILTER_STORAGE_KEY);
+  const viewGroups =
     state.variant === "populated"
       ? filterTicketsTimelineGroups(state.data.groups, view)
       : [];
+  const visibleGroups = viewGroups.flatMap((group) => {
+    const rows = filterTicketRowsByClassification(
+      group.rows,
+      (row) => row,
+      applied,
+      filter,
+    );
+    return rows.length > 0 ? [{ ...group, rows }] : [];
+  });
+  const filterActive = isCatalogFilterSelectionActive(applied);
+  const filterSummary = filter.ok
+    ? filterSummaryLabel(applied, filter.options)
+    : null;
 
   return (
     <div className="flex flex-col gap-section">
-      <PageHeading>チケット</PageHeading>
+      <div className="flex min-h-11 items-start justify-between gap-sm">
+        <PageHeading className="min-w-0 flex-1">チケット</PageHeading>
+        {filter.ok ? (
+          <ClassificationFilterSheet
+            options={filter.options}
+            applied={applied}
+            onApply={applyFilter}
+            description="チケットの表示条件を選択します。"
+          />
+        ) : (
+          <UnavailableClassificationFilterButton />
+        )}
+      </div>
       <TicketsViewFilters view={view} />
+
+      {filterActive && filterSummary !== null ? (
+        <ClassificationFilterSummaryRow
+          summary={filterSummary}
+          onClear={resetFilter}
+        />
+      ) : null}
+
+      {!filter.ok ? (
+        <StatePanel
+          variant={filter.variant}
+          title="絞り込みを利用できません"
+          {...(filter.variant === "error"
+            ? { description: READ_FAILURE_RETRY_HINT_JA }
+            : {})}
+        />
+      ) : null}
 
       {state.variant !== "populated" ? (
         <StatePanel
@@ -90,8 +161,13 @@ export function TicketsView({
             ? { description: READ_FAILURE_RETRY_HINT_JA }
             : {})}
         />
-      ) : visibleGroups.length === 0 ? (
+      ) : viewGroups.length === 0 ? (
         <StatePanel variant="empty" title={emptyTitle(view)} />
+      ) : visibleGroups.length === 0 ? (
+        <ClassificationFilterZeroState
+          message="条件に合うチケット情報がありません"
+          onClear={resetFilter}
+        />
       ) : (
         <div className="flex flex-col gap-lg">
           {visibleGroups.map((group) => (

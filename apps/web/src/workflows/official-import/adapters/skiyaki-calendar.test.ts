@@ -50,7 +50,7 @@ describe("SKIYAKI calendar parser", () => {
     {
       sourceId: "event.meme-tokyo.calendar",
       rawDate: "2026年 09月 05日",
-      group: { key: "meme-tokyo", displayName: "MEME TOKYO." },
+      group: { key: "idol-meme-tokyo", displayName: "ミームトーキョー" },
     },
     {
       sourceId: "event.arcana-project.calendar",
@@ -527,7 +527,7 @@ describe("SKIYAKI calendar next-month read (CYNHN)", () => {
         startsOn: "2027-01-10",
         endsOn: "2027-01-10",
         genre: "idol",
-        groups: [{ key: "cynhn", displayName: "CYNHN" }],
+        groups: [{ key: "idol-cynhn", displayName: "CYNHN" }],
         occurrences: [
           {
             doorsAt: "2027-01-10T18:00:00+09:00",

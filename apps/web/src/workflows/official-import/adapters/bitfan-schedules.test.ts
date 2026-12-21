@@ -96,7 +96,9 @@ describe("Bitfan schedules adapter", () => {
         endsOn: "2027-01-01",
         occurrences: [],
         genre: "idol",
-        groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
+        groups: [
+          { key: "idol-sayostay", displayName: "さよならステイチューン" },
+        ],
       },
     });
     expect(JSON.stringify(first)).not.toContain("ignored");
@@ -132,8 +134,8 @@ describe("Bitfan schedules adapter", () => {
         schedules: [
           { ...row, title: "イベント予定" },
           { ...row, id: 2, title: "ライブ予定" },
-          { ...row, id: 3, all_day_flag: false, end_datetime: null },
           { ...row, id: 4, location: null },
+          { ...row, id: 5, all_day_flag: false, location: null },
         ],
       }),
     );
@@ -142,9 +144,73 @@ describe("Bitfan schedules adapter", () => {
       "Official Bitfan schedule skips",
       {
         placeholder: 2,
-        timed: 1,
-        missingVenue: 1,
+        missingVenue: 2,
       },
+    );
+  });
+
+  it("eventizes timed rows with a venue as occurrences", async () => {
+    const timed = {
+      ...row,
+      id: 7,
+      title: "Timed   live",
+      start_datetime: "2027-01-10T18:00:00.000+09:00",
+      end_datetime: "2027-01-10T20:00:00.000+09:00",
+      all_day_flag: false,
+      location: "Synthetic live house",
+    };
+    const openEnded = {
+      ...timed,
+      id: 8,
+      title: "Open-ended live",
+      start_datetime: "2027-01-11T19:00:00.000+09:00",
+      end_datetime: null,
+    };
+    const { run } = mockRun(
+      undefined,
+      Response.json({ schedules: [timed, openEnded] }),
+    );
+    const drafts = await run();
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]).toMatchObject({
+      candidateKind: "event",
+      officialExternalId: "7",
+      proposal: {
+        sourceKey: "bitfan:sayostay:7",
+        title: "Timed live",
+        venue: "Synthetic live house",
+        startsOn: "2027-01-10",
+        endsOn: "2027-01-10",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2027-01-10T18:00:00.000+09:00",
+            endsAt: "2027-01-10T20:00:00.000+09:00",
+          },
+        ],
+        genre: "idol",
+        groups: [
+          { key: "idol-sayostay", displayName: "さよならステイチューン" },
+        ],
+      },
+    });
+    expect(drafts[1]).toMatchObject({
+      officialExternalId: "8",
+      proposal: {
+        startsOn: "2027-01-11",
+        endsOn: "2027-01-11",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2027-01-11T19:00:00.000+09:00",
+            endsAt: null,
+          },
+        ],
+      },
+    });
+    expect(console.info).toHaveBeenCalledWith(
+      "Official Bitfan schedule skips",
+      { placeholder: 0, missingVenue: 0 },
     );
   });
 
