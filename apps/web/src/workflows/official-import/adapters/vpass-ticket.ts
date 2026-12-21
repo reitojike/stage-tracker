@@ -14,6 +14,7 @@ import {
   hasClass,
   normalizedText,
   parseHtml,
+  textContent,
   type HtmlNode,
 } from "./html";
 import { fetchOfficialHtml, type OfficialHtmlFetcher } from "./http";
@@ -219,31 +220,229 @@ function allowedLink(
   }
 }
 
-function readDetail(html: string, row: Listing) {
-  const lines = descendants(
-    parseHtml(html),
-    (node) => node.nodeName === "#text",
+function only(nodes: HtmlNode[]) {
+  const [node] = nodes;
+  if (nodes.length !== 1 || !node) throw new SourceParseFailure();
+  return node;
+}
+
+function childElements(node: HtmlNode) {
+  return "childNodes" in node
+    ? node.childNodes.filter((child) => elementName(child) !== null)
+    : [];
+}
+
+const WEEKDAYS = "日月火水木金土";
+// Visible period of the live detail page, e.g. "11/22(日)～12/2(水)". It
+// carries no year.
+const VISIBLE_PERIOD =
+  /^(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)～(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)$/u;
+const REGION = /^\[[^[\]]+\]$/u;
+
+/** A visible month/day dated in `year`, checked against its weekday. */
+function datedOn(year: number, month: string, day: string, weekday: string) {
+  const date = calendarDate(year, Number(month), Number(day));
+  if (
+    !tokyoCalendarDateSchema.safeParse(date).success ||
+    WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] !== weekday
   )
-    .map(normalizedText)
-    .filter(Boolean);
-  const title = /^公演名：(.+)$/u.exec(lines[0] ?? "")?.[1]?.trim();
-  const venue = /^会場：(.+)$/u.exec(lines[1] ?? "")?.[1]?.trim();
-  const period = /^公演期間：(\d{4}-\d{2}-\d{2})～(\d{4}-\d{2}-\d{2})$/u.exec(
-    lines[2] ?? "",
+    throw new SourceParseFailure();
+  return date;
+}
+
+/** The single `th` labelled `label` inside `scope`, paired with one `td`. */
+function tableCell(scope: HtmlNode, label: string) {
+  const header = only(
+    descendants(
+      scope,
+      (node) => elementName(node) === "th" && normalizedText(node) === label,
+    ),
   );
-  const startsOn = period?.[1],
-    endsOn = period?.[2];
+  const row = "parentNode" in header ? header.parentNode : null;
+  const cells = row ? childElements(row) : [];
+  const cell = cells[1];
+  if (
+    !row ||
+    elementName(row) !== "tr" ||
+    cells.length !== 2 ||
+    cells[0] !== header ||
+    !cell ||
+    elementName(cell) !== "td"
+  )
+    throw new SourceParseFailure();
+  return cell;
+}
+
+/**
+ * Reads title, venue and period from the whole detail page.
+ *
+ * Evidence (Internet Archive snapshot of 2026-06-12, see the test fixture
+ * `__fixtures__/vpass-east-20260612/`): the page has exactly one `<main>`
+ * holding the offer. Its single `h3.eventTitle` repeats the listing heading:
+ * `span` lines (one of them the "[東京]" region, others optional prefixes)
+ * and one bare text line, the title. One `ul.iconList` holds the same kind
+ * of badges as the listing (one reception status). The venue is the `td`
+ * beside the single `th` "会場" of the event table. `#schedule` holds the
+ * visible period "M/D(曜)～M/D(曜)" in the `li` after "公演期間" and one
+ * calendar `script` whose `initialDate` and event `start` dates carry the
+ * year; the visible month, day and weekday must agree with those dates.
+ * Performance times in the calendar are not read. Header, navigation and
+ * footer are ignored.
+ */
+export function readVpassDetail(
+  html: string,
+  row: Pick<Listing, "heading" | "status">,
+) {
+  const document = parseHtml(html);
+  const main = only(
+    descendants(document, (node) => elementName(node) === "main"),
+  );
+
+  const isTitle = (node: HtmlNode) =>
+    elementName(node) === "h3" && hasClass(node, "eventTitle");
+  const titleNode = only(descendants(document, isTitle));
+  if (!descendants(main, isTitle).length) throw new SourceParseFailure();
+  const titleTexts = visibleText(titleNode, (element, inherited) => {
+    if (element === titleNode) return "heading";
+    const name = elementName(element);
+    if (name === "br") return inherited;
+    if (name === "span") return inherited === "heading" ? "label" : "invalid";
+    return "invalid";
+  });
+  if (titleTexts.some(({ slot }) => slot === "invalid"))
+    throw new SourceParseFailure();
+  const titleLines = titleTexts.filter(({ slot }) => slot === "heading");
+  const spanLines = titleTexts
+    .filter(({ slot }) => slot === "label")
+    .map(({ text }) => text);
+  const regions = spanLines.filter((text) => REGION.test(text));
+  const title = titleLines[0]?.text;
+  const region = regions[0];
+  if (
+    titleLines.length !== 1 ||
+    !title ||
+    title.includes("■") ||
+    regions.length !== 1 ||
+    !region ||
+    !row.heading.endsWith(` ${region}`) ||
+    spanLines.some((text) => !row.heading.includes(text))
+  )
+    throw new SourceParseFailure();
+
+  // Badges follow the listing shape: one reception status plus known labels.
+  // The deadline itself is taken from the listing row, as before.
+  const badges = visibleText(
+    only(
+      descendants(
+        main,
+        (node) => elementName(node) === "ul" && hasClass(node, "iconList"),
+      ),
+    ),
+    (element, inherited) => {
+      const name = elementName(element);
+      if (name === "ul") return "list";
+      return name === "li" && inherited === "list" ? "label" : "invalid";
+    },
+  );
+  const statuses = badges.filter(({ text }) => text.includes("受付"));
+  const status = statuses[0]?.text;
+  if (
+    badges.some(({ slot }) => slot !== "label") ||
+    statuses.length !== 1 ||
+    !status ||
+    (status.match(/受付/gu) ?? []).length !== 1 ||
+    badges.some(({ text }) => text !== status && !ROW_LABELS.has(text))
+  )
+    throw new SourceParseFailure();
+
+  const venueLines = visibleText(tableCell(main, "会場"), () => "other");
+  const venue = venueLines[0]?.text;
+  if (venueLines.length !== 1 || !venue) throw new SourceParseFailure();
+
+  const isSchedule = (node: HtmlNode) => attribute(node, "id") === "schedule";
+  const schedule = only(descendants(document, isSchedule));
+  if (!descendants(main, isSchedule).length) throw new SourceParseFailure();
+  const periodLabel = only(
+    descendants(
+      schedule,
+      (node) =>
+        elementName(node) === "li" && normalizedText(node) === "公演期間",
+    ),
+  );
+  const periodList =
+    "parentNode" in periodLabel ? periodLabel.parentNode : null;
+  const periodItems = periodList ? childElements(periodList) : [];
+  const periodValue = periodItems[1];
+  const visible = VISIBLE_PERIOD.exec(
+    periodValue ? normalizedText(periodValue) : "",
+  );
+  if (
+    !periodList ||
+    elementName(periodList) !== "ul" ||
+    periodItems.length !== 2 ||
+    periodItems[0] !== periodLabel ||
+    !periodValue ||
+    elementName(periodValue) !== "li" ||
+    !visible
+  )
+    throw new SourceParseFailure();
+  const [, startMonth, startDay, startWeekday, endMonth, endDay, endWeekday] =
+    visible;
+  if (
+    !startMonth ||
+    !startDay ||
+    !startWeekday ||
+    !endMonth ||
+    !endDay ||
+    !endWeekday
+  )
+    throw new SourceParseFailure();
+  // The year only appears in the calendar data of the same `#schedule`.
+  const calendar = textContent(
+    only(descendants(schedule, (node) => elementName(node) === "script")),
+  );
+  const initialDates = [...calendar.matchAll(/initialDate\s*:\s*"([^"]*)"/gu)];
+  const eventDates = [...calendar.matchAll(/"start"\s*:\s*"([^"]*)"/gu)].map(
+    (match) => match[1] ?? "",
+  );
+  const initialDate = initialDates[0]?.[1] ?? "";
+  if (
+    initialDates.length !== 1 ||
+    !/^\d{4}-\d{2}-\d{2}$/u.test(initialDate) ||
+    !eventDates.length ||
+    (calendar.match(/"start"/gu) ?? []).length !== eventDates.length ||
+    eventDates.some(
+      (date) =>
+        !/^\d{4}-\d{2}-\d{2}$/u.test(date) ||
+        !tokyoCalendarDateSchema.safeParse(date).success,
+    )
+  )
+    throw new SourceParseFailure();
+  const startYear = Number(initialDate.slice(0, 4));
+  const startsOn = datedOn(startYear, startMonth, startDay, startWeekday);
+  const endsOn = datedOn(
+    Number(endMonth) * 100 + Number(endDay) >=
+      Number(startMonth) * 100 + Number(startDay)
+      ? startYear
+      : startYear + 1,
+    endMonth,
+    endDay,
+    endWeekday,
+  );
+  const sortedEvents = [...eventDates].sort();
+  if (
+    initialDate !== startsOn ||
+    sortedEvents[0] !== startsOn ||
+    sortedEvents[sortedEvents.length - 1] !== endsOn
+  )
+    throw new SourceParseFailure();
+
   const deadline = /^エントリー受付中：(\d{2})月(\d{2})日まで$/u.exec(
     row.status,
   );
   if (
-    lines.length !== 3 ||
-    !title ||
-    !venue ||
     !row.heading.includes(title) ||
     !row.heading.includes(venue) ||
-    !startsOn ||
-    !endsOn ||
     !tokyoCalendarDateSchema.safeParse(startsOn).success ||
     !tokyoCalendarDateSchema.safeParse(endsOn).success ||
     startsOn > endsOn ||
@@ -428,7 +627,7 @@ async function loadListing(
         detail,
         open.indexOf(row) + 1,
         () => "detail",
-        () => readDetail(detail.body, row),
+        () => readVpassDetail(detail.body, row),
       ),
     );
   }
