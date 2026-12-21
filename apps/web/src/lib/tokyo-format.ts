@@ -63,6 +63,26 @@ export function formatTokyoCalendarDateRangeJa(
     : `${start} 〜 ${formatTokyoCalendarDateJa(endsOn)}`;
 }
 
+/**
+ * Date-only range display with year for detail screens, preserving date
+ * precision. Repeats the year on the end date only when the range crosses a
+ * calendar year boundary.
+ */
+export function formatTokyoCalendarDateRangeWithYearJa(
+  startsOn: TokyoCalendarDate,
+  endsOn: TokyoCalendarDate,
+): string {
+  const start = formatTokyoCalendarDateWithYearJa(startsOn);
+  if (startsOn === endsOn) {
+    return start;
+  }
+  const end =
+    startsOn.slice(0, 4) === endsOn.slice(0, 4)
+      ? formatTokyoCalendarDateJa(endsOn)
+      : formatTokyoCalendarDateWithYearJa(endsOn);
+  return `${start} 〜 ${end}`;
+}
+
 /** Date and time display for an instant using Tokyo calendar semantics. */
 export function formatTokyoDateTimeJa(instant: Instant): string {
   return `${formatTokyoCalendarDateJa(instantToTokyoCalendarDate(instant))} ${formatTokyoTime(instant)}`;

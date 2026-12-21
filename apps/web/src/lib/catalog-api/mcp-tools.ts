@@ -61,6 +61,25 @@ function includeCanceledToRaw(value: boolean | undefined): string | null {
   return value ? "true" : "false";
 }
 
+const listOptions = {
+  updatedSince: z
+    .string()
+    .optional()
+    .describe("Inclusive Event or milestone update timestamp with offset"),
+  genreKey: z.string().optional(),
+  groupKey: z.string().optional(),
+  keyword: z
+    .string()
+    .optional()
+    .describe(
+      "Literal substring in event title, venue or ticket opportunity name",
+    ),
+  includeClassifications: z
+    .boolean()
+    .optional()
+    .describe("Return all used genre and group keys and names"),
+};
+
 export function registerCatalogMcpTools(server: McpServer): void {
   server.registerTool(
     CATALOG_MCP_TOOL_NAMES.listEvents,
@@ -69,6 +88,7 @@ export function registerCatalogMcpTools(server: McpServer): void {
       description:
         "Shared-catalog Events overlapping [from, to] (inclusive Asia/Tokyo calendar dates, from <= to), each with its Occurrences. Same response body as GET /api/v1/catalog/events.",
       inputSchema: z.object({
+        ...listOptions,
         from: z
           .string()
           .describe("Inclusive start date, YYYY-MM-DD (Asia/Tokyo)"),
@@ -76,8 +96,15 @@ export function registerCatalogMcpTools(server: McpServer): void {
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ from, to }) =>
-      toToolResult(await readCatalogEventsInRange({ from, to })),
+    async ({ from, to, includeClassifications, ...search }) =>
+      toToolResult(
+        await readCatalogEventsInRange({
+          from,
+          to,
+          ...search,
+          includeClassifications: includeClassifications?.toString(),
+        }),
+      ),
   );
 
   server.registerTool(
@@ -115,6 +142,7 @@ export function registerCatalogMcpTools(server: McpServer): void {
       title: "List catalog ticket deadlines",
       description: `Shared-catalog ticket deadlines preserving exact temporal precision (date / datetime / window; date-only deadlines never get a synthesized time), with isEffectivelyCanceled and officialUrl. Same response body as GET /api/v1/catalog/ticket-deadlines. milestoneType: ${MILESTONE_TYPES_TEXT}.`,
       inputSchema: z.object({
+        ...listOptions,
         from: z
           .string()
           .optional()
@@ -134,9 +162,18 @@ export function registerCatalogMcpTools(server: McpServer): void {
       }),
       annotations: READ_ONLY_ANNOTATIONS,
     },
-    async ({ from, to, includeCanceled, milestoneType }) =>
+    async ({
+      from,
+      to,
+      includeCanceled,
+      milestoneType,
+      includeClassifications,
+      ...search
+    }) =>
       toToolResult(
         await readCatalogTicketDeadlines({
+          ...search,
+          includeClassifications: includeClassifications?.toString(),
           from: from ?? null,
           to: to ?? null,
           includeCanceled: includeCanceledToRaw(includeCanceled),
