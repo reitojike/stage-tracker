@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { normalizeEventVenue } from "@stage-tracker/official-import/event";
 import {
   SourceParseFailure,
   withSourceParsePage,
@@ -454,7 +455,7 @@ export function createKabukiBitoAdapter(
               )
                 throw new SourceParseFailure(detail.url);
               const venue = withSourceParsePage(detail.url, () =>
-                detailText(detail.body, "type-theater"),
+                normalizeEventVenue(detailText(detail.body, "type-theater")),
               );
               let hasAnnotation = false;
               let performanceEndsVerified = false;

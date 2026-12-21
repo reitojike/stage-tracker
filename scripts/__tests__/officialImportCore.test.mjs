@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   applyEventPlans,
   formatEventPlanReport,
+  normalizeEventVenue,
   resolveEventPlans,
   validateEventEntries,
   validateEventEntry,
@@ -134,6 +135,33 @@ void test('Event core preserves shape, run-wide duplicate, and classification va
   ]);
   assert.equal(conflict.ok, false);
   assert.match(conflict.problems[0], /Conflicting group definitions/);
+});
+
+void test('Event core strips leading 劇場： prefix from venue across all import paths', () => {
+  assert.equal(normalizeEventVenue('劇場：歌舞伎座'), '歌舞伎座');
+  assert.equal(normalizeEventVenue('劇場：その他'), 'その他');
+  assert.equal(normalizeEventVenue('  劇場： 南座  '), '南座');
+  assert.equal(normalizeEventVenue('歌舞伎座'), '歌舞伎座');
+  assert.equal(normalizeEventVenue('京都劇場：ホール'), '京都劇場：ホール');
+  assert.equal(normalizeEventVenue(null), null);
+  assert.equal(normalizeEventVenue(undefined), null);
+
+  for (const [input, expected] of [
+    ['劇場：歌舞伎座', '歌舞伎座'],
+    ['劇場：その他', 'その他'],
+    ['劇場：御園座', '御園座'],
+    ['歌舞伎座', '歌舞伎座'],
+    ['京都劇場：ホール', '京都劇場：ホール'],
+    [null, null],
+  ]) {
+    const result = validateEventEntry(validEvent({ venue: input }));
+    assert.equal(result.ok, true);
+    assert.equal(result.entry.venue, expected);
+  }
+
+  const prefixOnly = validateEventEntry(validEvent({ venue: '劇場：' }));
+  assert.equal(prefixOnly.ok, false);
+  assert.ok(prefixOnly.problems.some((problem) => problem.includes('venue must be a non-empty')));
 });
 
 void test('Event core rejects impossible calendar dates before planning', () => {

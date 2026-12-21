@@ -96,7 +96,9 @@ describe("Bitfan schedules adapter", () => {
         endsOn: "2027-01-01",
         occurrences: [],
         genre: "idol",
-        groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
+        groups: [
+          { key: "idol-sayostay", displayName: "さよならステイチューン" },
+        ],
       },
     });
     expect(JSON.stringify(first)).not.toContain("ignored");

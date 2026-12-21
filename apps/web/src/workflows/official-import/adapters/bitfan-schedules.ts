@@ -196,7 +196,10 @@ export function createBitfanSchedulesAdapter(
                 occurrences: [],
                 genre: "idol",
                 groups: [
-                  { key: "sayostay", displayName: "さよならステイチューン" },
+                  {
+                    key: "idol-sayostay",
+                    displayName: "さよならステイチューン",
+                  },
                 ],
               };
               drafts.push({
