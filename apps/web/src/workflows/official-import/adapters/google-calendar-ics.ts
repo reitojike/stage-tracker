@@ -344,17 +344,35 @@ function venueKey(value: string): string {
     .toLowerCase();
 }
 
-/** Use the 📍 venue only when the SUMMARY names the same venue. */
+/**
+ * The venue wording the SUMMARY itself carries: bracketed and parenthesised
+ * annotations are not part of the name, and a leading part-of-day or
+ * organiser prefix (`昼`, `主催`) is not part of it either.
+ */
+function summaryVenueCandidate(summary: string): string {
+  let candidate = summary
+    .replace(/【[^】]*】/gu, " ")
+    .replace(/[(（][^)）]*[)）]/gu, " ")
+    .trim();
+  for (let i = 0; i < 2; i += 1) {
+    candidate = candidate
+      .replace(PART_PREFIX, "")
+      .replace(/^主催(?:\s+|$)/u, "")
+      .trim();
+  }
+  return candidate;
+}
+
+/**
+ * Use the 📍 venue only when the SUMMARY names the same venue. A unique
+ * 📍 that names a different venue is conflicting evidence: it also blocks
+ * the SUMMARY-only adoption below, so the venue stays unset.
+ */
 function verifiedVenue(
   summary: string,
   lines: readonly string[],
-): string | null {
-  const summaryVenue = summary
-    .normalize("NFKC")
-    .replace(/【[^】]*】/gu, " ")
-    .replace(/[(（][^)）]*[)）]/gu, " ")
-    .trim()
-    .replace(PART_PREFIX, "");
+): { readonly venue: string | null; readonly hasConflictingPin: boolean } {
+  const summaryVenue = summaryVenueCandidate(summary);
   const pins = new Map<string, string>();
   for (const line of lines) {
     const at = line.lastIndexOf("📍");
@@ -363,8 +381,49 @@ function verifiedVenue(
     if (venue !== "") pins.set(venueKey(venue), venue);
   }
   const [pin] = pins;
-  if (pins.size !== 1 || pin === undefined) return null;
-  return pin[0] === venueKey(summaryVenue) ? pin[1] : null;
+  if (pins.size !== 1 || pin === undefined)
+    return { venue: null, hasConflictingPin: false };
+  return pin[0] === venueKey(summaryVenue)
+    ? { venue: pin[1], hasConflictingPin: false }
+    : { venue: null, hasConflictingPin: true };
+}
+
+/**
+ * Words that make a SUMMARY wording an event description rather than a
+ * venue name. ASCII `LIVE` / `FES` count only as whole words, so a venue
+ * name such as `大阪LiveHouse ANIMA` is not rejected for containing them.
+ */
+const SUMMARY_VENUE_EVENT_WORD =
+  /ライブ|ワンマン|生誕|周年|フェス|サーキット|ツアー|イベント|出演|公演|予定|オフ会|チェキ会|特典会|サイン会|撮影会|配信|トーク|ラジオ|舞台|個展|出展|店長|会談|ソロ|(?<![A-Za-z])LIVE(?![A-Za-z])|(?<![A-Za-z])FES(?![A-Za-z])/iu;
+const SUMMARY_VENUE_PUNCTUATION = /[。、!！?？『』「」<>＜＞]/u;
+const SUMMARY_VENUE_TOKEN =
+  /HALL|CLUB|LOFT|ARENA|THEATER|THEATRE|STADIUM|DOME|ZEPP|WOMB/iu;
+
+/**
+ * Adopt the SUMMARY's own venue wording without a 📍 corroboration only
+ * when the whole remaining wording is venue-shaped: a short name that
+ * starts with a place/venue character (kanji, katakana, or a Latin name
+ * carrying a venue token), with no event wording and no sentence
+ * punctuation. Anything else stays venue-less, as before. This never
+ * stages an entry by itself; it only fills the venue of an entry that
+ * already has other live evidence.
+ */
+function summaryVenue(summary: string): string | null {
+  const candidate = summaryVenueCandidate(summary);
+  // Shape checks run on the NFKC form (full-width Latin/digits folded);
+  // the adopted venue keeps the SUMMARY's original wording.
+  const normalized = candidate.normalize("NFKC");
+  if (normalized.length < 2 || normalized.length > 30) return null;
+  if ((normalized.match(/\s/gu) ?? []).length > 3) return null;
+  if (SUMMARY_VENUE_EVENT_WORD.test(normalized)) return null;
+  if (SUMMARY_VENUE_PUNCTUATION.test(normalized)) return null;
+  if (!/^[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9]/u.test(normalized))
+    return null;
+  const hasNameCharacter = /[\p{Script=Han}\p{Script=Katakana}]/u.test(
+    normalized,
+  );
+  if (!hasNameCharacter && !SUMMARY_VENUE_TOKEN.test(normalized)) return null;
+  return candidate;
 }
 
 interface Clock {
@@ -479,7 +538,7 @@ export function classifyCalendarEvent(
   const normalized = title.normalize("NFKC");
   if (NON_LIVE_SUMMARY.test(normalized)) return { live: false };
   const lines = descriptionLines(event.description);
-  const venue = verifiedVenue(title, lines);
+  const { venue, hasConflictingPin } = verifiedVenue(title, lines);
   const text = lines.join("\n");
   const hasLiveWord =
     PLANNED_LIVE_SUMMARY.test(normalized) ||
@@ -489,7 +548,12 @@ export function classifyCalendarEvent(
     performance.starts.length > 0 || performance.doors.length > 0;
   if (!hasLiveWord && !hasPerformanceTime && venue === null)
     return { live: false };
-  return { live: true, title, venue, lines };
+  return {
+    live: true,
+    title,
+    venue: venue ?? (hasConflictingPin ? null : summaryVenue(title)),
+    lines,
+  };
 }
 
 function feedFor(source: OfficialSourceDefinition): CalendarFeedConfig {

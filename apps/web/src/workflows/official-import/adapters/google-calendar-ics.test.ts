@@ -515,8 +515,13 @@ describe("Google Calendar ICS adapter", () => {
   );
 
   it.each([
-    ["a live word", "【ワンマン】テストホールＡ", undefined, null],
-    ["a tour word", "【主催】昼 テストホールＡ【ツアー初日】", undefined, null],
+    ["a live word", "【ワンマン】テストホールＡ", undefined, "テストホールＡ"],
+    [
+      "a tour word",
+      "【主催】昼 テストホールＡ【ツアー初日】",
+      undefined,
+      "テストホールＡ",
+    ],
     ["an explicit performance time", "ライブ予定", "開場18:30/開演19:00", null],
     [
       "a matching 📍 venue",
@@ -543,6 +548,72 @@ describe("Google Calendar ICS adapter", () => {
         {
           ...timedLive,
           description: "📍別のテスト会場\\nSTART 19:00",
+        },
+      ]),
+    );
+    expect(draft?.proposal.venue).toBeNull();
+  });
+
+  it.each([
+    [
+      "a venue in brackets with a tour annotation",
+      "【主催】渋谷WOMB【東名阪ツアーファイナル】",
+      "OPEN 18:00 / START 18:30",
+      "渋谷WOMB",
+    ],
+    [
+      "a venue with a part-of-day prefix and a Latin name",
+      "【主催】昼 大阪LiveHouse ANIMA【💜🎂】",
+      "開場15:00/開演15:30",
+      "大阪LiveHouse ANIMA",
+    ],
+    [
+      "a venue behind a bare organiser prefix",
+      "昼 主催 新宿ACE",
+      "START 19:00",
+      "新宿ACE",
+    ],
+    [
+      "a venue with a multi-word Latin name",
+      "【主催】昼 名古屋RAD NINE【東名阪ツアー初日】",
+      "OP 16:00 / ST 16:20",
+      "名古屋RAD NINE",
+    ],
+  ])(
+    "takes %s from the SUMMARY alone when it is venue-shaped",
+    async (_label, summary, description, venue) => {
+      const [draft] = await eventDrafts(
+        ics([{ uid: "summary-venue@google.com", summary, description }]),
+      );
+      expect(draft?.proposal.venue).toBe(venue);
+    },
+  );
+
+  it.each([
+    ["a hiragana-led event phrase", "夜 おいしいレシピ", "START 19:00"],
+    ["a bare Latin event title", "epic", "START 19:00"],
+    [
+      "a long event title naming a venue at the end",
+      "おいしいレシピ 第10回 ～吉祥寺NEPOアニバーサリーSP～",
+      "START 19:00",
+    ],
+  ])(
+    "does not take %s as a SUMMARY-only venue",
+    async (_label, summary, description) => {
+      const [draft] = await eventDrafts(
+        ics([{ uid: "summary-not-venue@google.com", summary, description }]),
+      );
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
+
+  it("does not adopt a SUMMARY venue when a 📍 names a different venue", async () => {
+    const [draft] = await eventDrafts(
+      ics([
+        {
+          uid: "conflicting-pin@google.com",
+          summary: "【主催】渋谷WOMB【東名阪ツアーファイナル】",
+          description: "📍別のテスト会場\\nOPEN 18:00 / START 18:30",
         },
       ]),
     );
