@@ -265,7 +265,7 @@ describe("Vpass continuation and publication evidence", () => {
           closed +
             offer(1).replace("東京宝塚劇場 宙組 プラン1 [東京]", heading),
         ],
-        detail.replace("東京宝塚劇場", venue),
+        detail.replace("[東京]", `[${region}]`).replace("東京宝塚劇場", venue),
       );
       const result = await createVpassTicketAdapter(fetcher).acquire(east);
       expect(result).toHaveLength(1);
