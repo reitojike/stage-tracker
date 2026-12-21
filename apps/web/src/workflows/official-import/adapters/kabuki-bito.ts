@@ -546,6 +546,7 @@ export function createKabukiBitoAdapter(
                 proposal: {
                   sourceKey: `kabuki-bito:${fact.theater}:play:${fact.officialId}`,
                   title: fact.title,
+                  genre: "kabuki",
                   venue,
                   memo: memoParts.length > 0 ? memoParts.join("。") : null,
                   sourceUrl: detail.url,

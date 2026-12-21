@@ -38,6 +38,7 @@ describe("Kabuki-bito adapter facts", () => {
     if (draft?.candidateKind !== "event")
       throw new Error("event draft missing");
     expect(draft.proposal.sourceKey).toBe("kabuki-bito:kabukiza:play:978");
+    expect(draft.proposal.genre).toBe("kabuki");
     expect(draft.proposal.occurrences).toHaveLength(2);
   });
 
@@ -535,6 +536,7 @@ describe("Kabuki-bito adapter facts", () => {
       throw new Error("event draft missing");
     expect(draft.officialExternalId).toBe("978");
     expect(draft.proposal.sourceKey).toBe("kabuki-bito:kabukiza:play:978");
+    expect(draft.proposal.genre).toBe("kabuki");
     expect(draft.proposal.occurrences).toHaveLength(2);
     expect(fetcher.mock.calls.map((call) => call[1])).toEqual([
       source.canonicalUrl,
@@ -752,6 +754,7 @@ describe("Kabuki-bito adapter facts", () => {
       throw new Error("missing Event draft");
     expect(draft.proposal.startsOn).toBe("2026-10-01");
     expect(draft.proposal.endsOn).toBe("2026-10-02");
+    expect(draft.proposal.genre).toBe("kabuki");
     expect(draft.proposal.occurrences).toEqual([]);
   });
 
