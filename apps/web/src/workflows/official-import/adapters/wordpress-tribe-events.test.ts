@@ -427,6 +427,95 @@ describe("WordPress Tribe Events family adapter", () => {
       expect(draft.proposal.occurrences).toEqual([]);
     });
 
+    it("never reads a later clock back into an unreadable start label", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 開演未定 終演20:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("still binds a clock written before its label", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 13:30開場／15:00開演</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it.each([
+      "開演15:00/18:00",
+      "開演15:00／18:00",
+      "開演15:00 または18:00",
+      "開演15:00、18:00",
+      "15:00/18:00開演",
+      "開場/開演 13:30/15:00/18:00",
+    ])(
+      "keeps the event date-only when one start label lists several clocks (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it.each([
+      "日程：10月10日（土）／11日（日） 開演15:00",
+      "日程：10月10日（土）/11日（日） 開演15:00",
+      "日程：10/10（土）／10/11（日） 開演15:00",
+    ])(
+      "keeps a multi-day event date-only when the body lists days with a slash (%s)",
+      async (overview) => {
+        const draft = await acquireWith({
+          end_date: "2026-10-11 23:59:59",
+          description: `<p>${overview}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it("does not mistake a slash before a clock for a second day", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土）／15:00開演</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        { doorsAt: null, startsAt: "2026-10-10T15:00:00+09:00", endsAt: null },
+      ]);
+    });
+
+    it.each([
+      "開場13:30 開演15:00（未定）",
+      "開場13:30（未定） 開演15:00",
+      "開場/開演 13:30/15:00（未定）",
+      "開場/開演 13:30（予定）/15:00",
+    ])(
+      "keeps the event date-only when a clock is marked undecided (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it("reads paired doors and start clocks", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 開場/開演 13:30/15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
     it("fills a missing API venue from the body and still reads the times", async () => {
       const draft = await acquireWith({
         venue: [],

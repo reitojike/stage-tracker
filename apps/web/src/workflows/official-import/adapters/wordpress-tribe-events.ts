@@ -108,8 +108,12 @@ const NEXT_LABEL =
   /\s[^\s：:\d][^\s：:]{0,11}[：:]|(?<![A-Za-z])(?:開場|開演|OPEN|START)(?![A-Za-z])/iu;
 const BODY_DATE =
   /(?<!\d)(?:(\d{4})\s*[年./-]\s*)?(\d{1,2})\s*[月./-]\s*(\d{1,2})(?!\d)\s*日?/gu;
-/** `12月24日・25日`, `12/24〜12/25`: more than one performance day. */
-const FOLLOWING_DAY = /^\s*(?:[（(][^）)]*[）)])?\s*[〜~～\-・,、＆&]\s*\d/u;
+/**
+ * `12月24日・25日`, `12/24〜12/25`, `10月10日（土）／11日（日）`: more than one
+ * performance day. After a slash only a day counts, not a clock (`／15:00`).
+ */
+const FOLLOWING_DAY =
+  /^\s*(?:[（(][^）)]*[）)])?\s*(?:[〜~～\-・,、＆&]\s*\d|[/／]\s*\d(?!\d?\s*[:：時]))/u;
 /**
  * Ticket sale / lottery windows follow the performance overview and carry
  * their own clocks (`受付期間：9/20(日)19:00～9/27(日)23:59`); clocks are read
@@ -124,13 +128,29 @@ const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*
 const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
 const TIME_LABEL =
   /(?<![A-Za-z])(開場|開演|OPEN|START)(?![A-Za-z])(?:時間|時刻)?/giu;
+/** `（予定）` / `（未定）` right after a clock: the time is not final. */
+const TENTATIVE_SOURCE = String.raw`\s*[)）]?\s*[（(]?\s*(?:予定|未定)\s*[)）]?`;
 /** `開場/開演 13:30/15:00` pairs both labels with two clocks. */
 const PAIRED_TIMES = new RegExp(
-  `(?<![A-Za-z])(?:開場|OPEN)\\s*[／/・]\\s*(?:開演|START)(?:時間|時刻)?\\s*[：:]?\\s*(${CLOCK_SOURCE})(\\s*[（(]?\\s*予定)?\\s*[／/]\\s*(${CLOCK_SOURCE})(\\s*[（(]?\\s*予定)?`,
+  `(?<![A-Za-z])(?:開場|OPEN)\\s*[／/・]\\s*(?:開演|START)(?:時間|時刻)?\\s*[：:]?\\s*(${CLOCK_SOURCE})(${TENTATIVE_SOURCE})?\\s*[／/]\\s*(${CLOCK_SOURCE})(${TENTATIVE_SOURCE})?`,
   "giu",
 );
 const LABEL_TO_CLOCK = /^\s*[：:]?\s*[（(]?\s*/u;
-const TENTATIVE_AFTER_CLOCK = /^\s*[)）]?\s*[（(]?\s*予定/u;
+const TENTATIVE_AFTER_CLOCK = new RegExp(`^${TENTATIVE_SOURCE}`, "u");
+const ALTERNATIVE_SEPARATOR = String.raw`[／/・,、，＆&|｜]|または|又は|もしくは|(?<![A-Za-z])or(?![A-Za-z])`;
+/**
+ * A further clock listed next to a bound one (`開演15:00/18:00`,
+ * `開演15:00 または18:00`, `15:00/18:00開演`): the label has several
+ * candidates.
+ */
+const ALTERNATIVE_AFTER = new RegExp(
+  `^(?:${TENTATIVE_SOURCE})?\\s*(?:${ALTERNATIVE_SEPARATOR})\\s*(?:${CLOCK_SOURCE})`,
+  "iu",
+);
+const ALTERNATIVE_BEFORE = new RegExp(
+  `(?:${CLOCK_SOURCE})(?:${TENTATIVE_SOURCE})?\\s*(?:${ALTERNATIVE_SEPARATOR})\\s*$`,
+  "iu",
+);
 
 interface BodyClock {
   readonly kind: "doors" | "start";
@@ -208,6 +228,8 @@ function overviewClocks(region: string): BodyClock[] | null {
     const doors = clockMinutes(pair[1] ?? "");
     const start = clockMinutes(pair[3] ?? "");
     if (doors === null || start === null) return null;
+    if (ALTERNATIVE_AFTER.test(region.slice(pair.index + pair[0].length)))
+      return null;
     clocks.push(
       { kind: "doors", minutes: doors, tentative: pair[2] !== undefined },
       { kind: "start", minutes: start, tentative: pair[4] !== undefined },
@@ -240,9 +262,13 @@ function overviewClocks(region: string): BodyClock[] | null {
   });
   labels.forEach((label, index) => {
     if (bound.has(index)) return;
+    // Only a clock that ends before the label (`13:30開場`); a later clock
+    // (`開演未定 終演20:00`) is never read back into an unreadable label.
     const clock = clockSpans.find(
       (span) =>
-        !claimed.has(span.at) && /^\s*$/u.test(text.slice(span.end, label.at)),
+        !claimed.has(span.at) &&
+        span.end <= label.at &&
+        /^\s*$/u.test(text.slice(span.end, label.at)),
     );
     if (clock === undefined) return;
     claimed.add(clock.at);
@@ -256,6 +282,11 @@ function overviewClocks(region: string): BodyClock[] | null {
     }
     const minutes = clockMinutes(clock.text);
     if (minutes === null) return null;
+    if (
+      ALTERNATIVE_AFTER.test(text.slice(clock.end)) ||
+      ALTERNATIVE_BEFORE.test(text.slice(0, clock.at))
+    )
+      return null;
     clocks.push({
       kind: label.kind,
       minutes,
