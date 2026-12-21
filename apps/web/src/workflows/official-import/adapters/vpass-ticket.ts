@@ -366,9 +366,21 @@ async function loadListing(
             if (row.status !== "受付終了") {
               if (!/^エントリー受付中：\d{2}月\d{2}日まで$/u.test(row.status))
                 throw new SourceParseFailure();
-            }
-            if (row.status !== "受付終了" || row.detailHref) {
               row.detailHref = allowedLink(source, current.url, row.detailHref);
+            } else if (row.detailHref) {
+              // Closed rows are never fetched, so their detail link is not
+              // checked against the allowed scope (decision on PR #1155,
+              // 論点B): the live page links closed rows to paths such as
+              // "/272337/" outside `allowedPathPrefixes`, and rejecting
+              // them would fail the whole page. Resolve the href only to
+              // the absolute form used by the duplicate-row check below,
+              // without any scope validation; an unresolvable href is
+              // kept as-is and likewise never fetched.
+              try {
+                row.detailHref = new URL(row.detailHref, current.url).href;
+              } catch {
+                // Keep the raw href; it is never requested.
+              }
             }
             rows.push(row);
           }

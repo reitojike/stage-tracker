@@ -260,6 +260,41 @@ describe("Vpass continuation and publication evidence", () => {
     );
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
+  it("skips closed rows whose detail link is outside the allowed scope without fetching it", async () => {
+    // The live page links closed rows to "/272337/"-style paths outside
+    // `allowedPathPrefixes` (decision on PR #1155, 論点B): a closed row's
+    // link is not checked, while the open row beside it still resolves.
+    const fetcher = pages([
+      item(
+        ["受付終了"],
+        "■東京宝塚劇場 月組公演 [東京]",
+        ["©宝塚歌劇"],
+        "/272337/",
+      ) + offer(1).replace("12月16日", "01月04日"),
+    ]);
+    expect(await createVpassTicketAdapter(fetcher).acquire(east)).toMatchObject(
+      [{ proposal: { milestones: [{ date: "2030-01-04" }] } }],
+    );
+    // Listing page plus the open row's detail page only.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(
+      fetcher.mock.calls.some(([, url]) => String(url).includes("272337")),
+    ).toBe(false);
+  });
+  it("accepts a closed-only listing whose detail links are outside the allowed scope", async () => {
+    const fetcher = fixture(
+      item(
+        ["受付終了"],
+        "■東京宝塚劇場 月組公演 [東京]",
+        ["©宝塚歌劇"],
+        "/272337/",
+      ),
+    );
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it.each([
     [
       "page limit",
