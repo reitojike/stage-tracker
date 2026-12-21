@@ -232,7 +232,7 @@ describe("Schedule manual shadow runs", () => {
   it.each([
     [
       MemeTokyoManualShadowRun,
-      "MEME TOKYO.をいま取得",
+      "ミームトーキョーをいま取得",
       "event.meme-tokyo.calendar",
     ],
     [
@@ -286,7 +286,7 @@ describe("Schedule manual shadow runs", () => {
     render(<MemeTokyoManualShadowRun {...defaultProps} />);
 
     const button = screen.getByRole("button", {
-      name: "MEME TOKYO.をいま取得",
+      name: "ミームトーキョーをいま取得",
     });
     fireEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent(

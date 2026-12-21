@@ -1,10 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   err,
+  eventIdSchema,
   groupIdSchema,
   ok,
   type Event,
   type EventClassification,
+  type EventId,
   type Genre,
   type Group,
   type GroupId,
@@ -61,14 +63,15 @@ export interface EventCatalogEntry {
   readonly classification: EventClassification;
 }
 
-function mapEventCatalogSummaryRow(
-  row: EventCatalogSummaryRow,
-): Result<EventCatalogEntry, string> {
-  const eventResult = mapEventRow(row);
-  if (!eventResult.ok) {
-    return eventResult;
-  }
+interface EventClassificationEmbedRow {
+  readonly id: string;
+  readonly genres: GenreRow | null;
+  readonly event_groups: readonly { readonly group_id: string }[];
+}
 
+function mapEventClassificationFacets(
+  row: EventClassificationEmbedRow,
+): Result<Pick<EventClassification, "genre" | "groupIds">, string> {
   let genre: Genre | null = null;
   if (row.genres !== null) {
     const genreResult = mapGenreRow(row.genres);
@@ -89,10 +92,26 @@ function mapEventCatalogSummaryRow(
     groupIds.push(parsed.data);
   }
 
+  return ok({ genre, groupIds });
+}
+
+function mapEventCatalogSummaryRow(
+  row: EventCatalogSummaryRow,
+): Result<EventCatalogEntry, string> {
+  const eventResult = mapEventRow(row);
+  if (!eventResult.ok) {
+    return eventResult;
+  }
+
+  const facetsResult = mapEventClassificationFacets(row);
+  if (!facetsResult.ok) {
+    return facetsResult;
+  }
+
   return ok({
     event: eventResult.value,
     occurrences: [],
-    classification: { eventId: eventResult.value.id, genre, groupIds },
+    classification: { eventId: eventResult.value.id, ...facetsResult.value },
   });
 }
 
@@ -117,6 +136,20 @@ function mapEventCatalogRow(
     ...summaryResult.value,
     occurrences,
   });
+}
+
+function mapEventClassificationRow(
+  row: EventClassificationEmbedRow,
+): Result<EventClassification, string> {
+  const eventId = eventIdSchema.safeParse(row.id);
+  if (!eventId.success) {
+    return err(`Invalid events row (id=${row.id}): ${eventId.error.message}`);
+  }
+  const facetsResult = mapEventClassificationFacets(row);
+  if (!facetsResult.ok) {
+    return facetsResult;
+  }
+  return ok({ eventId: eventId.data, ...facetsResult.value });
 }
 
 export interface TokyoCalendarDateRange {
@@ -350,4 +383,37 @@ export async function listCatalogVenues(
     }
   }
   return ok([...venues].sort((a, b) => a.localeCompare(b, "ja")));
+}
+
+/**
+ * `/tickets` と ホームの申し込み期限の分類絞り込み（Issue #1140）用。
+ * TicketOpportunity の read（`./tickets.ts`）は親 Event の title/venue/
+ * cancellation だけを embed しており、genre / group association は持たない。
+ * そちらの read は import generation 検証付きの keyset paging で固めてあるため
+ * 触らず、呼び出し元が集めた親 Event の id だけを対象に、`/catalog` と同じ
+ * `genres(*)` / `event_groups(group_id)` から explicit な classification を
+ * 引く（Spec 011: 推測で補完しない）。
+ *
+ * 呼び出し元の Event 数が `api.max_rows` を超えても truncate されないよう、
+ * `listGroupsByIds` と同じく `runPagedSupabaseSelect` で全件読む。
+ */
+export async function listEventClassificationsByIds(
+  client: SupabaseClient<Database>,
+  eventIds: readonly EventId[],
+): Promise<ReadResult<readonly EventClassification[]>> {
+  if (eventIds.length === 0) {
+    return ok([]);
+  }
+  const rowsResult = await runPagedSupabaseSelect((from, to) =>
+    client
+      .from("events")
+      .select("id, genres(*), event_groups(group_id)", { count: "exact" })
+      .in("id", eventIds)
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (!rowsResult.ok) {
+    return rowsResult;
+  }
+  return mapRows(rowsResult.value, mapEventClassificationRow);
 }

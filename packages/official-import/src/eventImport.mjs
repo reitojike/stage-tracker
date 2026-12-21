@@ -38,11 +38,21 @@ function text(value, field, required, problems) {
   return value.trim();
 }
 
+export function normalizeEventVenue(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string') return value;
+  return value
+    .trim()
+    .replace(/^劇場：/u, '')
+    .trim();
+}
+
 export function validateEventEntry(raw, where = 'seed') {
   const problems = [];
   const sourceKey = text(raw?.sourceKey, 'sourceKey', true, problems);
   const title = text(raw?.title, 'title', true, problems);
-  const venue = text(raw?.venue, 'venue', false, problems);
+  const rawVenue = typeof raw?.venue === 'string' ? normalizeEventVenue(raw.venue) : raw?.venue;
+  const venue = text(rawVenue, 'venue', false, problems);
   const memo = text(raw?.memo, 'memo', false, problems);
   const sourceUrl = text(raw?.sourceUrl, 'sourceUrl', false, problems);
   if (sourceUrl !== null && !/^https?:\/\//.test(sourceUrl))

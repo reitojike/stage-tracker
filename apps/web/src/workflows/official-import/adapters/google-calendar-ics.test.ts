@@ -163,7 +163,7 @@ describe("Google Calendar ICS adapter", () => {
         endsOn: "2026-12-26",
         occurrences: [],
         genre: "idol",
-        groups: [{ key: "pupa", displayName: "ピューパ!!" }],
+        groups: [{ key: "idol-pupa", displayName: "ピューパ!!" }],
       },
     });
   });

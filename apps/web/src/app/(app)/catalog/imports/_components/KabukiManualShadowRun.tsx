@@ -434,7 +434,7 @@ export function MemeTokyoManualShadowRun(props: ManualShadowRunProps) {
       {...props}
       sourceId="event.meme-tokyo.calendar"
       headingId="meme-tokyo-run-heading"
-      name="MEME TOKYO."
+      name="ミームトーキョー"
     />
   );
 }

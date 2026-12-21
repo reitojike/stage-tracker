@@ -42,6 +42,35 @@ describe("Kabuki-bito adapter facts", () => {
     expect(draft.proposal.occurrences).toHaveLength(2);
   });
 
+  it.each([
+    ["劇場：歌舞伎座", "歌舞伎座"],
+    ["劇場：その他", "その他"],
+    ["歌舞伎座", "歌舞伎座"],
+  ])(
+    "normalizes leading 劇場： prefix on theater venue (%s -> %s)",
+    async (rawVenue, expectedVenue) => {
+      const pages = new Map<string, string>([
+        [
+          source.canonicalUrl,
+          `<li class="item"><a href="/theaters/kabukiza/play/978"><h3 class="ttl">十月大歌舞伎</h3></a><p class="term">2026年10月1日～2日</p></li>`,
+        ],
+        [
+          "https://www.kabuki-bito.jp/theaters/kabukiza/play/978",
+          `<p class="text type-timetable">1日（木） 午前11時～ 2日（金） 午前11時～</p><p class="text type-theater">${rawVenue}</p>`,
+        ],
+      ]);
+      const adapter = createKabukiBitoAdapter(async (_source, url) => {
+        const body = pages.get(url);
+        if (body === undefined) throw new Error(`unexpected URL ${url}`);
+        return document(url, body);
+      });
+      const [draft] = await adapter.acquire(source);
+      if (draft?.candidateKind !== "event")
+        throw new Error("event draft missing");
+      expect(draft.proposal.venue).toBe(expectedVenue);
+    },
+  );
+
   it("stages published act-by-act closing times for a verified headline period", async () => {
     const detailUrl = "https://www.kabuki-bito.jp/theaters/kabukiza/play/978";
     const adapter = createKabukiBitoAdapter(async (_source, url) =>

@@ -1,5 +1,10 @@
+import type {
+  EventClassification,
+  Genre,
+  Group,
+  GroupId,
+} from "@stage-tracker/domain";
 import type { EventCatalogEntry } from "@/lib/data";
-import type { Genre, Group, GroupId } from "@stage-tracker/domain";
 
 /**
  * Client-local catalog filter state. Filter semantics belong to
@@ -81,8 +86,20 @@ export function activeKnownSelection(
   return { ids, isActive: ids.length > 0 && ids.length < knownIds.length };
 }
 
+/**
+ * The minimal shape a row needs to be matched by this filter: the Event's
+ * explicit classification and its Event-level venue text. `/catalog`'s
+ * `EventCatalogEntry` satisfies it as-is; `/tickets` and home's 申し込み期限
+ * build it from each TicketOpportunity's parent Event so the same Spec 011
+ * matching applies there without a second implementation.
+ */
+export interface CatalogFilterSubject {
+  readonly event: { readonly venue: string | null };
+  readonly classification: Pick<EventClassification, "genre" | "groupIds">;
+}
+
 export function matchesCatalogFilter(
-  entry: EventCatalogEntry,
+  entry: CatalogFilterSubject,
   selection: CatalogFilterSelection,
   options: CatalogFilterOptions,
 ): boolean {
@@ -126,11 +143,11 @@ export function matchesCatalogFilter(
   return true;
 }
 
-export function filterCatalogEntries(
-  entries: readonly EventCatalogEntry[],
+export function filterCatalogEntries<T extends CatalogFilterSubject>(
+  entries: readonly T[],
   selection: CatalogFilterSelection,
   options: CatalogFilterOptions,
-): readonly EventCatalogEntry[] {
+): readonly T[] {
   return entries.filter((entry) =>
     matchesCatalogFilter(entry, selection, options),
   );

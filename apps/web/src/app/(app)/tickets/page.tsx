@@ -11,6 +11,7 @@ import {
   parseTicketSelection,
 } from "./_lib/selected-ticket";
 import { SelectedTicketView } from "./_components/SelectedTicketView";
+import { loadTicketClassificationFilter } from "../_lib/ticket-classification-filter";
 
 interface TicketsPageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -59,12 +60,23 @@ export default async function TicketsPage({ searchParams }: TicketsPageProps) {
     return <SelectedTicketView state={state} />;
   }
   const state = await loadTicketsTimeline(supabase, now);
+  // 分類絞り込み（Spec 011、Issue #1140）は一覧の行の親 Event だけを照合
+  // する。一覧が読めなかった場合も、絞り込みの選択肢は catalog 全体から読む。
+  const filter = await loadTicketClassificationFilter(
+    supabase,
+    state.variant === "populated"
+      ? state.data.groups.flatMap((group) =>
+          group.rows.map((row) => row.eventId),
+        )
+      : [],
+  );
 
   return (
     <TicketsView
       state={state}
       today={now.todayTokyoDate}
       view={parseTicketsView(params.view)}
+      filter={filter}
     />
   );
 }

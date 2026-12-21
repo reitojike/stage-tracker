@@ -408,13 +408,13 @@ function classificationFor(source: OfficialSourceDefinition) {
   if (source.id === "event.cynhn.calendar") {
     return {
       genre: "idol",
-      groups: [{ key: "cynhn", displayName: "CYNHN" }],
+      groups: [{ key: "idol-cynhn", displayName: "CYNHN" }],
     };
   }
   if (source.id === "event.meme-tokyo.calendar") {
     return {
       genre: "idol",
-      groups: [{ key: "meme-tokyo", displayName: "MEME TOKYO." }],
+      groups: [{ key: "idol-meme-tokyo", displayName: "ミームトーキョー" }],
     };
   }
   if (source.id === "event.arcana-project.calendar") {
