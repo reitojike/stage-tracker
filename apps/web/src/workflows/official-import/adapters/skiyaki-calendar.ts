@@ -371,6 +371,31 @@ function labelledClock(description: string, labels: "doors" | "start"): string {
   return clockFirst ?? "";
 }
 
+/**
+ * Every distinct clock `segment` states for the label, in both the
+ * label-first and the clock-first form, as `HH:MM`. More than one value means
+ * the segment does not settle on a single time. `開演1時間前` is a duration,
+ * not a clock, and is not counted.
+ */
+function labelledClocks(
+  segment: string,
+  labels: "doors" | "start",
+): { readonly hour: number; readonly minute: number }[] {
+  const label = labels === "doors" ? "(?:OPEN|開場)" : "(?:START|開演)";
+  const clock = `(?:${CLOCK})(?!間)`;
+  const found = new Map<string, { hour: number; minute: number }>();
+  for (const pattern of [
+    `${label}\\s*[：:]?\\s*[（(]?\\s*(${clock})`,
+    `(?<!\\d|午前|午後)(?<!(?:OPEN|START|開場|開演)\\s*[：:]?\\s*)(${clock})${label}`,
+  ]) {
+    for (const match of segment.matchAll(new RegExp(pattern, "giu"))) {
+      const parsed = parseJapaneseClock(match[1] ?? "");
+      if (parsed !== null) found.set(`${parsed.hour}:${parsed.minute}`, parsed);
+    }
+  }
+  return [...found.values()];
+}
+
 interface DetailOccurrence {
   readonly doorsAt: string | null;
   readonly startsAt: string;
@@ -443,73 +468,89 @@ function scheduleBlocks(text: string): string[] {
 
 /**
  * The single day a schedule block points at, resolved against the event's
- * range. Returns the date, null when the block states no usable date, and
- * "outside" when the stated dates never fall inside the range or point at
- * more than one day: the block then describes something else, and it must
- * not produce an occurrence.
+ * range. Returns the date, null when the block states no date at all, and
+ * "outside" when it cannot be pinned to one day inside the range: a stated
+ * date (with or without the year) that falls outside the range, dates that
+ * point at more than one day, or a date opening a period (`12月18日〜`). The
+ * block then describes something else, and it must not produce an
+ * occurrence.
  */
 function blockDate(
   block: string,
   startsOn: string,
   endsOn: string,
 ): string | null | "outside" {
-  const stated = new Set<string>();
+  const years = [...new Set([startsOn.slice(0, 4), endsOn.slice(0, 4)])];
+  const days = new Set<string>();
   for (const match of block.matchAll(
-    /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{4})[-/](\d{1,2})[-/](\d{1,2})/gu,
+    /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日/gu,
   )) {
-    stated.add(
-      calendarDate(
-        Number(match[1] ?? match[4]),
-        Number(match[2] ?? match[5]),
-        Number(match[3] ?? match[6]),
-      ),
+    const rest = block.slice(match.index + match[0].length);
+    if (/^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[〜~～\-－–]|から)/u.test(rest))
+      return "outside";
+    const year = match[1] ?? match[4];
+    const candidates =
+      year === undefined
+        ? years.map((candidateYear) =>
+            calendarDate(
+              Number(candidateYear),
+              Number(match[7]),
+              Number(match[8]),
+            ),
+          )
+        : [
+            calendarDate(
+              Number(year),
+              Number(match[2] ?? match[5]),
+              Number(match[3] ?? match[6]),
+            ),
+          ];
+    const inside = candidates.filter(
+      (date) => date >= startsOn && date <= endsOn,
     );
+    if (inside.length !== 1) return "outside";
+    days.add(inside[0] ?? "");
   }
-  if (stated.size === 0) {
-    const inside = new Set<string>();
-    for (const match of block.matchAll(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/gu)) {
-      for (const year of new Set([startsOn.slice(0, 4), endsOn.slice(0, 4)])) {
-        const candidate = calendarDate(
-          Number(year),
-          Number(match[1]),
-          Number(match[2]),
-        );
-        if (candidate >= startsOn && candidate <= endsOn) inside.add(candidate);
-      }
-    }
-    if (inside.size > 1) return "outside";
-    return inside.size === 1 ? ([...inside][0] ?? null) : null;
-  }
-  const inside = [...stated].filter(
-    (date) => date >= startsOn && date <= endsOn,
-  );
-  return inside.length === 1 ? (inside[0] ?? null) : "outside";
+  if (days.size === 0) return null;
+  return days.size === 1 ? ([...days][0] ?? null) : "outside";
 }
 
 const PART_LABEL =
   /(?:第\s*[12一二]\s*部|[12]\s*部(?!制)|昼の部|夜の部|昼公演|夜公演)/gu;
 
+/** One identifier per part, whichever spelling the page uses for it. */
+function partId(label: string): string {
+  if (/[1一]/u.test(label)) return "1";
+  if (/[2二]/u.test(label)) return "2";
+  return label.startsWith("昼") ? "昼" : "夜";
+}
+
 /**
  * Reads one schedule block's occurrences for one day. A part-labelled block
- * yields one occurrence per part, and every part must state its own start
- * clock. Returns null when the block names doors/start labels without a
- * readable start clock (`開演 未定`, a doors time only, …): the block is
- * ambiguous, which is the fail-closed signal for the whole page.
+ * yields one occurrence per part, keyed by the part's identifier, and every
+ * part must state its own start clock. Returns null when the block names
+ * doors/start labels without a readable start clock (`開演 未定`, a doors
+ * time only, …) or when one segment states two different doors or start
+ * clocks (`開演 14:00 / 開演 18:00`): the block is ambiguous, which is the
+ * fail-closed signal for the whole page.
  */
 function blockOccurrences(
   block: string,
   date: string,
 ): {
-  readonly labelled: readonly DetailOccurrence[];
+  readonly labelled: readonly (readonly [string, DetailOccurrence])[];
   readonly plain: readonly DetailOccurrence[];
 } | null {
   const occurrence = (segment: string): DetailOccurrence | null => {
-    const startClock = parseJapaneseClock(labelledClock(segment, "start"));
-    if (startClock === null) return null;
-    const doorsClock = parseJapaneseClock(labelledClock(segment, "doors"));
+    const starts = labelledClocks(segment, "start");
+    const doors = labelledClocks(segment, "doors");
+    const [startClock] = starts;
+    const [doorsClock] = doors;
+    if (startClock === undefined || starts.length > 1 || doors.length > 1)
+      return null;
     return {
       doorsAt:
-        doorsClock === null
+        doorsClock === undefined
           ? null
           : tokyoDateTime(date, doorsClock.hour, doorsClock.minute),
       startsAt: tokyoDateTime(date, startClock.hour, startClock.minute),
@@ -524,14 +565,14 @@ function blockOccurrences(
       ? null
       : { labelled: [], plain: [] };
   }
-  const labelled: DetailOccurrence[] = [];
+  const labelled: (readonly [string, DetailOccurrence])[] = [];
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     if (part === undefined) return null;
     const end = parts[index + 1]?.index ?? block.length;
     const single = occurrence(block.slice(part.index, end));
     if (single === null) return null;
-    labelled.push(single);
+    labelled.push([partId(part[0]), single]);
   }
   return { labelled, plain: [] };
 }
@@ -543,7 +584,8 @@ function blockOccurrences(
  * to one unambiguous reading: stated dates must agree on a single day
  * inside the event's range, every section must read cleanly, and one day
  * carries either a single unlabelled occurrence or part-labelled ones,
- * never a mixture.
+ * never a mixture. A part named more than once, in one section or across
+ * sections, must carry the same times each time.
  */
 function bodyOccurrences(
   text: string,
@@ -565,18 +607,27 @@ function bodyOccurrences(
   // cannot place its times; a single summary time is not projected.
   if (day === null) return [];
   const plain = new Map<string, DetailOccurrence>();
-  const labelled: DetailOccurrence[] = [];
+  const labelled = new Map<string, DetailOccurrence>();
   for (const block of blocks) {
     const parsed = blockOccurrences(block, day);
     if (parsed === null) return [];
     for (const entry of parsed.plain)
       plain.set(`${entry.doorsAt}|${entry.startsAt}`, entry);
-    labelled.push(...parsed.labelled);
+    for (const [part, entry] of parsed.labelled) {
+      const previous = labelled.get(part);
+      if (
+        previous !== undefined &&
+        (previous.doorsAt !== entry.doorsAt ||
+          previous.startsAt !== entry.startsAt)
+      )
+        return [];
+      labelled.set(part, entry);
+    }
   }
   if (plain.size > 1) return [];
-  if (plain.size === 1 && labelled.length > 0) return [];
+  if (plain.size === 1 && labelled.size > 0) return [];
   const seen = new Set<string>();
-  return [...plain.values(), ...labelled].filter((entry) => {
+  return [...plain.values(), ...labelled.values()].filter((entry) => {
     const key = `${entry.doorsAt}|${entry.startsAt}`;
     if (seen.has(key)) return false;
     seen.add(key);
