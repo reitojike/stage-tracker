@@ -365,8 +365,10 @@ function summaryVenueCandidate(summary: string): string {
 
 /**
  * Use the 📍 venue only when the SUMMARY names the same venue. A unique
- * 📍 that names a different venue is conflicting evidence: it also blocks
- * the SUMMARY-only adoption below, so the venue stays unset.
+ * 📍 that names a different venue, or several 📍 lines naming different
+ * venues, is conflicting evidence: it also blocks the SUMMARY-only
+ * adoption below, so the venue stays unset. Only a DESCRIPTION without any
+ * 📍 venue leaves the SUMMARY-only adoption open.
  */
 function verifiedVenue(
   summary: string,
@@ -380,9 +382,10 @@ function verifiedVenue(
     const venue = cleanLine(line.slice(at + "📍".length));
     if (venue !== "") pins.set(venueKey(venue), venue);
   }
+  if (pins.size === 0) return { venue: null, hasConflictingPin: false };
   const [pin] = pins;
-  if (pins.size !== 1 || pin === undefined)
-    return { venue: null, hasConflictingPin: false };
+  if (pins.size > 1 || pin === undefined)
+    return { venue: null, hasConflictingPin: true };
   return pin[0] === venueKey(summaryVenue)
     ? { venue: pin[1], hasConflictingPin: false }
     : { venue: null, hasConflictingPin: true };

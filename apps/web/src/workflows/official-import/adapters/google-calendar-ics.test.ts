@@ -656,6 +656,32 @@ describe("Google Calendar ICS adapter", () => {
     expect(draft?.proposal.venue).toBeNull();
   });
 
+  it.each([
+    [
+      "several 📍 lines naming other venues",
+      "📍別のテスト会場\\n📍さらに別の会場\\nSTART 19:00",
+    ],
+    [
+      "several 📍 lines including the SUMMARY venue",
+      "📍渋谷WOMB\\n📍別のテスト会場\\nSTART 19:00",
+    ],
+  ])(
+    "does not adopt a SUMMARY venue when %s disagree",
+    async (_label, description) => {
+      const [draft] = await eventDrafts(
+        ics([
+          {
+            uid: "multiple-pins@google.com",
+            summary: "渋谷WOMB",
+            description,
+          },
+        ]),
+      );
+      expect(draft).toBeDefined();
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
+
   it("reads folded lines, TEXT escapes, and HTML line breaks", async () => {
     const body = ics([
       {
