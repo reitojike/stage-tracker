@@ -371,24 +371,235 @@ function labelledClock(description: string, labels: "doors" | "start"): string {
   return clockFirst ?? "";
 }
 
-function parseDetail(
-  html: string,
+interface DetailOccurrence {
+  readonly doorsAt: string | null;
+  readonly startsAt: string;
+  readonly endsAt: null;
+}
+
+interface DetailFacts {
+  readonly venue: string | null;
+  readonly occurrences: readonly DetailOccurrence[];
+}
+
+/**
+ * The detail page's visible text, flattened the way og:description is.
+ * Script and style bodies are not page text, so they are skipped.
+ */
+function bodyText(html: string): string {
+  const document = parseHtml(html);
+  const body = descendants(document, (node) => elementName(node) === "body")[0];
+  if (body === undefined) return "";
+  const parts: string[] = [];
+  const visit = (node: HtmlNode): void => {
+    const name = elementName(node);
+    if (name === "script" || name === "style") return;
+    if (node.nodeName === "#text" && "value" in node) {
+      parts.push(node.value);
+      return;
+    }
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) visit(child);
+    }
+  };
+  visit(body);
+  return parts.join(" ").replace(/\s+/gu, " ").trim();
+}
+
+/**
+ * 【会場】 and ■会場 carry the venue without the `label：` shape that
+ * `venueOf` reads. The value runs to the next section marker; a postal
+ * address in parentheses is not part of the venue name.
+ */
+function bracketVenue(text: string): string | null {
+  const match =
+    /【会場】\s*([^【■]{1,60})/u.exec(text) ??
+    /■\s*会場\s*[：:]?\s*([^■【]{1,60})/u.exec(text);
+  const venue = match?.[1]?.replace(/\s*[（(]〒.*$/u, "").trim() ?? "";
+  return venue === "" ? null : venue;
+}
+
+/**
+ * Labelled schedule sections of the detail body. 【…】 and ■… sections end
+ * at the next section marker; the bare `時刻：` / `時間：` labels are capped
+ * so trailing prose (ticket schedules, notices) stays out of the section.
+ */
+function scheduleBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  for (const match of text.matchAll(
+    /【(?:時間|開催日時|日時|日程)】([^【■]*)/gu,
+  ))
+    blocks.push(match[1] ?? "");
+  for (const match of text.matchAll(
+    /■\s*(?:開催日時|日時|日程|時間)\s*[：:]?\s*([^■【]*)/gu,
+  ))
+    blocks.push(match[1] ?? "");
+  for (const match of text.matchAll(
+    /(?:^|\s)(?:時刻|時間)\s*[：:]\s*([^【■]{0,120})/gu,
+  ))
+    blocks.push(match[1] ?? "");
+  return blocks;
+}
+
+/**
+ * The single day a schedule block points at, resolved against the event's
+ * range. Returns the date, null when the block states no usable date, and
+ * "outside" when the stated dates never fall inside the range or point at
+ * more than one day: the block then describes something else, and it must
+ * not produce an occurrence.
+ */
+function blockDate(
+  block: string,
+  startsOn: string,
+  endsOn: string,
+): string | null | "outside" {
+  const stated = new Set<string>();
+  for (const match of block.matchAll(
+    /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{4})[-/](\d{1,2})[-/](\d{1,2})/gu,
+  )) {
+    stated.add(
+      calendarDate(
+        Number(match[1] ?? match[4]),
+        Number(match[2] ?? match[5]),
+        Number(match[3] ?? match[6]),
+      ),
+    );
+  }
+  if (stated.size === 0) {
+    const inside = new Set<string>();
+    for (const match of block.matchAll(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/gu)) {
+      for (const year of new Set([startsOn.slice(0, 4), endsOn.slice(0, 4)])) {
+        const candidate = calendarDate(
+          Number(year),
+          Number(match[1]),
+          Number(match[2]),
+        );
+        if (candidate >= startsOn && candidate <= endsOn) inside.add(candidate);
+      }
+    }
+    if (inside.size > 1) return "outside";
+    return inside.size === 1 ? ([...inside][0] ?? null) : null;
+  }
+  const inside = [...stated].filter(
+    (date) => date >= startsOn && date <= endsOn,
+  );
+  return inside.length === 1 ? (inside[0] ?? null) : "outside";
+}
+
+const PART_LABEL =
+  /(?:第\s*[12一二]\s*部|[12]\s*部(?!制)|昼の部|夜の部|昼公演|夜公演)/gu;
+
+/**
+ * Reads one schedule block's occurrences for one day. A part-labelled block
+ * yields one occurrence per part, and every part must state its own start
+ * clock. Returns null when the block names doors/start labels without a
+ * readable start clock (`開演 未定`, a doors time only, …): the block is
+ * ambiguous, which is the fail-closed signal for the whole page.
+ */
+function blockOccurrences(
+  block: string,
   date: string,
 ): {
-  readonly venue: string | null;
-  readonly occurrences: readonly {
-    readonly doorsAt: string | null;
-    readonly startsAt: string;
-    readonly endsAt: null;
-  }[];
-} {
+  readonly labelled: readonly DetailOccurrence[];
+  readonly plain: readonly DetailOccurrence[];
+} | null {
+  const occurrence = (segment: string): DetailOccurrence | null => {
+    const startClock = parseJapaneseClock(labelledClock(segment, "start"));
+    if (startClock === null) return null;
+    const doorsClock = parseJapaneseClock(labelledClock(segment, "doors"));
+    return {
+      doorsAt:
+        doorsClock === null
+          ? null
+          : tokyoDateTime(date, doorsClock.hour, doorsClock.minute),
+      startsAt: tokyoDateTime(date, startClock.hour, startClock.minute),
+      endsAt: null,
+    };
+  };
+  const parts = [...block.matchAll(PART_LABEL)];
+  if (parts.length === 0) {
+    const single = occurrence(block);
+    if (single !== null) return { labelled: [], plain: [single] };
+    return /(?:OPEN|START|開場|開演)/iu.test(block)
+      ? null
+      : { labelled: [], plain: [] };
+  }
+  const labelled: DetailOccurrence[] = [];
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (part === undefined) return null;
+    const end = parts[index + 1]?.index ?? block.length;
+    const single = occurrence(block.slice(part.index, end));
+    if (single === null) return null;
+    labelled.push(single);
+  }
+  return { labelled, plain: [] };
+}
+
+/**
+ * Occurrences read from the detail body. Returns null when the body has no
+ * labelled schedule section at all (the caller then falls back to
+ * og:description), and an empty list when sections exist but do not resolve
+ * to one unambiguous reading: stated dates must agree on a single day
+ * inside the event's range, every section must read cleanly, and one day
+ * carries either a single unlabelled occurrence or part-labelled ones,
+ * never a mixture.
+ */
+function bodyOccurrences(
+  text: string,
+  startsOn: string,
+  endsOn: string,
+): readonly DetailOccurrence[] | null {
+  const blocks = scheduleBlocks(text);
+  if (blocks.length === 0) return null;
+  let day: string | null = startsOn === endsOn ? startsOn : null;
+  for (const block of blocks) {
+    const date = blockDate(block, startsOn, endsOn);
+    if (date === "outside") return [];
+    if (date !== null) {
+      if (day !== null && day !== date) return [];
+      day = date;
+    }
+  }
+  // A multi-day event whose page never names a single day inside the range
+  // cannot place its times; a single summary time is not projected.
+  if (day === null) return [];
+  const plain = new Map<string, DetailOccurrence>();
+  const labelled: DetailOccurrence[] = [];
+  for (const block of blocks) {
+    const parsed = blockOccurrences(block, day);
+    if (parsed === null) return [];
+    for (const entry of parsed.plain)
+      plain.set(`${entry.doorsAt}|${entry.startsAt}`, entry);
+    labelled.push(...parsed.labelled);
+  }
+  if (plain.size > 1) return [];
+  if (plain.size === 1 && labelled.length > 0) return [];
+  const seen = new Set<string>();
+  return [...plain.values(), ...labelled].filter((entry) => {
+    const key = `${entry.doorsAt}|${entry.startsAt}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function parseDetail(
+  html: string,
+  startsOn: string,
+  endsOn: string,
+): DetailFacts {
   const description = metaContent(html, "og:description") ?? "";
-  const venue = venueOf(description);
-  const startText = labelledClock(description, "start");
-  const doorsText = labelledClock(description, "doors");
-  const startClock = parseJapaneseClock(startText);
+  const text = bodyText(html);
+  const venue = bracketVenue(text) ?? venueOf(text) ?? venueOf(description);
+  const fromBody = bodyOccurrences(text, startsOn, endsOn);
+  if (fromBody !== null) return { venue, occurrences: fromBody };
+  // og:description fallback, unchanged: a single summary time is read for
+  // single-day events only and is never projected onto every day.
+  if (startsOn !== endsOn) return { venue, occurrences: [] };
+  const startClock = parseJapaneseClock(labelledClock(description, "start"));
   if (startClock === null) return { venue, occurrences: [] };
-  const doorsClock = parseJapaneseClock(doorsText);
+  const doorsClock = parseJapaneseClock(labelledClock(description, "doors"));
   return {
     venue,
     occurrences: [
@@ -396,8 +607,8 @@ function parseDetail(
         doorsAt:
           doorsClock === null
             ? null
-            : tokyoDateTime(date, doorsClock.hour, doorsClock.minute),
-        startsAt: tokyoDateTime(date, startClock.hour, startClock.minute),
+            : tokyoDateTime(startsOn, doorsClock.hour, doorsClock.minute),
+        startsAt: tokyoDateTime(startsOn, startClock.hour, startClock.minute),
         endsAt: null,
       },
     ],
@@ -451,7 +662,7 @@ export function createSkiyakiCalendarAdapter(
             .map(async (fact): Promise<EventAcquisitionDraft> => {
               const detail = await fetcher(source, fact.canonicalUrl);
               const parsed = withSourceParsePage(detail.url, () =>
-                parseDetail(detail.body, fact.startsOn),
+                parseDetail(detail.body, fact.startsOn, fact.endsOn),
               );
               const singleDay = fact.startsOn === fact.endsOn;
               const proposal = {
@@ -461,8 +672,9 @@ export function createSkiyakiCalendarAdapter(
                 sourceUrl: detail.url,
                 startsOn: fact.startsOn,
                 endsOn: fact.endsOn,
-                // A single summary time is not projected onto every day.
-                occurrences: singleDay ? [...parsed.occurrences] : [],
+                // parseDetail already resolves which day (if any) the
+                // page's times belong to; nothing is projected here.
+                occurrences: [...parsed.occurrences],
                 ...(classification === undefined
                   ? {}
                   : {
