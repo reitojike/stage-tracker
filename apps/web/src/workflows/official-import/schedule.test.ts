@@ -46,11 +46,41 @@ describe("official source schedule slots", () => {
   });
 
   it.each([17, 18, 19, 20, 21, 22])(
-    "excludes all cleared weekly sources at the 22:00 UTC slot on October %i",
+    "includes every cleared daily source in Event then Ticket order at the non-Saturday 22:00 UTC slot on October %i",
     (day) => {
+      const tokyoDate = `2026-10-${day + 1}`;
       expect(
         dueScheduledSourceSlots(
           listScheduledShadowSources(),
+          new Date(`2026-10-${day}T22:00:00.000Z`),
+        ).map(({ source, tokyoDate }) => ({ sourceId: source.id, tokyoDate })),
+      ).toEqual(
+        [
+          "event.kabuki-bito.schedule",
+          "event.takarazuka.revue",
+          "event.cynhn.calendar",
+          "event.meme-tokyo.calendar",
+          "event.kyurushite.schedule",
+          "event.chumtoto.schedule",
+          "event.sayostay.schedule",
+          "event.arcana-project.calendar",
+          "event.pupa.schedule",
+          "ticket.shochiku.schedule",
+          "ticket.takarazuka-friends.schedule-pdf",
+        ].map((sourceId) => ({ sourceId, tokyoDate })),
+      );
+    },
+  );
+
+  it.each([17, 18, 19, 20, 21, 22])(
+    "excludes the cleared sources at the 22:00 UTC slot on October %i once reverted to weekly",
+    (day) => {
+      expect(
+        dueScheduledSourceSlots(
+          listScheduledShadowSources().map((source) => ({
+            ...source,
+            fetchCadenceHint: "weekly" as const,
+          })),
           new Date(`2026-10-${day}T22:00:00.000Z`),
         ),
       ).toEqual([]);
@@ -81,7 +111,7 @@ describe("official source schedule slots", () => {
     ).toThrow();
   });
 
-  it("includes Takarazuka, CYNHN, MEME TOKYO, Kyurushite, ChumToto, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Ticket only in the shared Saturday slot", () => {
+  it("includes Takarazuka, CYNHN, MEME TOKYO, Kyurushite, ChumToto, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Ticket in the shared Saturday slot", () => {
     expect(
       dueScheduledSourceSlots(
         listScheduledShadowSources(),
