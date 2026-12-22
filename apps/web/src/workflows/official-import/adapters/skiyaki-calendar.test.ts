@@ -1271,6 +1271,67 @@ describe("SKIYAKI detail page body", () => {
     },
   );
 
+  it.each([
+    {
+      name: "its own day and an undecided doors time",
+      body: "<p>【日時】12月7日 開場未定 開演19:00</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "no day and an undecided doors time",
+      body: "<p>【日時】開場未定 開演19:00</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "a slash date followed by a Japanese clock",
+      body: "<p>日時：12/7・19時開演</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "a slash date followed by a Japanese clock with minutes",
+      body: "<p>日時：12/7・19時30分開演</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:30:00+09:00",
+    },
+  ])(
+    "reads a single-day event whose date heading states $name",
+    async ({ body, startsAt }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("132", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [{ doorsAt: null, startsAt, endsAt: null }],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "an undecided date under 日時",
+      body: "<p>日時：調整中 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "an undecided date beside an undecided doors time",
+      body: "<p>【日時】日程未定 開場未定 開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "makes no occurrence for a single-day event whose date heading still has $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("133", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+      ]);
+    },
+  );
+
   it("places a multi-day event's times on the slash date its heading names", async () => {
     const proposals = await acquireWithDetail(
       "event.meme-tokyo.calendar",

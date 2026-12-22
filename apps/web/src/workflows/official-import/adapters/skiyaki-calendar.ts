@@ -515,6 +515,15 @@ const UNREADABLE_DATE =
   /\d\s*[年月日]|(?<![\d:：])\d{1,4}\s*[./／．\-－]\s*\d{1,2}(?![\d:：])|未定|調整中|TBA|TBD|COMING\s*SOON/iu;
 
 /**
+ * An undecided doors time (`開場未定`, `OPEN：TBA`, `開場時間 調整中`). The
+ * undecided notation belongs to the doors label, not to the date, so it is
+ * taken out before the heading is checked for an unreadable date; the
+ * occurrence then carries no doors time.
+ */
+const UNDECIDED_DOORS =
+  /(?:OPEN|開場)\s*(?:時間|時刻)?\s*[：:]?\s*[（(]?\s*(?:未定|調整中|TBA|TBD)\s*[）)]?/giu;
+
+/**
  * The single day a schedule block points at, resolved against the event's
  * range. Returns the date, null when the block states no date at all, and
  * "outside" when it cannot be pinned to one day inside the range: a stated
@@ -534,7 +543,9 @@ function blockDate(
   const days = new Set<string>();
   if (
     block.dateHeading &&
-    UNREADABLE_DATE.test(block.text.replace(STATED_DATE, " "))
+    UNREADABLE_DATE.test(
+      block.text.replace(UNDECIDED_DOORS, " ").replace(STATED_DATE, " "),
+    )
   )
     return "outside";
   for (const match of block.text.matchAll(STATED_DATE)) {
@@ -544,11 +555,12 @@ function blockDate(
     // `18日・19日` (or `12/18・19`) lists another day whose month (and year)
     // are left out; the regex above cannot see that day, so the list itself
     // is refused. After a slash date a bare number is such a day too, but a
-    // clock after the separator (`12/18・19:00`) is not.
+    // clock after the separator (`12/18・19:00`, `12/18・19時`,
+    // `12/18・19時30分`) is not.
     const listed =
       match[9] === undefined
         ? /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}\s*日/u
-        : /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}(?:\s*日|(?![\d:：]))/u;
+        : /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}(?:\s*日|(?![\d:：]|\s*時))/u;
     if (listed.test(rest)) return "outside";
     const year = match[1] ?? match[4];
     const candidates =
