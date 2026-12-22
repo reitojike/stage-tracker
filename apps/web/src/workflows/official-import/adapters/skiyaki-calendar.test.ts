@@ -756,6 +756,828 @@ describe("SKIYAKI calendar next-month read (CYNHN)", () => {
   );
 });
 
+describe("SKIYAKI detail page body", () => {
+  const acquireWithDetail = async (
+    sourceId: string,
+    rows: string,
+    detailBody: string,
+  ) => {
+    const src = getOfficialSource(sourceId);
+    if (src === null) throw new Error("test source missing");
+    const adapter = createSkiyakiCalendarAdapter(async (_source, url) =>
+      document(
+        url,
+        url === src.canonicalUrl
+          ? rows
+          : url === cynhnJanuaryUrl
+            ? emptyJanuary
+            : detailBody,
+      ),
+    );
+    return (await adapter.acquire(src)).map((draft) => {
+      if (draft.candidateKind !== "event") throw new Error("event expected");
+      return draft.proposal;
+    });
+  };
+
+  it("reads venue and times from a 【…】 overview body (arcana-project)", async () => {
+    const proposals = await acquireWithDetail(
+      "event.arcana-project.calendar",
+      `<ul>${dayRow("2026-12-30", entry("111", "tag-live", "ASTROTRONIC"))}</ul>`,
+      `<div><p>【日時】2026年12月30日(水)</p><p>【会場】渋谷音楽堂</p><p>【時間】OPEN 11:40 / START 12:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "渋谷音楽堂",
+        occurrences: [
+          {
+            doorsAt: "2026-12-30T11:40:00+09:00",
+            startsAt: "2026-12-30T12:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("reads venue and times from a ■-headed body (memetokyo)", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      `<ul>${dayRow("2026-12-29", entry("112", "tag-event", "LEGEND SONGS"))}</ul>`,
+      `<div><p>■開催日時 2026年12月29日(火) 開場 14:00 / 開演 15:00</p><p>■会場 KANDA SQUARE HALL</p><p>■出演 A / B</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "KANDA SQUARE HALL",
+        occurrences: [
+          {
+            doorsAt: "2026-12-29T14:00:00+09:00",
+            startsAt: "2026-12-29T15:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("reads venue and clock-first times from a labelled body (cynhn)", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("113", "tag-live", "DIALOGUE"))),
+      `<div><p>会場：ヒューリックホール東京</p><p>時刻：13:00開場／13:45開演</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "ヒューリックホール東京",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T13:00:00+09:00",
+            startsAt: "2026-12-07T13:45:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("falls back to og:description when the body has no schedule section", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("114", "tag-live", "Live"))),
+      `<meta property="og:description" content="会場：Test Hall OPEN 18:00 START 19:00"><div><p>お知らせ本文です。詳細は後日発表します。</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T18:00:00+09:00",
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("keeps the venue but makes no occurrence for an undecided body time", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("115", "tag-live", "Live"))),
+      `<div><p>【会場】Test Hall</p><p>【時間】開演 未定</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
+  it("fails closed when two body sections state different starts", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("116", "tag-live", "Live"))),
+      `<div><p>【時間】OPEN 11:40 / START 12:00</p><p>■時間 START 13:00</p></div>`,
+    );
+    expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+  });
+
+  it("reads two occurrences from a part-labelled body", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("117", "tag-live", "Live"))),
+      `<div><p>【会場】Test Hall</p><p>【時間】第1部 開場 13:00 / 開演 14:00 第2部 開場 17:00 / 開演 18:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T13:00:00+09:00",
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: "2026-12-07T17:00:00+09:00",
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("fails closed when one part of a part-labelled body is unreadable", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("118", "tag-live", "Live"))),
+      `<div><p>【時間】第1部 開場 13:00 / 開演 14:00 第2部 開演 未定</p></div>`,
+    );
+    expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+  });
+
+  it.each([
+    { name: "two start clocks", time: "開演 14:00 / 開演 18:00" },
+    { name: "two doors clocks", time: "開場 13:00 / 開場 17:00 / 開演 18:00" },
+    {
+      name: "a label-first and a clock-first start",
+      time: "開演 14:00 / 18:00開演",
+    },
+  ])("fails closed when one body section states $name", async ({ time }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("121", "tag-live", "Live"))),
+      `<div><p>【会場】Test Hall</p><p>【時間】${time}</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
+  it.each([
+    { name: "a readable and an undecided start", time: "開演19:00 / 開演未定" },
+    {
+      name: "an undecided start before the part labels",
+      time: "開演 未定 第1部 開演 14:00",
+    },
+  ])("fails closed when one body section states $name", async ({ time }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("123", "tag-live", "Live"))),
+      `<div><p>【会場】Test Hall</p><p>【時間】${time}</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
+  it("fails closed when a colon time section runs past the read limit", async () => {
+    const notice = "ご来場の際は公共交通機関をご利用ください。".repeat(8);
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("124", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall</p><p>時間：第1部 開演14:00 ${notice} 第2部 開演18:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
+  it("does not read a duration after the start label as a second start", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("122", "tag-live", "Live"))),
+      `<div><p>【時間】開演1時間前より物販 / 開場 18:00 / 開演 19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T18:00:00+09:00",
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "in one section",
+      time: "<p>【時間】第1部 開演14:00 第1部 開演18:00</p>",
+    },
+    {
+      name: "across sections",
+      time: "<p>【時間】第1部 開演14:00</p><p>■時間 第1部 開演18:00</p>",
+    },
+    {
+      name: "under two spellings of the same part",
+      time: "<p>【時間】第1部 開演14:00 第2部 開演18:00</p><p>■時間 1部 開演15:00</p>",
+    },
+  ])(
+    "fails closed when the same part states different starts $name",
+    async ({ time }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("123", "tag-live", "Live"))),
+        `<div>${time}</div>`,
+      );
+      expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+    },
+  );
+
+  it("reads a part repeated with the same times across sections once", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("124", "tag-live", "Live"))),
+      `<div><p>【時間】第1部 開演14:00 第2部 開演18:00</p><p>■時間 1部 開演14:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("makes no occurrence for a single-day event whose body names another day without the year", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("125", "tag-live", "Live"))),
+      `<div><p>【日時】12月25日(金)</p><p>【時間】開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        startsOn: "2026-12-07",
+        endsOn: "2026-12-07",
+        occurrences: [],
+      }),
+    ]);
+  });
+
+  it("reads a single-day event whose body names its own day without the year", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("126", "tag-live", "Live"))),
+      `<div><p>【日時】12月7日(月)</p><p>【時間】開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  const exhibitRows = `<ul>${dayRow("2026年 12月 18日", entry("301", "tag-event", "Exhibit"))}${dayRow("2026年 12月 19日", entry("301", "tag-event", "Exhibit"))}${dayRow("2026年 12月 20日", entry("301", "tag-event", "Exhibit"))}</ul>`;
+
+  it("places a multi-day event's body times on the day the body names", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>■開催日時 2026年12月19日(土) 開場 18:00 / 開演 19:00</p><p>■会場 Test Hall</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        startsOn: "2026-12-18",
+        endsOn: "2026-12-20",
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-19T18:00:00+09:00",
+            startsAt: "2026-12-19T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("makes no occurrence for a multi-day event whose body names a day outside the range", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>■開催日時 2026年12月25日(金) 開場 18:00 / 開演 19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        startsOn: "2026-12-18",
+        endsOn: "2026-12-20",
+        occurrences: [],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a dated start and a yearless end",
+      dates: "2026年12月18日〜12月20日",
+    },
+    { name: "a yearless period", dates: "12月18日(金)〜20日(日)" },
+    {
+      name: "a dated day and a yearless other day",
+      dates: "2026年12月18日(金)・12月19日(土)",
+    },
+  ])(
+    "makes no occurrence for a multi-day event whose body states $name",
+    async ({ dates }) => {
+      const proposals = await acquireWithDetail(
+        "event.meme-tokyo.calendar",
+        exhibitRows,
+        `<div><p>【日時】${dates}</p><p>【時間】開場18:00 開演19:00</p></div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          startsOn: "2026-12-18",
+          endsOn: "2026-12-20",
+          occurrences: [],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "a dated day and a day without month",
+      dates: "2026年12月18日・19日",
+    },
+    { name: "a yearless day and a day without month", dates: "12月18日・19日" },
+    { name: "days joined by a comma", dates: "2026年12月18日、19日" },
+    {
+      name: "days with weekdays and no month",
+      dates: "2026年12月18日(金)・19日(土)",
+    },
+  ])(
+    "makes no occurrence for a multi-day event whose body lists $name",
+    async ({ dates }) => {
+      const proposals = await acquireWithDetail(
+        "event.meme-tokyo.calendar",
+        exhibitRows,
+        `<div><p>【日時】${dates}</p><p>【時間】開場18:00 開演19:00</p></div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          startsOn: "2026-12-18",
+          endsOn: "2026-12-20",
+          occurrences: [],
+        }),
+      ]);
+    },
+  );
+
+  it("makes no occurrence for a single-day event whose body lists a second day without month", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("127", "tag-live", "Live"))),
+      `<div><p>【日時】2026年12月7日・8日</p><p>【時間】開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+  });
+
+  it.each([
+    {
+      name: "日程： without the year",
+      body: "<p>日程：12月25日</p><p>会場：Test Hall</p><p>時間：開演19:00</p>",
+    },
+    {
+      name: "開催日時： with the year",
+      body: "<p>開催日時：2026年12月25日(金)</p><p>会場：Test Hall</p><p>時刻：18:00開場／19:00開演</p>",
+    },
+    {
+      name: "日時： carrying its own times",
+      body: "<p>会場：Test Hall</p><p>日時：12月25日 開場18:00／開演19:00</p>",
+    },
+  ])(
+    "makes no occurrence when a colon heading $name names another day",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("128", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          startsOn: "2026-12-07",
+          endsOn: "2026-12-07",
+          venue: "Test Hall",
+          occurrences: [],
+        }),
+      ]);
+    },
+  );
+
+  it("makes no occurrence for a multi-day event whose colon heading names a day outside the range", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>日時：2026年12月25日(金)</p><p>時間：開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+  });
+
+  it("reads a single-day event whose colon heading names its own day", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("129", "tag-live", "Live"))),
+      `<div><p>日程：2026年12月7日(月) 会場：Test Hall 時間：OPEN 18:00 / START 19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T18:00:00+09:00",
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a slash date without the year naming another day",
+      body: "<p>日程：12/25 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a slash date listed with a second day",
+      body: "<p>日程：12/7・8 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a dotted date",
+      body: "<p>日程：12.7 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "an undecided date",
+      body: "<p>日程：未定 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a month without its day",
+      body: "<p>【日時】2026年12月 開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "makes no occurrence for a single-day event whose date heading has $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("130", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          startsOn: "2026-12-07",
+          endsOn: "2026-12-07",
+          venue: "Test Hall",
+          occurrences: [],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "a slash date without the year",
+      body: "<p>日程：12/7 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a slash date with the year and weekday",
+      body: "<p>日時：2026/12/7(月) 開場18:00／開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "reads a single-day event whose date heading names its own day as $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("131", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [
+            expect.objectContaining({
+              startsAt: "2026-12-07T19:00:00+09:00",
+              endsAt: null,
+            }),
+          ],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "its own day and an undecided doors time",
+      body: "<p>【日時】12月7日 開場未定 開演19:00</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "no day and an undecided doors time",
+      body: "<p>【日時】開場未定 開演19:00</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "a slash date followed by a Japanese clock",
+      body: "<p>日時：12/7・19時開演</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:00:00+09:00",
+    },
+    {
+      name: "a slash date followed by a Japanese clock with minutes",
+      body: "<p>日時：12/7・19時30分開演</p><p>会場：Test Hall</p>",
+      startsAt: "2026-12-07T19:30:00+09:00",
+    },
+  ])(
+    "reads a single-day event whose date heading states $name",
+    async ({ body, startsAt }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("132", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [{ doorsAt: null, startsAt, endsAt: null }],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "an undecided date under 日時",
+      body: "<p>日時：調整中 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "an undecided date beside an undecided doors time",
+      body: "<p>【日時】日程未定 開場未定 開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "makes no occurrence for a single-day event whose date heading still has $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("133", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+      ]);
+    },
+  );
+
+  it("places a multi-day event's times on the slash date its heading names", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>日程：12/19(土) 会場：Test Hall 時間：開場18:00 / 開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-19T18:00:00+09:00",
+            startsAt: "2026-12-19T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a colon heading carrying its own times",
+      body: "<p>日時：12月19日(土) 開場18:00 / 開演19:00</p><p>会場：Test Hall</p>",
+    },
+    {
+      name: "a ■ colon heading read as both section shapes",
+      body: "<p>■ 日時：2026年12月19日(土) 開場 18:00 / 開演 19:00</p><p>■会場 Test Hall</p>",
+    },
+    {
+      name: "a colon heading and a separate time label",
+      body: "<p>日程：12月19日(土)</p><p>会場：Test Hall</p><p>時間：開場18:00 / 開演19:00</p>",
+    },
+  ])(
+    "places a multi-day event's times on the day $name names",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.meme-tokyo.calendar",
+        exhibitRows,
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [
+            {
+              doorsAt: "2026-12-19T18:00:00+09:00",
+              startsAt: "2026-12-19T19:00:00+09:00",
+              endsAt: null,
+            },
+          ],
+        }),
+      ]);
+    },
+  );
+
+  it("makes no occurrence for a multi-day event whose body names no day", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>【時間】OPEN 18:00 / START 19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        startsOn: "2026-12-18",
+        endsOn: "2026-12-20",
+        occurrences: [],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a ticket sale date after the time label",
+      body: "<p>会場：Test Hall</p><p>時間：開場18:00 開演19:00 チケット：12月1日発売</p>",
+    },
+    {
+      name: "a ticket sale date in the same paragraph as the time label",
+      body: "<p>会場：Test Hall 時間：開場18:00 / 開演19:00 チケット：12/1(火)より発売</p>",
+    },
+  ])("does not read $name as the performance day", async ({ body }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("134", "tag-live", "Live"))),
+      `<div>${body}</div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T18:00:00+09:00",
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("keeps a bare time label's later part labels in its section", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("135", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall 時間：第1部：開場13:00 開演14:00 第2部：開場17:00 開演18:00 チケット：12月1日発売</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T13:00:00+09:00",
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: "2026-12-07T17:00:00+09:00",
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("keeps a part label with a space inside it in a bare time label's section", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("137", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall 時間：第1部：開演14:00 第2 部：開演18:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("reads a bracketed venue wrapped across source lines in one paragraph as one name", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("138", "tag-live", "Live"))),
+      `<html><head><meta property="og:description" content="会場：Spotify O-WEST"></head><body><div><p>【会場】Spotify\n    O-WEST</p><p>【時間】開演19:00</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Spotify O-WEST",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a colon-labelled field in the next paragraph",
+      body: "<p>【会場】Test Hall</p><p>チケット：¥3,000</p>",
+      venue: "Test Hall",
+    },
+    {
+      name: "ordinary text in the next paragraph",
+      body: "<p>【会場】Spotify O-WEST</p><p>皆様のご来場をお待ちしております。</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "a colon-labelled field in the same paragraph",
+      body: "<p>【会場】Spotify O-WEST 料金：¥3,500</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "the value in the paragraph after the marker",
+      body: "<p>【会場】</p><p>Spotify O-WEST</p><p>チケット：¥3,000</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "a ■ marker followed by another paragraph",
+      body: "<p>■会場 Test Hall</p><p>チケット：¥3,000</p>",
+      venue: "Test Hall",
+    },
+  ])("ends a bracketed venue before $name", async ({ body, venue }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("136", "tag-live", "Live"))),
+      `<html><head><meta property="og:description" content="会場：${venue}"></head><body><div>${body}<p>【時間】開演19:00</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue,
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+});
+
 function document(url: string, body: string): OfficialHtmlDocument {
   return {
     url,
