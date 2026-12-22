@@ -123,13 +123,16 @@ const FOLLOWING_DAY =
  * A day written anywhere in the overview, also after the start label
  * (`開演15:00、10月11日（日） 開演15:00`). `10.11` / `10-11` count only with a
  * weekday so that addresses (`道玄坂2-14-8`) and clocks (`13:30/15:00`) never
- * read as days.
+ * read as days. A day without its month (`開演15:00、11日（日）`, also
+ * `11（日）` with a weekday) is matched last, so it never splits a full
+ * `10月11日`; `3日間` / `2日目` are not days.
  */
 const OVERVIEW_DAY = new RegExp(
   [
     String.raw`(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日`,
     String.raw`(?:(\d{4})\s*/\s*)?(\d{1,2})\s*/\s*(\d{1,2})(?![\d:：時分])`,
     String.raw`(?:(\d{4})\s*[.\-]\s*)?(\d{1,2})\s*[.\-]\s*(\d{1,2})\s*(?=[（(]\s*[月火水木金土日祝])`,
+    String.raw`(?<![年月])()()(\d{1,2})\s*(?:日(?![間目])|(?=[（(]\s*[月火水木金土日祝]))`,
   ]
     .map((form) => String.raw`(?<![\d:：./\-])(?:${form})`)
     .join("|"),
@@ -140,9 +143,12 @@ const TICKET_SECTION =
 const VENUE_VALUE =
   /(?<!\p{L})(?:会場|場所|VENUE)\s*[：:]\s*(.*?)(?=\s*(?<![A-Za-z])(?:開場|開演|OPEN|START)(?![A-Za-z])|\s+[^\s：:\d][^\s：:]{0,11}[：:]|\s*[（(]〒|\s+■|\s*【|\s*[／|]|$)/giu;
 const MAX_VENUE_LENGTH = 60;
-/** `15時半` is matched whole so that it never truncates to the full hour. */
-const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分|半)?`;
-const HALF_PAST = /時半$/u;
+/**
+ * `15時半` / `15時 半` (also `15時<span>半</span>`, joined with a space by
+ * `bodyText`) is matched whole so that it never truncates to the full hour.
+ */
+const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分|\s*半)?`;
+const HALF_PAST = /時\s*半$/u;
 const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
 /** `（予定）` / `（未定）` right after a clock: the time is not final. */
 const TENTATIVE_SOURCE = String.raw`\s*[)）]?\s*[（(]?\s*(?:予定|未定)\s*[)）]?`;
@@ -213,6 +219,19 @@ function dateInPeriod(
   return candidates.length === 1 ? (candidates[0] ?? null) : null;
 }
 
+/** A day of month without its month (`11日`), only when unique in the period. */
+function dayInPeriod(
+  day: number,
+  startsOn: string,
+  endsOn: string,
+): string | null {
+  const suffix = `-${String(day).padStart(2, "0")}`;
+  const candidates = enumerateDates(startsOn, endsOn).filter((date) =>
+    date.endsWith(suffix),
+  );
+  return candidates.length === 1 ? (candidates[0] ?? null) : null;
+}
+
 /**
  * The one performance day the body names under a date label, only when it
  * falls inside the API period. Several days, ranges, or a day outside the
@@ -262,17 +281,22 @@ function onlyDayInOverview(
   endsOn: string,
 ): boolean {
   for (const match of region.matchAll(OVERVIEW_DAY)) {
-    // Each form has its own (year, month, day) groups: 1–3, 4–6, 7–9.
+    // Each form has its own (year, month, day) groups: 1–3, 4–6, 7–9, and
+    // 10–12 for a day without month (year and month groups stay empty).
     const groups = match.slice(1);
-    const form = [0, 3, 6].find((at) => groups[at + 1] !== undefined) ?? 0;
+    const form =
+      [0, 3, 6, 9].find((at) => groups[at + 2] !== undefined) ?? 0;
     const [year, month, date] = groups.slice(form, form + 3);
-    const resolved = dateInPeriod(
-      year === undefined ? null : Number(year),
-      Number(month),
-      Number(date),
-      startsOn,
-      endsOn,
-    );
+    const resolved =
+      month === undefined || month === ""
+        ? dayInPeriod(Number(date), startsOn, endsOn)
+        : dateInPeriod(
+            year === undefined ? null : Number(year),
+            Number(month),
+            Number(date),
+            startsOn,
+            endsOn,
+          );
     if (resolved !== day) return false;
   }
   return true;
