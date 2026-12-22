@@ -284,8 +284,7 @@ function onlyDayInOverview(
     // Each form has its own (year, month, day) groups: 1–3, 4–6, 7–9, and
     // 10–12 for a day without month (year and month groups stay empty).
     const groups = match.slice(1);
-    const form =
-      [0, 3, 6, 9].find((at) => groups[at + 2] !== undefined) ?? 0;
+    const form = [0, 3, 6, 9].find((at) => groups[at + 2] !== undefined) ?? 0;
     const [year, month, date] = groups.slice(form, form + 3);
     const resolved =
       month === undefined || month === ""
