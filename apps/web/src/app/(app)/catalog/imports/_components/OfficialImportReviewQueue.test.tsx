@@ -517,9 +517,13 @@ describe("OfficialImportReviewQueue", () => {
     );
     expect(mockApplyAction).not.toHaveBeenCalled();
     expect(mockRefresh).not.toHaveBeenCalled();
-    expect(
-      within(sheet).getByRole("button", { name: "承認して反映" }),
-    ).toBeEnabled();
+    // The alert commits before the transition's pending state clears, so wait
+    // for the button to unlock instead of asserting it synchronously.
+    await waitFor(() =>
+      expect(
+        within(sheet).getByRole("button", { name: "承認して反映" }),
+      ).toBeEnabled(),
+    );
   });
 
   it("reports a failed apply start after a successful approval", async () => {
