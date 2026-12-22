@@ -76,6 +76,26 @@ const VIOLATION_CASES = [
     pattern: /`rpc` を取り出して使わないでください/,
   },
   {
+    source: 'let rpc; ({ rpc } = client); rpc("x");',
+    count: 1,
+    pattern: /`rpc` を取り出して使わないでください/,
+  },
+  {
+    source: 'let from; ({ from } = client); from("events");',
+    count: 1,
+    pattern: /`from` を取り出して使わないでください/,
+  },
+  {
+    source: 'let f; ({ \'rpc\': f } = client); f("x");',
+    count: 1,
+    pattern: /`rpc` を取り出して使わないでください/,
+  },
+  {
+    source: 'let f; ({ ["from"]: f } = client); f("events");',
+    count: 1,
+    pattern: /`from` を取り出して使わないでください/,
+  },
+  {
     source: 'const f = client.from.bind(client);',
     count: 1,
     pattern: /`from` を取り出して使わないでください/,

@@ -11,7 +11,8 @@
 // 1. x.from(...) / x.rpc(...) / x.schema(...) の呼び出し（?. や固定文字列の
 //    ブラケット記法を含む）。Array.from / Buffer.from 等の既知グローバルは除外。
 // 2. client.from.bind(...) のように from / rpc を呼び出さずに取り出すメンバー参照。
-// 3. const { from } = client / const { rpc: f } = client のような分割代入。
+// 3. const { from } = client / const { rpc: f } = client のような分割代入
+//    （`({ rpc } = client)` のような宣言を伴わない分割代入を含む）。
 
 const ALLOWED_DIRECTORIES = [
   "lib/data",
@@ -112,6 +113,23 @@ export const noDirectSupabaseAccess = {
   create(context) {
     if (isAllowedFile(context.filename)) return {};
 
+    function reportExtractedKeys(pattern) {
+      for (const property of pattern.properties) {
+        if (property.type !== "Property") continue;
+        const key = property.computed
+          ? staticString(property.key)
+          : property.key.type === "Identifier"
+            ? property.key.name
+            : staticString(property.key);
+        if (key === null || !EXTRACT_METHOD_NAMES.has(key)) continue;
+        context.report({
+          node: property,
+          messageId: "extractMethod",
+          data: { name: key },
+        });
+      }
+    }
+
     return {
       CallExpression(node) {
         const callee = unwrapChain(node.callee);
@@ -158,20 +176,13 @@ export const noDirectSupabaseAccess = {
       },
       VariableDeclarator(node) {
         if (node.id.type !== "ObjectPattern" || node.init === null) return;
-        for (const property of node.id.properties) {
-          if (property.type !== "Property") continue;
-          const key = property.computed
-            ? staticString(property.key)
-            : property.key.type === "Identifier"
-              ? property.key.name
-              : staticString(property.key);
-          if (key === null || !EXTRACT_METHOD_NAMES.has(key)) continue;
-          context.report({
-            node: property,
-            messageId: "extractMethod",
-            data: { name: key },
-          });
-        }
+        reportExtractedKeys(node.id);
+      },
+      // `let rpc; ({ rpc } = client);` のような宣言を伴わない分割代入も、
+      // 宣言時の分割代入と同じく取り出し形として扱う。
+      AssignmentExpression(node) {
+        if (node.left.type !== "ObjectPattern") return;
+        reportExtractedKeys(node.left);
       },
     };
   },
