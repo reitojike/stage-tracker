@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   OfficialImportRunResult,
   OfficialImportRunResultState,
-} from "../_lib/run-result-types";
+} from "@/lib/data/reads/official-import-run-result-types";
 import {
   ArcanaProjectManualShadowRun,
   CynhnManualShadowRun,

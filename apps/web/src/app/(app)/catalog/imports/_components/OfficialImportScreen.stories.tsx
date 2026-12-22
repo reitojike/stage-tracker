@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { BackLink, PageHeading } from "@stage-tracker/ui";
-import type { OfficialImportReviewCandidate } from "../_lib/review-types";
+import type { OfficialImportReviewCandidate } from "@/lib/data/reads/official-import-review-types";
 import type {
   OfficialImportRunResult,
   OfficialImportRunResultState,
-} from "../_lib/run-result-types";
+} from "@/lib/data/reads/official-import-run-result-types";
 import { actionableCandidates } from "../_lib/review-display";
 import { ImportTabs, type ImportTabKey } from "./ImportTabs";
 import {

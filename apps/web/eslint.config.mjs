@@ -14,6 +14,7 @@ import {
 } from "../../eslint.quality.config.mjs";
 import { officialIngestionBoundaryPlugin } from "./eslint/official-ingestion-boundary.mjs";
 import { googleCalendarBoundaryPlugin } from "./eslint/google-calendar-boundary.mjs";
+import { supabaseAccessBoundaryPlugin } from "./eslint/supabase-access-boundary.mjs";
 
 const eslintConfig = defineConfig([
   {
@@ -46,6 +47,14 @@ const eslintConfig = defineConfig([
     plugins: { "google-calendar-boundary": googleCalendarBoundaryPlugin },
     rules: {
       "google-calendar-boundary/no-privileged-access": "error",
+    },
+  },
+  {
+    name: "stage-tracker:supabase-access-boundary",
+    files: ["src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    plugins: { "supabase-access-boundary": supabaseAccessBoundaryPlugin },
+    rules: {
+      "supabase-access-boundary/no-direct-table-access": "error",
     },
   },
   {

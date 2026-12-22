@@ -11,7 +11,7 @@ import type {
   OfficialImportRunFailureReason,
   OfficialImportRunResult,
   OfficialImportRunResultState,
-} from "../_lib/run-result-types";
+} from "@/lib/data/reads/official-import-run-result-types";
 
 export type OfficialImportRunResultAction<
   T extends ResultSourceId = ManualImportSourceId,
