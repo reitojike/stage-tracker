@@ -932,6 +932,35 @@ describe("SKIYAKI detail page body", () => {
     ]);
   });
 
+  it.each([
+    { name: "a readable and an undecided start", time: "開演19:00 / 開演未定" },
+    {
+      name: "an undecided start before the part labels",
+      time: "開演 未定 第1部 開演 14:00",
+    },
+  ])("fails closed when one body section states $name", async ({ time }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("123", "tag-live", "Live"))),
+      `<div><p>【会場】Test Hall</p><p>【時間】${time}</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
+  it("fails closed when a colon time section runs past the read limit", async () => {
+    const notice = "ご来場の際は公共交通機関をご利用ください。".repeat(8);
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("124", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall</p><p>時間：第1部 開演14:00 ${notice} 第2部 開演18:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Hall", occurrences: [] }),
+    ]);
+  });
+
   it("does not read a duration after the start label as a second start", async () => {
     const proposals = await acquireWithDetail(
       "event.cynhn.calendar",

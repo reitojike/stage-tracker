@@ -524,14 +524,24 @@ interface ScheduleBlock {
   readonly text: string;
   /** Read under a date heading (日時 / 日程 / 開催日時), not a time label. */
   readonly dateHeading: boolean;
+  /**
+   * The section was cut at the read limit, not at its end: what follows the
+   * limit (another part, a conflicting start) was never read, so the partial
+   * reading must not be taken as the section's.
+   */
+  readonly truncated: boolean;
 }
+
+/** How much of a bare `label：` section is read. */
+const COLON_SECTION_LIMIT = 120;
 
 /**
  * Labelled schedule sections of the detail body. 【…】 and ■… sections end
  * at the next section marker; the bare `時刻：` / `時間：` labels end at the
  * next non-clock label and are capped, so trailing prose (a ticket sale date
  * such as `チケット：12月1日発売`, notices) stays out of the section and is
- * never taken for the performance day.
+ * never taken for the performance day. A bare section that runs past the
+ * cap is marked truncated rather than read in part.
  * The bare `日時：` / `日程：` / `開催日時：` labels are read too, so the day
  * they state is checked against the event's range like a 【日時】 section's;
  * they also end at the next non-clock label. A section read twice (`■ 日時：`)
@@ -539,10 +549,15 @@ interface ScheduleBlock {
  */
 function scheduleBlocks(text: string): ScheduleBlock[] {
   const blocks: ScheduleBlock[] = [];
-  const push = (label: string | undefined, value: string | undefined) =>
+  const push = (
+    label: string | undefined,
+    value: string | undefined,
+    truncated = false,
+  ) =>
     blocks.push({
       text: value ?? "",
       dateHeading: label !== undefined && !/^(?:時間|時刻)$/u.test(label),
+      truncated,
     });
   for (const match of text.matchAll(/【(時間|開催日時|日時|日程)】([^【■]*)/gu))
     push(match[1], match[2]);
@@ -552,18 +567,18 @@ function scheduleBlocks(text: string): ScheduleBlock[] {
     push(match[1], match[2]);
   for (const match of text.matchAll(
     new RegExp(
-      `(?:^|\\s)(時刻|時間)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
+      `(?:^|\\s)(時刻|時間)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,${COLON_SECTION_LIMIT + 1}})`,
       "giu",
     ),
   ))
-    push(match[1], match[2]);
+    push(match[1], match[2], (match[2]?.length ?? 0) > COLON_SECTION_LIMIT);
   for (const match of text.matchAll(
     new RegExp(
-      `(?:^|\\s)(開催日時|日時|日程)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
+      `(?:^|\\s)(開催日時|日時|日程)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,${COLON_SECTION_LIMIT + 1}})`,
       "giu",
     ),
   ))
-    push(match[1], match[2]);
+    push(match[1], match[2], (match[2]?.length ?? 0) > COLON_SECTION_LIMIT);
   return blocks;
 }
 
@@ -661,6 +676,14 @@ function blockDate(
   return days.size === 1 ? ([...days][0] ?? null) : "outside";
 }
 
+/**
+ * An undecided start (`開演未定`, `START：TBA`, `開演時間 調整中`). Next to a
+ * readable start clock in the same section it leaves the schedule open, so
+ * the section is ambiguous rather than read from the clock alone.
+ */
+const UNDECIDED_START =
+  /(?:START|開演)\s*(?:時間|時刻)?\s*[：:]?\s*[（(]?\s*(?:未定|調整中|TBA|TBD)/iu;
+
 const PART_LABEL =
   /(?:第\s*[12一二]\s*部|[12]\s*部(?!制)|昼の部|夜の部|昼公演|夜公演)/gu;
 
@@ -676,7 +699,8 @@ function partId(label: string): string {
  * yields one occurrence per part, keyed by the part's identifier, and every
  * part must state its own start clock. Returns null when the block names
  * doors/start labels without a readable start clock (`開演 未定`, a doors
- * time only, …) or when one segment states two different doors or start
+ * time only, …), when it states an undecided start anywhere (`開演19:00 /
+ * 開演未定`), or when one segment states two different doors or start
  * clocks (`開演 14:00 / 開演 18:00`): the block is ambiguous, which is the
  * fail-closed signal for the whole page.
  */
@@ -703,6 +727,7 @@ function blockOccurrences(
       endsAt: null,
     };
   };
+  if (UNDECIDED_START.test(block)) return null;
   const parts = [...block.matchAll(PART_LABEL)];
   if (parts.length === 0) {
     const single = occurrence(block);
@@ -740,6 +765,7 @@ function bodyOccurrences(
 ): readonly DetailOccurrence[] | null {
   const blocks = scheduleBlocks(text);
   if (blocks.length === 0) return null;
+  if (blocks.some((block) => block.truncated)) return [];
   let day: string | null = startsOn === endsOn ? startsOn : null;
   for (const block of blocks) {
     const date = blockDate(block, startsOn, endsOn);
