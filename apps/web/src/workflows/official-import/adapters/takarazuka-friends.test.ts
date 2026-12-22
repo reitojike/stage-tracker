@@ -546,7 +546,12 @@ describe("Takarazuka Friends PDF adapter", () => {
           source.id,
           "b".repeat(64),
           "source_parse",
-          { phase: "acquisition", reason: "unsupported_format", url: null },
+          // #1186: the registry PDF itself is a safe official locator.
+          {
+            phase: "acquisition",
+            reason: "unsupported_format",
+            url: "https://kageki.hankyu.co.jp/friends/pdf/schedule.pdf",
+          },
         );
       }
     } finally {
