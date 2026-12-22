@@ -407,38 +407,52 @@ interface DetailFacts {
   readonly occurrences: readonly DetailOccurrence[];
 }
 
-/** Elements whose start and end break the visible text into lines. */
-const LINE_BREAKING_ELEMENTS = new Set([
-  "address",
-  "article",
-  "aside",
-  "blockquote",
-  "br",
-  "dd",
-  "div",
-  "dl",
-  "dt",
-  "figcaption",
-  "footer",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "header",
-  "hr",
-  "li",
-  "main",
-  "ol",
-  "p",
-  "pre",
-  "section",
-  "table",
-  "td",
-  "th",
-  "tr",
-  "ul",
+/**
+ * Elements rendered inline, flush with the surrounding text. Every other
+ * element (`<p>`, `<div>`, `<center>`, `<section>`, `<td>`, an unknown or
+ * custom element, …) breaks the visible text into lines at its start and
+ * end, so a block boundary is never lost to an element missing from a list.
+ */
+const INLINE_ELEMENTS = new Set([
+  "a",
+  "abbr",
+  "b",
+  "bdi",
+  "bdo",
+  "big",
+  "cite",
+  "code",
+  "data",
+  "del",
+  "dfn",
+  "em",
+  "font",
+  "i",
+  "img",
+  "ins",
+  "kbd",
+  "label",
+  "mark",
+  "nobr",
+  "q",
+  "rb",
+  "rp",
+  "rt",
+  "rtc",
+  "ruby",
+  "s",
+  "samp",
+  "small",
+  "span",
+  "strike",
+  "strong",
+  "sub",
+  "sup",
+  "time",
+  "tt",
+  "u",
+  "var",
+  "wbr",
 ]);
 
 interface BodyText {
@@ -471,7 +485,7 @@ function bodyText(html: string): BodyText {
       return;
     }
     if (name === "pre") preDepth += 1;
-    const breaksLine = name !== null && LINE_BREAKING_ELEMENTS.has(name);
+    const breaksLine = name !== null && !INLINE_ELEMENTS.has(name);
     if (breaksLine) parts.push("\n");
     if ("childNodes" in node) {
       for (const child of node.childNodes) visit(child);
@@ -480,7 +494,11 @@ function bodyText(html: string): BodyText {
     if (name === "pre") preDepth -= 1;
   };
   visit(body);
-  const joined = parts.join(" ");
+  // Inline elements (`<span>`, `<strong>`, …) render their text flush with
+  // the surrounding text, so parts join without a separator; only the
+  // boundaries of the other elements, pushed above, separate (`時間：<span>19:00</span>開演`
+  // stays `時間：19:00開演`).
+  const joined = parts.join("");
   return {
     flat: joined.replace(/\s+/gu, " ").trim(),
     lines: joined
