@@ -767,7 +767,10 @@ describe("Vpass east archived detail page", () => {
   it.each([
     // Weekdays are checked against the calendar year, so only the shown year
     // disagrees here.
-    ["a shown year other than the calendar's", "<li> 2025/11/22(日)～12/2(水)</li>"],
+    [
+      "a shown year other than the calendar's",
+      "<li> 2025/11/22(日)～12/2(水)</li>",
+    ],
     ["a year on the end date only", "<li>11/22(日)～2026/12/2(水)</li>"],
     ["a two-digit year", "<li>26/11/22(日)～12/2(水)</li>"],
     ["a year with a stray separator", "<li>2026//11/22(日)～12/2(水)</li>"],
