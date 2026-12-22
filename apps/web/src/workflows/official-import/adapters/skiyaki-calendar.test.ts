@@ -1457,6 +1457,51 @@ describe("SKIYAKI detail page body", () => {
     ]);
   });
 
+  it("keeps a part label with a space inside it in a bare time label's section", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("137", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall 時間：第1部：開演14:00 第2 部：開演18:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("reads a bracketed venue wrapped across source lines in one paragraph as one name", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("138", "tag-live", "Live"))),
+      `<html><head><meta property="og:description" content="会場：Spotify O-WEST"></head><body><div><p>【会場】Spotify\n    O-WEST</p><p>【時間】開演19:00</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Spotify O-WEST",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
   it.each([
     {
       name: "a colon-labelled field in the next paragraph",

@@ -460,19 +460,24 @@ function bodyText(html: string): BodyText {
   const body = descendants(document, (node) => elementName(node) === "body")[0];
   if (body === undefined) return { flat: "", lines: "" };
   const parts: string[] = [];
+  let preDepth = 0;
   const visit = (node: HtmlNode): void => {
     const name = elementName(node);
     if (name === "script" || name === "style") return;
     if (node.nodeName === "#text" && "value" in node) {
-      parts.push(node.value);
+      // A line break in the HTML source is a space in the rendered text;
+      // only block boundaries (and a <pre>'s own lines) break the line.
+      parts.push(preDepth > 0 ? node.value : node.value.replace(/\s+/gu, " "));
       return;
     }
+    if (name === "pre") preDepth += 1;
     const breaksLine = name !== null && LINE_BREAKING_ELEMENTS.has(name);
     if (breaksLine) parts.push("\n");
     if ("childNodes" in node) {
       for (const child of node.childNodes) visit(child);
     }
     if (breaksLine) parts.push("\n");
+    if (name === "pre") preDepth -= 1;
   };
   visit(body);
   const joined = parts.join(" ");
@@ -509,10 +514,11 @@ function bracketVenue(lines: string): string | null {
  * ends: at the next `label：` that is neither a doors/start clock label nor a
  * part label (`会場：`, `時間：`, `チケット：`, …, but not `開場：` or
  * `第2部：`). A label never starts with a digit, so a clock such as ` 18:00`
- * (or a `2部：` part label) does not end the section.
+ * (or a `2部：` part label) does not end the section, and a space inside a
+ * part label (`第 2部：`, `第2 部：`) is not where a label starts.
  */
 const NEXT_NON_CLOCK_LABEL =
-  "\\s(?!OPEN|START|開場|開演|午前|午後|第\\s*[12一二]\\s*部|昼の部|夜の部|昼公演|夜公演)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
+  "(?<!第\\s*(?:[12一二]\\s*)?)\\s(?!OPEN|START|開場|開演|午前|午後|第\\s*[12一二]\\s*部|昼の部|夜の部|昼公演|夜公演)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
 
 interface ScheduleBlock {
   readonly text: string;
