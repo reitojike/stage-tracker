@@ -747,6 +747,45 @@ describe("WordPress Tribe Events family adapter", () => {
       },
     );
 
+    it.each([
+      ["午後3:00開演", null, "2026-10-10T15:00:00+09:00"],
+      ["開演 午後3:00", null, "2026-10-10T15:00:00+09:00"],
+      ["開演午後 3：00", null, "2026-10-10T15:00:00+09:00"],
+      ["午前11:00開演", null, "2026-10-10T11:00:00+09:00"],
+      [
+        "開場午前10:30 開演午前11:00",
+        "2026-10-10T10:30:00+09:00",
+        "2026-10-10T11:00:00+09:00",
+      ],
+      [
+        "開場/開演 午後1:30/午後3:00",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:00:00+09:00",
+      ],
+      ["午後12:30開演", null, "2026-10-10T12:30:00+09:00"],
+      ["午前12:30開演", null, "2026-10-10T00:30:00+09:00"],
+    ])(
+      "reads 午前/午後 before a colon clock as part of the clock (%s)",
+      async (times, doorsAt, startsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          { doorsAt, startsAt, endsAt: null },
+        ]);
+      },
+    );
+
+    it.each(["3:00午後開演", "開演3:00午後", "開場/開演 1:30/3:00午後"])(
+      "never registers a clock whose 午前/午後 it cannot read (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
     it("ignores a malformed description instead of failing the scan", async () => {
       const draft = await acquireWith({ description: 42 });
       expect(draft.proposal.occurrences).toEqual([]);

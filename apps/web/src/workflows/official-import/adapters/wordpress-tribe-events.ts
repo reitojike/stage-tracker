@@ -146,9 +146,17 @@ const MAX_VENUE_LENGTH = 60;
 /**
  * `15時半` / `15時 半` (also `15時<span>半</span>`, joined with a space by
  * `bodyText`) is matched whole so that it never truncates to the full hour.
+ * A leading 午前/午後 belongs to either form (`午後3時`, `午後3:00`).
  */
-const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分|\s*半)?`;
+const CLOCK_SOURCE = String.raw`(?:(?:午前|午後)\s*)?(?:\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}時(?:\s*\d{1,2}分|\s*半)?)`;
 const HALF_PAST = /時\s*半$/u;
+/** `午後3:00`: the shared parser reads 午前/午後 only for the 時 form. */
+const COLON_MERIDIEM = /^(午前|午後)\s*\d{1,2}\s*[:：]/u;
+/**
+ * `3:00午後`: a 午前/午後 written after a clock (and not starting the next
+ * clock) is not read, so the clock is never registered without it.
+ */
+const TRAILING_MERIDIEM = /^\s*(?:午前|午後)(?!\s*\d)/u;
 const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
 /** `（予定）` / `（未定）` right after a clock: the time is not final. */
 const TENTATIVE_SOURCE = String.raw`\s*[)）]?\s*[（(]?\s*(?:予定|未定)\s*[)）]?`;
@@ -302,8 +310,14 @@ function onlyDayInOverview(
 }
 
 function clockMinutes(text: string): number | null {
-  const clock = parseJapaneseClock(text);
-  if (clock === null || clock.hour > 23 || clock.minute > 59) return null;
+  const parsed = parseJapaneseClock(text);
+  if (parsed === null) return null;
+  const clock = { ...parsed };
+  // Same reading as the shared parser's 時 form: 午後12時 is noon, 午前12時 midnight.
+  const meridiem = COLON_MERIDIEM.exec(text)?.[1];
+  if (meridiem === "午後" && clock.hour < 12) clock.hour += 12;
+  if (meridiem === "午前" && clock.hour === 12) clock.hour = 0;
+  if (clock.hour > 23 || clock.minute > 59) return null;
   // `15時半`: the shared parser reads only `15時`, so add the half hour here.
   if (HALF_PAST.test(text))
     return clock.minute === 0 ? clock.hour * 60 + 30 : null;
@@ -403,6 +417,7 @@ function overviewClocks(region: string): BodyClock[] | null {
     const start = clockMinutes(pair[3] ?? "");
     if (doors === null || start === null) return null;
     const afterPair = region.slice(pair.index + pair[0].length);
+    if (TRAILING_MERIDIEM.test(afterPair)) return null;
     if (
       ALTERNATIVE_AFTER.test(afterPair) &&
       !alternativeClockHasOwnLabel(afterPair)
@@ -480,6 +495,7 @@ function overviewClocks(region: string): BodyClock[] | null {
     }
     const minutes = clockMinutes(clock.text);
     if (minutes === null) return null;
+    if (TRAILING_MERIDIEM.test(text.slice(clock.end))) return null;
     if (hasAlternativeAfter(clock) || hasAlternativeBefore(clock)) return null;
     clocks.push({
       kind: label.kind,
