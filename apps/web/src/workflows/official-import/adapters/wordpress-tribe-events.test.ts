@@ -651,6 +651,74 @@ describe("WordPress Tribe Events family adapter", () => {
       expect(draft.proposal.occurrences).toEqual([]);
     });
 
+    it.each([
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開演15:00、10月11日（日） 開演15:00",
+      ],
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開場13:30 開演15:00 10月11日（日） 開場13:30 開演15:00",
+      ],
+      ["2026-10-11", "日程：10/10（土） 開演15:00 10/11（日） 開演15:00"],
+      ["2026-10-11", "日程：10月10日（土） 開演15:00 10.11（日） 開演15:00"],
+      [
+        "2026-10-10",
+        "日程：10月10日（土） 開演15:00、10月11日（日） 開演15:00",
+      ],
+    ])(
+      "keeps the event date-only when another day follows the start label (until %s: %s)",
+      async (endsOn, overview) => {
+        const draft = await acquireWith({
+          end_date: `${endsOn} 23:59:59`,
+          description: `<p>${overview}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it.each([
+      "日程：10月10日（土） 開演15:00 場所：渋谷区道玄坂2-14-8",
+      "日程：10月10日（土） 開演15:00、10月10日（土） 終演18:00",
+    ])(
+      "still reads the overview when nothing after the start label names another day (%s)",
+      async (overview) => {
+        const draft = await acquireWith({ description: `<p>${overview}</p>` });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: null,
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      ["開演15時半", null, "2026-10-10T15:30:00+09:00"],
+      [
+        "開場13時半 開演15時半",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+      ["午後3時半開演", null, "2026-10-10T15:30:00+09:00"],
+      [
+        "開場/開演 13時半/15時半",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+    ])(
+      "reads 時半 as half past the hour, never as the full hour (%s)",
+      async (times, doorsAt, startsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual(
+          startsAt === null ? [] : [{ doorsAt, startsAt, endsAt: null }],
+        );
+      },
+    );
+
     it("ignores a malformed description instead of failing the scan", async () => {
       const draft = await acquireWith({ description: 42 });
       expect(draft.proposal.occurrences).toEqual([]);

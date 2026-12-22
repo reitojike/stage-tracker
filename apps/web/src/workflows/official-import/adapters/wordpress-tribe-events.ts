@@ -119,12 +119,30 @@ const FOLLOWING_DAY =
  * their own clocks (`受付期間：9/20(日)19:00～9/27(日)23:59`); clocks are read
  * only between the overview's date label and the first such section.
  */
+/**
+ * A day written anywhere in the overview, also after the start label
+ * (`開演15:00、10月11日（日） 開演15:00`). `10.11` / `10-11` count only with a
+ * weekday so that addresses (`道玄坂2-14-8`) and clocks (`13:30/15:00`) never
+ * read as days.
+ */
+const OVERVIEW_DAY = new RegExp(
+  [
+    String.raw`(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日`,
+    String.raw`(?:(\d{4})\s*/\s*)?(\d{1,2})\s*/\s*(\d{1,2})(?![\d:：時分])`,
+    String.raw`(?:(\d{4})\s*[.\-]\s*)?(\d{1,2})\s*[.\-]\s*(\d{1,2})\s*(?=[（(]\s*[月火水木金土日祝])`,
+  ]
+    .map((form) => String.raw`(?<![\d:：./\-])(?:${form})`)
+    .join("|"),
+  "gu",
+);
 const TICKET_SECTION =
   /チケット|TICKET|受付|販売|発売|料金|前売|当日券|抽選|先行|申込|購入/iu;
 const VENUE_VALUE =
   /(?<!\p{L})(?:会場|場所|VENUE)\s*[：:]\s*(.*?)(?=\s*(?<![A-Za-z])(?:開場|開演|OPEN|START)(?![A-Za-z])|\s+[^\s：:\d][^\s：:]{0,11}[：:]|\s*[（(]〒|\s+■|\s*【|\s*[／|]|$)/giu;
 const MAX_VENUE_LENGTH = 60;
-const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分)?`;
+/** `15時半` is matched whole so that it never truncates to the full hour. */
+const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分|半)?`;
+const HALF_PAST = /時半$/u;
 const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
 /** `（予定）` / `（未定）` right after a clock: the time is not final. */
 const TENTATIVE_SOURCE = String.raw`\s*[)）]?\s*[（(]?\s*(?:予定|未定)\s*[)）]?`;
@@ -230,9 +248,42 @@ function bodyDate(text: string, startsOn: string, endsOn: string) {
     : null;
 }
 
+/**
+ * True when every day named in the overview's clock region is the one
+ * performance day. The date label's value stops at the first 開演 label, so
+ * days listed with their own clocks after it (`開演15:00、10月11日（日）
+ * 開演15:00`) are checked here; another day, or one outside the period, makes
+ * the overview a multi-day listing.
+ */
+function onlyDayInOverview(
+  region: string,
+  day: string,
+  startsOn: string,
+  endsOn: string,
+): boolean {
+  for (const match of region.matchAll(OVERVIEW_DAY)) {
+    // Each form has its own (year, month, day) groups: 1–3, 4–6, 7–9.
+    const groups = match.slice(1);
+    const form = [0, 3, 6].find((at) => groups[at + 1] !== undefined) ?? 0;
+    const [year, month, date] = groups.slice(form, form + 3);
+    const resolved = dateInPeriod(
+      year === undefined ? null : Number(year),
+      Number(month),
+      Number(date),
+      startsOn,
+      endsOn,
+    );
+    if (resolved !== day) return false;
+  }
+  return true;
+}
+
 function clockMinutes(text: string): number | null {
   const clock = parseJapaneseClock(text);
   if (clock === null || clock.hour > 23 || clock.minute > 59) return null;
+  // `15時半`: the shared parser reads only `15時`, so add the half hour here.
+  if (HALF_PAST.test(text))
+    return clock.minute === 0 ? clock.hour * 60 + 30 : null;
   return clock.hour * 60 + clock.minute;
 }
 
@@ -462,7 +513,9 @@ function bodyFacts(
   const venue = bodyVenue(text);
   const overview = text.slice(day.overviewAt);
   const ticketAt = TICKET_SECTION.exec(overview)?.index ?? overview.length;
-  const clocks = overviewClocks(overview.slice(0, ticketAt));
+  const region = overview.slice(0, ticketAt);
+  if (!onlyDayInOverview(region, day.date, startsOn, endsOn)) return none;
+  const clocks = overviewClocks(region);
   if (clocks === null || clocks.some((clock) => clock.tentative))
     return { venue, occurrences: [] };
   const starts = new Set(
