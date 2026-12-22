@@ -48,10 +48,13 @@ import { runPagedSupabaseSelect } from "../paged-select";
  * 自体が壊れて typecheck が失敗する）。
  */
 
-export interface EventCatalogRow extends EventRow {
-  readonly event_occurrences: readonly OccurrenceRow[];
+export interface EventCatalogSummaryRow extends EventRow {
   readonly genres: GenreRow | null;
   readonly event_groups: readonly { readonly group_id: string }[];
+}
+
+export interface EventCatalogRow extends EventCatalogSummaryRow {
+  readonly event_occurrences: readonly OccurrenceRow[];
 }
 
 export interface EventCatalogEntry {
@@ -92,12 +95,32 @@ function mapEventClassificationFacets(
   return ok({ genre, groupIds });
 }
 
-function mapEventCatalogRow(
-  row: EventCatalogRow,
+function mapEventCatalogSummaryRow(
+  row: EventCatalogSummaryRow,
 ): Result<EventCatalogEntry, string> {
   const eventResult = mapEventRow(row);
   if (!eventResult.ok) {
     return eventResult;
+  }
+
+  const facetsResult = mapEventClassificationFacets(row);
+  if (!facetsResult.ok) {
+    return facetsResult;
+  }
+
+  return ok({
+    event: eventResult.value,
+    occurrences: [],
+    classification: { eventId: eventResult.value.id, ...facetsResult.value },
+  });
+}
+
+function mapEventCatalogRow(
+  row: EventCatalogRow,
+): Result<EventCatalogEntry, string> {
+  const summaryResult = mapEventCatalogSummaryRow(row);
+  if (!summaryResult.ok) {
+    return summaryResult;
   }
 
   const occurrences: Occurrence[] = [];
@@ -109,15 +132,9 @@ function mapEventCatalogRow(
     occurrences.push(occurrenceResult.value);
   }
 
-  const facetsResult = mapEventClassificationFacets(row);
-  if (!facetsResult.ok) {
-    return facetsResult;
-  }
-
   return ok({
-    event: eventResult.value,
+    ...summaryResult.value,
     occurrences,
-    classification: { eventId: eventResult.value.id, ...facetsResult.value },
   });
 }
 
@@ -176,6 +193,37 @@ export async function listEventCatalogInRange(
     return rowsResult;
   }
   return mapRows(rowsResult.value, mapEventCatalogRow);
+}
+
+/**
+ * `/catalog` の一覧表示（「今後の公演一覧」）が必要とする read。
+ * Spec 005 の Event range による visibility と Spec 011 の一覧表示仕様に従い、
+ * `ends_on >= today` で今日以降に開催期間が重なる Event（開催中および
+ * 0-occurrence Event を含む）を `starts_on` 昇順（同日は `ends_on` 昇順・
+ * `id` 昇順で決定的に固定）で全件読む。
+ *
+ * 一覧表示は Event 単位で、個別 Occurrence は詳細画面で確認するため
+ * `event_occurrences` は embed しない。PostgREST の `api.max_rows` による
+ * silent truncation を防ぐため `runPagedSupabaseSelect` を使う。
+ */
+export async function listUpcomingEventCatalog(
+  client: SupabaseClient<Database>,
+  today: TokyoCalendarDate,
+): Promise<ReadResult<readonly EventCatalogEntry[]>> {
+  const rowsResult = await runPagedSupabaseSelect((from, to) =>
+    client
+      .from("events")
+      .select("*, genres(*), event_groups(group_id)", { count: "exact" })
+      .gte("ends_on", today)
+      .order("starts_on", { ascending: true })
+      .order("ends_on", { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, to),
+  );
+  if (!rowsResult.ok) {
+    return rowsResult;
+  }
+  return mapRows(rowsResult.value, mapEventCatalogSummaryRow);
 }
 
 /**

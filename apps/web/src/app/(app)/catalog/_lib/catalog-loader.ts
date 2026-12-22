@@ -1,12 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/data/database.types";
-import type { Group, GroupId } from "@stage-tracker/domain";
+import type { Group, GroupId, TokyoCalendarDate } from "@stage-tracker/domain";
 import {
   listCatalogGenres,
   listCatalogGroups,
   listCatalogVenues,
   listEventCatalogInRange,
   listGroupsByIds,
+  listUpcomingEventCatalog,
   toReadErrorVariant,
   type EventCatalogEntry,
   type TokyoCalendarDateRange,
@@ -33,6 +34,18 @@ export async function loadCatalogEvents(
   range: TokyoCalendarDateRange,
 ): Promise<BlockState<readonly EventCatalogEntry[]>> {
   const result = await listEventCatalogInRange(supabase, range);
+  return classifyBlock1(
+    result,
+    (entries) => entries,
+    (entries) => entries.length === 0,
+  );
+}
+
+export async function loadCatalogUpcomingEvents(
+  supabase: SupabaseClient<Database>,
+  today: TokyoCalendarDate,
+): Promise<BlockState<readonly EventCatalogEntry[]>> {
+  const result = await listUpcomingEventCatalog(supabase, today);
   return classifyBlock1(
     result,
     (entries) => entries,

@@ -13,7 +13,10 @@ import type { EventCatalogEntry } from "@/lib/data";
 import {
   activeFacetForGenre,
   filterCatalogEntries,
+  filterCatalogEntriesByKeyword,
   isCatalogFilterSelectionActive,
+  matchesCatalogKeyword,
+  sortUpcomingCatalogEntries,
   type CatalogFilterOptions,
 } from "./catalog-filters";
 
@@ -24,29 +27,42 @@ const GROUP_D = groupIdSchema.parse("44444444-4444-4444-8444-444444444444");
 
 function entry(
   overrides: Partial<{
+    id: string;
+    title: string;
     genreKey: string | null;
     groupIds: readonly string[];
     venue: string | null;
+    startsOn: string;
+    endsOn: string;
   }> = {},
 ): EventCatalogEntry {
-  const { genreKey = null, groupIds = [], venue = null } = overrides;
+  const {
+    id = "55555555-5555-4555-8555-555555555555",
+    title = "テスト公演",
+    genreKey = null,
+    groupIds = [],
+    venue = null,
+    startsOn = "2026-03-01",
+    endsOn = "2026-03-31",
+  } = overrides;
+  const parsedId = eventIdSchema.parse(id);
   return {
     event: eventSchema.parse({
-      id: eventIdSchema.parse("55555555-5555-4555-8555-555555555555"),
+      id: parsedId,
       ownerId: userIdSchema.parse("66666666-6666-4666-8666-666666666666"),
-      title: "テスト公演",
+      title,
       venue,
       sourceUrl: null,
       memo: null,
-      startsOn: tokyoCalendarDateSchema.parse("2026-03-01"),
-      endsOn: tokyoCalendarDateSchema.parse("2026-03-31"),
+      startsOn: tokyoCalendarDateSchema.parse(startsOn),
+      endsOn: tokyoCalendarDateSchema.parse(endsOn),
       canceledAt: null,
       createdAt: instantSchema.parse("2026-01-01T00:00:00.000Z"),
       updatedAt: instantSchema.parse("2026-01-01T00:00:00.000Z"),
     }),
     occurrences: [],
     classification: eventClassificationSchema.parse({
-      eventId: eventIdSchema.parse("55555555-5555-4555-8555-555555555555"),
+      eventId: parsedId,
       genre:
         genreKey === null
           ? null
@@ -243,5 +259,108 @@ describe("isCatalogFilterSelectionActive", () => {
         venues: [],
       }),
     ).toBe(true);
+  });
+});
+
+describe("matchesCatalogKeyword / filterCatalogEntriesByKeyword", () => {
+  const groupNames = new Map([
+    [GROUP_A, "星組"],
+    [GROUP_B, "月組"],
+    [GROUP_C, "花組"],
+  ]);
+
+  it("matches against title, venue, and associated group names", () => {
+    const target = entry({
+      title: "エリザベート 2026",
+      venue: "東京宝塚劇場",
+      genreKey: "takarazuka",
+      groupIds: ["group-c"],
+    });
+
+    expect(matchesCatalogKeyword(target, "エリザベート", groupNames)).toBe(
+      true,
+    );
+    expect(matchesCatalogKeyword(target, "東京宝塚", groupNames)).toBe(true);
+    expect(matchesCatalogKeyword(target, "花組", groupNames)).toBe(true);
+    expect(matchesCatalogKeyword(target, "南座", groupNames)).toBe(false);
+    expect(matchesCatalogKeyword(target, "星組", groupNames)).toBe(false);
+  });
+
+  it("normalizes case and width (NFKC) and AND-matches whitespace-separated terms", () => {
+    const target = entry({
+      title: "ＬＩＶＥ　ＴＯＵＲ ２０２６",
+      venue: "日本武道館",
+      genreKey: "idol",
+      groupIds: ["group-a"],
+    });
+
+    expect(matchesCatalogKeyword(target, "live 2026", groupNames)).toBe(true);
+    expect(matchesCatalogKeyword(target, "星組　武道館", groupNames)).toBe(
+      true,
+    );
+    expect(matchesCatalogKeyword(target, "星組　大阪", groupNames)).toBe(false);
+  });
+
+  it("combines with genre/group/venue filters using AND semantics", () => {
+    const entries = [
+      entry({
+        id: "55555555-5555-4555-8555-555555555551",
+        title: "春の公演",
+        venue: "東京宝塚劇場",
+        genreKey: "takarazuka",
+        groupIds: ["group-a"],
+      }),
+      entry({
+        id: "55555555-5555-4555-8555-555555555552",
+        title: "春の公演",
+        venue: "南座",
+        genreKey: "kabuki",
+      }),
+    ];
+
+    const byFilter = filterCatalogEntries(
+      entries,
+      { genreKey: "takarazuka", groupIds: [GROUP_A], venues: [] },
+      OPTIONS,
+    );
+    const combined = filterCatalogEntriesByKeyword(
+      byFilter,
+      "春の公演",
+      groupNames,
+    );
+
+    expect(combined).toHaveLength(1);
+    expect(combined[0]?.event.venue).toBe("東京宝塚劇場");
+  });
+});
+
+describe("sortUpcomingCatalogEntries", () => {
+  it("sorts by startsOn ascending, then endsOn ascending, then id ascending", () => {
+    const late = entry({
+      id: "55555555-5555-4555-8555-555555555553",
+      title: "後の公演",
+      startsOn: "2026-05-01",
+      endsOn: "2026-05-10",
+    });
+    const earlyLong = entry({
+      id: "55555555-5555-4555-8555-555555555552",
+      title: "長期公演",
+      startsOn: "2026-03-20",
+      endsOn: "2026-04-10",
+    });
+    const earlyShort = entry({
+      id: "55555555-5555-4555-8555-555555555551",
+      title: "短期公演",
+      startsOn: "2026-03-20",
+      endsOn: "2026-03-25",
+    });
+
+    const sorted = sortUpcomingCatalogEntries([late, earlyLong, earlyShort]);
+
+    expect(sorted.map((item) => item.event.title)).toEqual([
+      "短期公演",
+      "長期公演",
+      "後の公演",
+    ]);
   });
 });

@@ -23,6 +23,15 @@ describe("buildCatalogBackHref", () => {
       "/catalog?date=2026-03-10",
     );
   });
+
+  it("preserves list mode and keyword search query", () => {
+    expect(buildCatalogBackHref({ mode: "list", q: "花組" })).toBe(
+      "/catalog?mode=list&q=%E8%8A%B1%E7%B5%84",
+    );
+    expect(buildCatalogBackHref({ mode: "unknown", q: "   " })).toBe(
+      "/catalog",
+    );
+  });
 });
 
 describe("buildCatalogEditHref", () => {
@@ -39,5 +48,11 @@ describe("buildCatalogEditHref", () => {
         occurrence: "occurrence-1",
       }),
     ).toBe("/catalog/events/event-1/edit?month=2026-03");
+  });
+
+  it("forwards list mode and search query to edit links", () => {
+    expect(buildCatalogEditHref("event-1", { mode: "list", q: "南座" })).toBe(
+      "/catalog/events/event-1/edit?mode=list&q=%E5%8D%97%E5%BA%A7",
+    );
   });
 });
