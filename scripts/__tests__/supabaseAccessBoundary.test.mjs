@@ -230,7 +230,120 @@ const TYPE_IMPORT_VIOLATION_CASES = [
   },
 ];
 
+// apps/web の tsconfig（moduleResolution: "bundler"、allowJs）で同じ
+// database.types.ts／Supabase SDK に解決される指定形。拡張子置換（.js / .jsx →
+// .ts / .tsx）、.ts / .tsx / .d.ts の明示、`.` / `..` / 連続スラッシュを含むパスは
+// TypeScript がそのまま解決し、型検査を通る。.mjs / .cjs / .mts / .cts / .d.mts /
+// .d.cts は現状の database.types.ts には解決されないが、同名の .mts 等が置かれれば
+// 解決されるため、フェイルクローズで同じく拒否する。
+const TYPE_IMPORT_RESOLUTION_BYPASS_CASES = [
+  ...[
+    '@/lib/data/database.types.js',
+    '@/lib/data/database.types.jsx',
+    '@/lib/data/database.types.ts',
+    '@/lib/data/database.types.tsx',
+    '@/lib/data/database.types.d.ts',
+    '@/lib/data/database.types.mjs',
+    '@/lib/data/database.types.cjs',
+    '@/lib/data/database.types.mts',
+    '@/lib/data/database.types.cts',
+    '@/lib/data/database.types.d.mts',
+    '@/lib/data/database.types.d.cts',
+    '../../lib/data/database.types.js',
+    './database.types.js',
+    '@/lib/data/./database.types.js',
+    '@/lib/data//database.types',
+    '@/lib/data/../data/database.types.js',
+    '@/lib/supabase/../data/database.types',
+    '@/lib/data/database.types/',
+  ].map((module) => ({
+    source: `import type { Database } from "${module}";`,
+    module,
+  })),
+  {
+    source: 'export type { Database } from "@/lib/data/database.types.js";',
+    module: '@/lib/data/database.types.js',
+  },
+  {
+    source: 'export * from "@/lib/data/database.types.js";',
+    module: '@/lib/data/database.types.js',
+  },
+  {
+    source: 'const types = await import("@/lib/data/database.types.js");',
+    module: '@/lib/data/database.types.js',
+  },
+  {
+    source: 'type D = import("@/lib/data/database.types.js").Database;',
+    module: '@/lib/data/database.types.js',
+  },
+  {
+    source: 'import type Types = require("@/lib/data/database.types.js");',
+    module: '@/lib/data/database.types.js',
+  },
+  {
+    source: 'import type { SupabaseClient } from "@supabase//supabase-js";',
+    module: '@supabase//supabase-js',
+  },
+  {
+    source: 'import type { SupabaseClient } from "@supabase/./supabase-js";',
+    module: '@supabase/./supabase-js',
+  },
+  {
+    source: 'type C = import("@supabase//ssr").SupabaseClient;',
+    module: '@supabase//ssr',
+  },
+  {
+    source: 'import type Sdk = require("@supabase/supabase-js");',
+    module: '@supabase/supabase-js',
+  },
+];
+
 describe('app-side Database / Supabase SDK type import boundary', () => {
+  test('rejects specifiers that resolve to the same Database / Supabase SDK modules', () => {
+    for (const filename of [
+      'src/app/(app)/_lib/home-loader.ts',
+      `${WEB_ROOT}/src/app/api/x/route.ts`,
+    ]) {
+      for (const { source, module } of TYPE_IMPORT_RESOLUTION_BYPASS_CASES) {
+        const messages = lintTypeImports(source, filename);
+        assert.equal(messages.length, 1, `${filename}: ${source}`);
+        assert.equal(messages[0].ruleId, TYPE_RULE_ID);
+        assert.ok(
+          messages[0].message.includes(`\`${module}\` を import しないでください`),
+          `${filename}: ${source}: ${messages[0].message}`,
+        );
+      }
+    }
+  });
+
+  test('allows the resolution bypass forms outside src/app', () => {
+    for (const filename of [
+      'src/lib/supabase/types.ts',
+      'src/workflows/official-import/privileged/x.ts',
+      'src/proxy.ts',
+    ]) {
+      for (const { source } of TYPE_IMPORT_RESOLUTION_BYPASS_CASES) {
+        assert.deepEqual(lintTypeImports(source, filename), [], `${filename}: ${source}`);
+      }
+    }
+  });
+
+  test('does not reject look-alike specifiers inside src/app', () => {
+    for (const source of [
+      'import type { AppSupabaseClient } from "@/lib/supabase/types.js";',
+      'import type { DatabaseTypes } from "./database.types.helpers.js";',
+      'import type { DatabaseTypes } from "./database.typesx";',
+      'import type { DatabaseTypes } from "./my-database.types.js";',
+      'import type { DatabaseTypes } from "./database.types.json";',
+      'import { createClient } from "@supabase/supabase-jsx";',
+      'import { createClient } from "@supabase/ssr-lookalike";',
+      'import type { AppSupabaseClient } from "@/lib/supabase/../supabase/types";',
+      'import Types = Namespace.Types;',
+    ]) {
+      assert.deepEqual(lintTypeImports(source, 'src/app/example/page.tsx'), [], source);
+    }
+  });
+
   test('exports the rule under the expected plugin rule name', () => {
     assert.equal(
       supabaseAccessBoundaryPlugin.rules['no-app-infrastructure-type-import'],

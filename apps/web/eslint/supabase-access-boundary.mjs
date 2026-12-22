@@ -192,6 +192,8 @@ export const noDirectSupabaseAccess = {
 // ことを禁止する architecture rule（docs/prd.md の「generated `Database` types を
 // infrastructure 層だけで consume する」）。official-ingestion-boundary.mjs と同型の
 // import 元の構文検査で、`import type` も同じ ImportDeclaration として扱う。
+// import 元は拡張子付き（`.js` など）や `.` / `..` を含むパスも、TypeScript の
+// 解決規則に沿って正規化してから判定する。
 // 画面側は `@/lib/supabase/types` のクライアント型エイリアスと、`@/lib/supabase`
 // のクライアント生成・`@/lib/data` の読み取り層だけを使う。テストの client 生成は
 // `@/test/supabase-client` が引き受ける。
@@ -200,14 +202,47 @@ const APP_DIRECTORY = "app";
 const INFRASTRUCTURE_TYPE_IMPORT_MESSAGE =
   "画面側（`src/app/**`）から `{{source}}` を import しないでください。Supabase client の型は `@/lib/supabase/types`（`AppSupabaseClient` など）を使い、テストの client 生成は `@/test/supabase-client` を使ってください。";
 
+const INFRASTRUCTURE_PACKAGES = new Set(["supabase-js", "ssr"]);
+
+// apps/web の tsconfig は moduleResolution: "bundler"（allowJs）で、TypeScript は
+// `.js` / `.jsx` を `.ts` / `.tsx` へ置き換え、`.ts` / `.tsx` / `.d.ts` の明示も
+// 解決する。`.mjs` / `.cjs`（→ `.mts` / `.cts`）と `.mts` / `.cts` / `.d.mts` /
+// `.d.cts` は現状の database.types.ts には解決されないが、同名ファイルが置かれれば
+// 解決されるためフェイルクローズで含める。
+const DATABASE_TYPES_SEGMENT = /^database\.types(\.d)?(\.[cm]?[jt]sx?)?$/;
+
+// 指定のパス区切りを解決規則と同じく正規化した segment 列にする。連続スラッシュと
+// 末尾スラッシュ（空 segment）・`.` を落とし、`..` は直前の segment と打ち消す
+// （先頭の `..` は相対パスとして残す）。`@/lib/data/./database.types.js` や
+// `@supabase//supabase-js` も同じモジュールとして判定するため。
+function specifierSegments(value) {
+  const segments = [];
+  for (const segment of value.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (
+      segment === ".." &&
+      segments.length > 0 &&
+      segments[segments.length - 1] !== ".."
+    ) {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  return segments;
+}
+
 function isInfrastructureTypeSource(value) {
-  return (
-    value === "@supabase/supabase-js" ||
-    value.startsWith("@supabase/supabase-js/") ||
-    value === "@supabase/ssr" ||
-    value.startsWith("@supabase/ssr/") ||
-    /(^|\/)database\.types(\.ts)?$/.test(value)
-  );
+  const segments = specifierSegments(value);
+  if (segments.length === 0) return false;
+  if (
+    segments[0] === "@supabase" &&
+    segments.length >= 2 &&
+    INFRASTRUCTURE_PACKAGES.has(segments[1])
+  ) {
+    return true;
+  }
+  return DATABASE_TYPES_SEGMENT.test(segments[segments.length - 1]);
 }
 
 export const noAppInfrastructureTypeImport = {
@@ -254,6 +289,12 @@ export const noAppInfrastructureTypeImport = {
         } else if (node.source) {
           reportIfForbidden(node, node.source);
         }
+      },
+      // `import type T = require("@/lib/data/database.types.js")`。ESM 出力でも
+      // `import type` 付きなら型検査を通るため、他の import 形と同じく扱う。
+      TSImportEqualsDeclaration(node) {
+        if (node.moduleReference?.type !== "TSExternalModuleReference") return;
+        reportIfForbidden(node, node.moduleReference.expression);
       },
     };
   },
