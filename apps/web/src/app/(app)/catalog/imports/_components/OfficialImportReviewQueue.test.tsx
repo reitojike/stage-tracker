@@ -1393,3 +1393,87 @@ describe("OfficialImportReviewQueue", () => {
     },
   );
 });
+
+describe("OfficialImportReviewQueue cross-route merge (Issue #1166)", () => {
+  const target = {
+    id: "33333333-3333-4333-8333-333333333333",
+    title: "良イ音シヲ！LEGEND SONGS 2026",
+    venue: "KANDA SQUARE HALL",
+    startsOn: "2026-12-29",
+    endsOn: "2026-12-29",
+  };
+  const held: OfficialImportReviewCandidate = {
+    ...candidate,
+    sourceId: "event.meme-tokyo.calendar",
+    reviewStatus: "blocked_for_identity_review",
+    blockedReason:
+      "既存イベントとの照合結果の信頼度が不足しているため承認できません。",
+    match: {
+      deterministicStatus: "unresolved",
+      semanticStatus: "low_confidence",
+      jev: null,
+    },
+    suggestedEvents: [target],
+  };
+
+  beforeEach(() => {
+    mockRefresh.mockReset();
+  });
+
+  it("confirms a suggested merge target without approving the candidate", async () => {
+    const mergeAction = vi.fn(async () => ({
+      data: { mergedIntoEventId: target.id },
+    }));
+    const bindAction = vi.fn();
+    render(
+      <OfficialImportReviewQueue
+        state={{ variant: "populated", data: [held] }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+        bindAction={bindAction}
+        mergeAction={mergeAction}
+        lookupEventAction={vi.fn()}
+      />,
+    );
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).getByText("既存イベントに統合する")).toBeVisible();
+    expect(within(sheet).queryByText("既存Eventに紐づける")).toBeNull();
+    fireEvent.click(
+      within(sheet).getByRole("button", {
+        name: /良イ音シヲ！LEGEND SONGS 2026 \/ KANDA SQUARE HALL/u,
+      }),
+    );
+    fireEvent.click(
+      within(sheet).getByRole("button", { name: "このイベントを統合先に確定" }),
+    );
+    await waitFor(() =>
+      expect(mergeAction).toHaveBeenCalledWith({
+        candidateId: held.id,
+        eventId: target.id,
+      }),
+    );
+    expect(await within(sheet).findByRole("status")).toHaveTextContent(
+      "統合先を確定しました。",
+    );
+    expect(bindAction).not.toHaveBeenCalled();
+    expect(mockReviewAction).not.toHaveBeenCalled();
+    expect(mockApplyAction).not.toHaveBeenCalled();
+  });
+
+  it("does not offer merge controls for a pending Event candidate", async () => {
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [{ ...held, reviewStatus: "pending", blockedReason: null }],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+        mergeAction={vi.fn()}
+        lookupEventAction={vi.fn()}
+      />,
+    );
+    const sheet = await openCandidate(/テスト公演/u);
+    expect(within(sheet).queryByText("既存イベントに統合する")).toBeNull();
+  });
+});

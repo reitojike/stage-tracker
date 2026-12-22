@@ -348,4 +348,119 @@ describe("Event match repository", () => {
     expect(event?.groups).toHaveLength(1_001);
     expect(requestedOffsets).toContain(1_000);
   });
+
+  describe("source key aliases (Issue #1166)", () => {
+    const target = {
+      id: "event-target",
+      source_key: "bitfan:sayostay:legend",
+      title: "良イ音シヲ！LEGEND SONGS 2026",
+      venue: "KANDA SQUARE HALL",
+      source_url: null,
+      memo: null,
+      genre_id: null,
+      starts_on: "2026-12-29",
+      ends_on: "2026-12-29",
+      current_genre: null,
+    };
+
+    function repositoryWith(options: {
+      readonly owner: typeof target | null;
+      readonly alias: { readonly event_id: string } | null;
+      readonly aliasTarget: typeof target | null;
+      readonly requests: string[];
+    }) {
+      const client = createClient<Database>(
+        "https://example.test",
+        "public-test-key",
+        {
+          global: {
+            fetch: async (input) => {
+              const url = new URL(String(input));
+              options.requests.push(`${url.pathname}?${url.searchParams}`);
+              if (url.pathname === "/rest/v1/events") {
+                const row = url.searchParams.has("source_key")
+                  ? options.owner
+                  : options.aliasTarget;
+                return Response.json(row === null ? [] : [row]);
+              }
+              if (url.pathname === "/rest/v1/event_source_key_aliases")
+                return Response.json(
+                  options.alias === null ? [] : [options.alias],
+                );
+              if (
+                url.pathname === "/rest/v1/event_occurrences" ||
+                url.pathname === "/rest/v1/event_groups"
+              )
+                return Response.json([]);
+              throw new Error(`Unexpected catalog request: ${url.pathname}`);
+            },
+          },
+        },
+      );
+      return createEventMatchRepository(client);
+    }
+
+    it("resolves a merged route's source key to the merge target", async () => {
+      const requests: string[] = [];
+      const event = await repositoryWith({
+        owner: null,
+        alias: { event_id: "event-target" },
+        aliasTarget: target,
+        requests,
+      }).findExactBySourceKey("skiyaki:memetokyo.jp:legend");
+      expect(event?.id).toBe("event-target");
+      expect(event?.sourceKey).toBe("bitfan:sayostay:legend");
+      expect(
+        requests.some(
+          (request) =>
+            request.startsWith("/rest/v1/event_source_key_aliases") &&
+            request.includes("source_key=eq.skiyaki%3Amemetokyo.jp%3Alegend"),
+        ),
+      ).toBe(true);
+      expect(
+        requests.some(
+          (request) =>
+            request.startsWith("/rest/v1/events") &&
+            request.includes("id=eq.event-target") &&
+            request.includes("canceled_at=is.null"),
+        ),
+      ).toBe(true);
+    });
+
+    it("prefers an active Event that owns the source key over an alias", async () => {
+      const requests: string[] = [];
+      const event = await repositoryWith({
+        owner: { ...target, id: "event-owner", source_key: "skiyaki:x:1" },
+        alias: { event_id: "event-target" },
+        aliasTarget: target,
+        requests,
+      }).findExactBySourceKey("skiyaki:x:1");
+      expect(event?.id).toBe("event-owner");
+      expect(
+        requests.some((request) =>
+          request.startsWith("/rest/v1/event_source_key_aliases"),
+        ),
+      ).toBe(false);
+    });
+
+    it("returns null when the alias target is canceled or absent", async () => {
+      const event = await repositoryWith({
+        owner: null,
+        alias: { event_id: "event-target" },
+        aliasTarget: null,
+        requests: [],
+      }).findExactBySourceKey("skiyaki:memetokyo.jp:legend");
+      expect(event).toBeNull();
+    });
+
+    it("returns null when neither an Event nor an alias owns the key", async () => {
+      const event = await repositoryWith({
+        owner: null,
+        alias: null,
+        aliasTarget: null,
+        requests: [],
+      }).findExactBySourceKey("skiyaki:memetokyo.jp:new");
+      expect(event).toBeNull();
+    });
+  });
 });

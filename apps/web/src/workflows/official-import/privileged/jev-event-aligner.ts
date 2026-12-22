@@ -5,6 +5,7 @@ import type {
   EventAlignmentResult,
   EventSemanticAligner,
 } from "../event-candidate-planner";
+import { coreTitleKey, venueMatchKey } from "../event-match-key";
 
 const JEV_ENDPOINT = "https://www.jevai.org/api/v1/decisions";
 const JEV_MODEL = "typesafe-ai/jev";
@@ -24,7 +25,9 @@ function compactCandidate(candidate: CatalogEventMatch) {
     id: candidate.id,
     hasOfficialSourceIdentity: candidate.sourceKey !== null,
     title: candidate.title,
+    coreTitle: coreTitleKey(candidate.title),
     venue: candidate.venue,
+    venueKey: venueMatchKey(candidate.venue),
     startsOn: candidate.startsOn,
     endsOn: candidate.endsOn,
     occurrenceStartsAt: candidate.occurrences.map(
@@ -47,7 +50,9 @@ export function createJevEventAligner(
       const state = {
         proposed: {
           title: draft.proposal.title,
+          coreTitle: coreTitleKey(draft.proposal.title),
           venue: draft.proposal.venue ?? null,
+          venueKey: venueMatchKey(draft.proposal.venue),
           startsOn: draft.proposal.startsOn,
           endsOn: draft.proposal.endsOn,
           occurrenceStartsAt: draft.proposal.occurrences.map(
@@ -70,7 +75,7 @@ export function createJevEventAligner(
         event_alignment: {
           type: "choice",
           instructions:
-            "Choose the candidate id only when the supplied facts clearly refer to the same real-world Event. Choose no_match when clearly distinct, or ambiguous when the facts are insufficient. Never infer missing dates, times, or venues.",
+            "Choose the candidate id only when the supplied facts clearly refer to the same real-world Event. Choose no_match when clearly distinct, or ambiguous when the facts are insufficient. Official routes decorate titles differently (dates, announcement phrases, performer names, venue notes); coreTitle is the performance name extracted for matching and venueKey is the normalized venue. A missing venue or missing start times is absence of information, not a mismatch: judge from the facts that are present and never infer the missing values. Different groups on the proposal and a candidate can be one multi-group performance. Times that are present on both sides and do not overlap indicate different performances.",
           criteria,
         },
       };

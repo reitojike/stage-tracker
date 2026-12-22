@@ -41,6 +41,8 @@ export interface OfficialImportReviewQueueProps {
   readonly applyAction: OfficialImportApplyAction;
   readonly dismissAction?: OfficialImportDismissAction | undefined;
   readonly bindAction?: OfficialImportBindAction | undefined;
+  /** Confirms the merge target of an identity-held Event candidate. */
+  readonly mergeAction?: OfficialImportBindAction | undefined;
   readonly lookupEventAction?: OfficialImportEventLookupAction | undefined;
   readonly applyResultAction?: OfficialImportApplyResultAction | undefined;
 }
@@ -432,14 +434,51 @@ function eventIdFromInput(value: string): string | null {
   }
 }
 
+interface BindingControlsCopy {
+  readonly heading: string;
+  readonly description: string;
+  readonly suggestionHeading: string;
+  readonly suggestionDescription: string;
+  readonly confirmLabel: string;
+  readonly failureMessage: string;
+  readonly completedMessage: string | null;
+}
+
+const TICKET_BINDING_COPY: BindingControlsCopy = {
+  heading: "既存Eventに紐づける",
+  description:
+    "公演名や期間が一致しない場合は、正しいEventを確認して指定できます。",
+  suggestionHeading: "もしかしてこのEvent？",
+  suggestionDescription:
+    "会場と公演年から探した候補です。公演名・期間を元ページと照らして選んでください。",
+  confirmLabel: "このEventに紐づけて承認",
+  failureMessage: "紐づけを保存できませんでした。",
+  completedMessage: null,
+};
+
+export const EVENT_MERGE_COPY: BindingControlsCopy = {
+  heading: "既存イベントに統合する",
+  description:
+    "別の公式ページが同じ公演を掲載している場合は、統合先のイベントを確認して指定できます。統合先のタイトル・出典は保たれ、出演グループと公演回は追加されます。",
+  suggestionHeading: "統合先の候補",
+  suggestionDescription:
+    "公演名の核・日付・会場の照合から示した候補です。昼夜公演など別の公演でないかを元ページと照らして選んでください。",
+  confirmLabel: "このイベントを統合先に確定",
+  failureMessage: "統合先を保存できませんでした。",
+  completedMessage:
+    "統合先を確定しました。この取り込み元を再取得すると、統合内容を確認して承認できる候補になります。",
+};
+
 function ManualBindingControls({
   candidate,
   bindAction,
   lookupEventAction,
+  copy = TICKET_BINDING_COPY,
 }: {
   candidate: OfficialImportReviewCandidate;
   bindAction: OfficialImportBindAction;
   lookupEventAction: OfficialImportEventLookupAction;
+  copy?: BindingControlsCopy;
 }) {
   const router = useRouter();
   const [value, setValue] = useState("");
@@ -477,9 +516,7 @@ function ManualBindingControls({
         eventId: preview.id,
       });
       if (result?.serverError || result?.validationErrors || !result?.data) {
-        setErrorMessage(
-          result?.serverError?.message ?? "紐づけを保存できませんでした。",
-        );
+        setErrorMessage(result?.serverError?.message ?? copy.failureMessage);
         return;
       }
       setCompleted(true);
@@ -489,15 +526,13 @@ function ManualBindingControls({
 
   return (
     <div className="flex flex-col gap-xs rounded-lg border border-border p-sm">
-      <p className="text-body-sm font-semibold">既存Eventに紐づける</p>
-      <p className="text-body-sm text-muted-foreground">
-        公演名や期間が一致しない場合は、正しいEventを確認して指定できます。
-      </p>
+      <p className="text-body-sm font-semibold">{copy.heading}</p>
+      <p className="text-body-sm text-muted-foreground">{copy.description}</p>
       {(candidate.suggestedEvents?.length ?? 0) > 0 ? (
         <div className="flex flex-col gap-2xs">
-          <p className="text-body-sm font-semibold">もしかしてこのEvent？</p>
+          <p className="text-body-sm font-semibold">{copy.suggestionHeading}</p>
           <p className="text-body-sm text-muted-foreground">
-            会場と公演年から探した候補です。公演名・期間を元ページと照らして選んでください。
+            {copy.suggestionDescription}
           </p>
           {candidate.suggestedEvents?.map((event) => (
             <Button
@@ -561,9 +596,14 @@ function ManualBindingControls({
             disabled={isPending || completed}
             onClick={bind}
           >
-            このEventに紐づけて承認
+            {copy.confirmLabel}
           </Button>
         </div>
+      ) : null}
+      {completed && copy.completedMessage !== null ? (
+        <p role="status" className="text-body-sm">
+          {copy.completedMessage}
+        </p>
       ) : null}
       {errorMessage !== null ? (
         <p role="alert" className="text-body-sm text-destructive">
@@ -1236,10 +1276,12 @@ function DetailSection({
 function CandidateDetails({
   candidate,
   bindAction,
+  mergeAction,
   lookupEventAction,
 }: {
   candidate: OfficialImportReviewCandidate;
   bindAction?: OfficialImportBindAction | undefined;
+  mergeAction?: OfficialImportBindAction | undefined;
   lookupEventAction?: OfficialImportEventLookupAction | undefined;
 }) {
   const approvable =
@@ -1263,6 +1305,17 @@ function CandidateDetails({
               candidate={candidate}
               bindAction={bindAction}
               lookupEventAction={lookupEventAction}
+            />
+          ) : null}
+          {candidate.kind === "event" &&
+          candidate.reviewStatus === "blocked_for_identity_review" &&
+          mergeAction !== undefined &&
+          lookupEventAction !== undefined ? (
+            <ManualBindingControls
+              candidate={candidate}
+              bindAction={mergeAction}
+              lookupEventAction={lookupEventAction}
+              copy={EVENT_MERGE_COPY}
             />
           ) : null}
         </div>
@@ -1343,6 +1396,7 @@ function CandidateSheet({
   applyAction,
   dismissAction,
   bindAction,
+  mergeAction,
   lookupEventAction,
   onKabukiApplyStarted,
 }: {
@@ -1353,6 +1407,7 @@ function CandidateSheet({
   applyAction: OfficialImportApplyAction;
   dismissAction?: OfficialImportDismissAction | undefined;
   bindAction?: OfficialImportBindAction | undefined;
+  mergeAction?: OfficialImportBindAction | undefined;
   lookupEventAction?: OfficialImportEventLookupAction | undefined;
   onKabukiApplyStarted?: ((run: StartedApplyRun) => void) | undefined;
 }) {
@@ -1398,6 +1453,7 @@ function CandidateSheet({
             <CandidateDetails
               candidate={candidate}
               bindAction={bindAction}
+              mergeAction={mergeAction}
               lookupEventAction={lookupEventAction}
             />
             <CandidateActions
@@ -1421,6 +1477,7 @@ export function OfficialImportReviewQueue({
   applyAction,
   dismissAction,
   bindAction,
+  mergeAction,
   lookupEventAction,
   applyResultAction,
 }: OfficialImportReviewQueueProps) {
@@ -1476,6 +1533,7 @@ export function OfficialImportReviewQueue({
         applyAction={applyAction}
         dismissAction={dismissAction}
         bindAction={bindAction}
+        mergeAction={mergeAction}
         lookupEventAction={lookupEventAction}
         onKabukiApplyStarted={onKabukiApplyStarted}
       />

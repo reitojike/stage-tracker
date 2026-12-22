@@ -442,6 +442,59 @@ describe("loadOfficialImportReviewQueue", () => {
     expect(requestCount).toBe(2);
   });
 
+  it("offers the planned merge target of an identity-held Event candidate (Issue #1166)", async () => {
+    const eventId = "11111111-1111-4111-8111-111111111111";
+    const target = {
+      id: eventId,
+      source_key: "bitfan:sayostay:legend",
+      title: "良イ音シヲ！LEGEND SONGS 2026",
+      venue: "KANDA SQUARE HALL",
+      memo: null,
+      source_url: null,
+      starts_on: "2026-12-29",
+      ends_on: "2026-12-29",
+    };
+    const held = {
+      ...candidateRow(1, target),
+      deterministic_match_status: "unresolved",
+      semantic_match_status: "low_confidence",
+    };
+    const resolved = {
+      ...candidateRow(2, target),
+      id: "00000000-0000-4000-8000-000000000099",
+    };
+    server.use(
+      http.get(`${REST_URL}/official_import_candidates`, () =>
+        HttpResponse.json([held, resolved], {
+          headers: { "content-range": "0-1/2" },
+        }),
+      ),
+      http.get(`${REST_URL}/event_occurrences`, () =>
+        HttpResponse.json([], { headers: { "content-range": "*/0" } }),
+      ),
+    );
+
+    const result = await loadOfficialImportReviewQueue(createTestClient());
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const byId = new Map(result.value.map((item) => [item.id, item]));
+      expect(byId.get(held.id)?.reviewStatus).toBe(
+        "blocked_for_identity_review",
+      );
+      expect(byId.get(held.id)?.suggestedEvents).toEqual([
+        {
+          id: eventId,
+          title: "良イ音シヲ！LEGEND SONGS 2026",
+          venue: "KANDA SQUARE HALL",
+          startsOn: "2026-12-29",
+          endsOn: "2026-12-29",
+        },
+      ]);
+      expect(byId.get(resolved.id)?.suggestedEvents).toEqual([]);
+    }
+  });
+
   it("loads current occurrence values separately for an update review", async () => {
     const eventId = "11111111-1111-4111-8111-111111111111";
     server.use(

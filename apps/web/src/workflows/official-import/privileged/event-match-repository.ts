@@ -127,30 +127,41 @@ async function hydrate(
 export function createEventMatchRepository(
   client: SupabaseClient<Database> = createPrivilegedIngestionClient(),
 ): EventMatchRepository {
+  async function findActiveById(eventId: string) {
+    const { data, error } = await client
+      .from("events")
+      .select(EVENT_COLUMNS)
+      .eq("id", eventId)
+      .is("canceled_at", null)
+      .maybeSingle();
+    if (error !== null) throw new Error("Failed to resolve Event by id");
+    return data === null ? null : hydrate(client, data);
+  }
+
   return {
     async findExactBySourceKey(sourceKey) {
       const { data, error } = await client
         .from("events")
-        .select(
-          "id, source_key, title, venue, source_url, memo, genre_id, starts_on, ends_on, current_genre:genres!events_genre_id_fkey(key)",
-        )
+        .select(EVENT_COLUMNS)
         .eq("source_key", sourceKey)
         .is("canceled_at", null)
         .maybeSingle();
       if (error !== null)
         throw new Error("Failed to resolve exact Event identity");
-      return data === null ? null : hydrate(client, data);
-    },
-    async findById(eventId) {
-      const { data, error } = await client
-        .from("events")
-        .select(EVENT_COLUMNS)
-        .eq("id", eventId)
-        .is("canceled_at", null)
+      if (data !== null) return hydrate(client, data);
+      // A reviewed cross-route merge keeps the merged route's source key as
+      // an alias of the target Event (Issue #1166). An active Event that owns
+      // the key itself always wins over an alias.
+      const { data: alias, error: aliasError } = await client
+        .from("event_source_key_aliases")
+        .select("event_id")
+        .eq("source_key", sourceKey)
         .maybeSingle();
-      if (error !== null) throw new Error("Failed to resolve Event by id");
-      return data === null ? null : hydrate(client, data);
+      if (aliasError !== null)
+        throw new Error("Failed to resolve Event source key alias");
+      return alias === null ? null : findActiveById(alias.event_id);
     },
+    findById: findActiveById,
     async findPotentialMatches(startsOn, endsOn, prefilter) {
       if (prefilter !== undefined) {
         // Only the compact identity facts are scanned before the ticket-only

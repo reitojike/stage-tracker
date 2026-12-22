@@ -630,7 +630,8 @@ export async function loadOfficialImportReviewQueue(
               );
         return {
           ...candidate,
-          suggestedEvents: suggestions.get(candidate.id) ?? [],
+          suggestedEvents:
+            suggestions.get(candidate.id) ?? eventMergeSuggestions(candidate),
           currentEvent:
             candidate.currentEvent === null
               ? null
@@ -655,6 +656,32 @@ export async function loadOfficialImportReviewQueue(
           left.id.localeCompare(right.id),
       ),
   );
+}
+
+/**
+ * Issue #1166: an identity-held Event candidate whose planning proposed a
+ * merge target (core title / venue match or a semantic match) offers that
+ * target as the merge suggestion. The reviewer still confirms it.
+ */
+function eventMergeSuggestions(
+  candidate: OfficialImportReviewCandidate,
+): NonNullable<OfficialImportReviewCandidate["suggestedEvents"]> {
+  if (
+    candidate.kind !== "event" ||
+    candidate.reviewStatus !== "blocked_for_identity_review" ||
+    candidate.currentEvent === null
+  )
+    return [];
+  const target = candidate.currentEvent;
+  return [
+    {
+      id: target.id,
+      title: target.title,
+      venue: target.venue,
+      startsOn: target.startsOn,
+      endsOn: target.endsOn,
+    },
+  ];
 }
 
 function compactMatchText(value: string | null): string {
