@@ -296,6 +296,44 @@ const TYPE_IMPORT_RESOLUTION_BYPASS_CASES = [
     source: 'import type Sdk = require("@supabase/supabase-js");',
     module: '@supabase/supabase-js',
   },
+  // TypeScript はモジュール指定中のバックスラッシュを `/` と同じ区切りとして扱う
+  // （`@/lib/data\\database.types.js` も database.types.ts に解決され、型検査を通る）。
+  // ソース上は `\\` と書くため、文字列値は 1 文字のバックスラッシュになる。
+  ...[
+    '@/lib/data\\database.types.js',
+    '@/lib/data\\database.types',
+    '@/lib\\data\\database.types',
+    '@/lib\\data/database.types.ts',
+    '@/lib/data\\\\database.types.js',
+    '@/lib/data\\.\\database.types.js',
+    '@/lib/data\\..\\data\\database.types.js',
+    '@/lib/supabase\\..\\data\\database.types',
+    '..\\..\\..\\lib\\data\\database.types.js',
+    '.\\..\\..\\..\\lib\\data\\database.types',
+    '..\\..\\..\\lib/data/database.types',
+  ].map((module) => ({
+    source: `import type { Database } from "${module.replaceAll('\\', '\\\\')}";`,
+    module,
+  })),
+  ...[
+    '@supabase\\supabase-js',
+    '@supabase\\ssr',
+    '@supabase\\supabase-js\\dist\\index.mjs',
+    '@supabase\\.\\supabase-js',
+    '@supabase/\\supabase-js',
+    '@supabase\\\\supabase-js',
+  ].map((module) => ({
+    source: `import type { SupabaseClient } from "${module.replaceAll('\\', '\\\\')}";`,
+    module,
+  })),
+  {
+    source: 'type D = import("@/lib/data\\\\database.types.js").Database;',
+    module: '@/lib/data\\database.types.js',
+  },
+  {
+    source: 'import type Types = require("@/lib/data\\\\database.types.js");',
+    module: '@/lib/data\\database.types.js',
+  },
 ];
 
 describe('app-side Database / Supabase SDK type import boundary', () => {
@@ -338,6 +376,11 @@ describe('app-side Database / Supabase SDK type import boundary', () => {
       'import { createClient } from "@supabase/supabase-jsx";',
       'import { createClient } from "@supabase/ssr-lookalike";',
       'import type { AppSupabaseClient } from "@/lib/supabase/../supabase/types";',
+      'import type { AppSupabaseClient } from "@/lib/supabase\\\\types";',
+      'import type { AppSupabaseClient } from "@/lib/supabase\\\\..\\\\supabase\\\\types";',
+      'import type { DatabaseTypes } from ".\\\\database.types.helpers.js";',
+      'import { createClient } from "@supabase\\\\supabase-jsx";',
+      'import { readEvents } from "@/lib\\\\data";',
       'import Types = Namespace.Types;',
     ]) {
       assert.deepEqual(lintTypeImports(source, 'src/app/example/page.tsx'), [], source);

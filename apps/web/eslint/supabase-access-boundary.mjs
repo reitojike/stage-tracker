@@ -215,9 +215,11 @@ const DATABASE_TYPES_SEGMENT = /^database\.types(\.d)?(\.[cm]?[jt]sx?)?$/;
 // 末尾スラッシュ（空 segment）・`.` を落とし、`..` は直前の segment と打ち消す
 // （先頭の `..` は相対パスとして残す）。`@/lib/data/./database.types.js` や
 // `@supabase//supabase-js` も同じモジュールとして判定するため。
+// TypeScript はバックスラッシュも区切りとして扱う（`@/lib/data\database.types.js` も
+// database.types.ts に解決される）ため、分割の前に `/` へ寄せる。
 function specifierSegments(value) {
   const segments = [];
-  for (const segment of value.split("/")) {
+  for (const segment of value.replaceAll("\\", "/").split("/")) {
     if (segment === "" || segment === ".") continue;
     if (
       segment === ".." &&
