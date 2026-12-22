@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
   return {
     envState,
     getRunner: vi.fn<() => CatalogApiQueryRunner | null>(),
+    health: vi.fn<() => Promise<unknown>>(),
     listEvents: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     getEvent: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     getOccurrence: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -27,6 +28,8 @@ vi.mock("@/lib/catalog-api/db", () => ({
   getCatalogApiQueryRunner: () => mocks.getRunner(),
 }));
 vi.mock("@/lib/catalog-api/queries", () => ({
+  listClassifications: () => Promise.resolve({ genres: [], groups: [] }),
+  listCatalogImportHealth: mocks.health,
   listCatalogEventsInRange: (...args: unknown[]) => mocks.listEvents(...args),
   getCatalogEventDetail: (...args: unknown[]) => mocks.getEvent(...args),
   getCatalogOccurrenceDetail: (...args: unknown[]) =>
@@ -275,6 +278,7 @@ function restRequest(path: string, authorization = `Bearer ${TOKEN}`): Request {
 
 function expectNoCatalogReads(): void {
   expect(mocks.getRunner).not.toHaveBeenCalled();
+  expect(mocks.health).not.toHaveBeenCalled();
   expect(mocks.listEvents).not.toHaveBeenCalled();
   expect(mocks.getEvent).not.toHaveBeenCalled();
   expect(mocks.getOccurrence).not.toHaveBeenCalled();
@@ -288,6 +292,7 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     mocks.envState.STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS = undefined;
     mocks.getRunner.mockReset();
     mocks.getRunner.mockReturnValue({ query: vi.fn() });
+    mocks.health.mockReset();
     mocks.listEvents.mockReset();
     mocks.listEvents.mockResolvedValue([
       { ...eventSummary, occurrences: [occurrence] },
@@ -305,9 +310,133 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
-  it("lists exactly the four read-only catalog tools over tools/list", async () => {
+  it("shares filters and optional classifications across both list transports", async () => {
+    const search = {
+      genreKey: "play",
+      groupKey: "stars",
+      keyword: "100%_",
+      updatedSince: "2026-01-01T00:00:00.000Z",
+    };
+    const range = { from: "2026-01-01", to: "2026-01-31" };
+    const query = new URLSearchParams({
+      ...search,
+      ...range,
+      includeClassifications: "true",
+    });
+    for (const [route, tool, list] of [
+      [restListEvents, "list_catalog_events", mocks.listEvents],
+      [restListDeadlines, "list_catalog_ticket_deadlines", mocks.listDeadlines],
+    ] as const) {
+      const rest = await route(
+        restRequest(
+          "/api/v1/catalog/" +
+            (route === restListEvents ? "events" : "ticket-deadlines") +
+            "?" +
+            query.toString(),
+        ),
+      );
+      const result = await callTool(tool, {
+        ...range,
+        ...search,
+        includeClassifications: true,
+      });
+      expect(result.structuredContent).toEqual(await rest.json());
+      expect(result.structuredContent).toMatchObject({
+        classifications: { genres: [], groups: [] },
+      });
+      expect(list.mock.calls[0]?.[1]).toMatchObject(search);
+      expect(list.mock.calls[1]).toEqual(list.mock.calls[0]);
+    }
+  });
+
+  it("only warns beyond 366 inclusive days and preserves open deadline ranges", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const args of [{}, { from: "2000-01-01" }, { to: "2099-01-01" }]) {
+      expect(
+        (await callTool("list_catalog_ticket_deadlines", args)).isError,
+      ).toBe(false);
+      expect(mocks.listDeadlines.mock.calls.at(-1)?.[1]).toMatchObject({
+        from: args.from ?? null,
+        to: args.to ?? null,
+      });
+    }
+    expect(warn).not.toHaveBeenCalled();
+    for (const [tool, operation] of [
+      ["list_catalog_events", "events"],
+      ["list_catalog_ticket_deadlines", "ticket-deadlines"],
+    ] as const) {
+      warn.mockClear();
+      const from = "2024-01-01";
+      expect((await callTool(tool, { from, to: "2024-12-31" })).isError).toBe(
+        false,
+      );
+      expect(warn).not.toHaveBeenCalled();
+      expect(
+        (await callTool(tool, { from, to: "2025-01-01", keyword: "secret" }))
+          .isError,
+      ).toBe(false);
+      expect(warn).toHaveBeenCalledWith("Catalog API v1 range exceeded", {
+        operation,
+        days: 367,
+        maxDays: 366,
+      });
+    }
+  });
+
+  it("rejects invalid search values before querying", async () => {
+    for (const bad of [
+      "updatedSince=2026-01-01",
+      "keyword=%20",
+      "includeClassifications=yes",
+    ]) {
+      expect(
+        (
+          await restListDeadlines(
+            restRequest("/api/v1/catalog/ticket-deadlines?" + bad),
+          )
+        ).status,
+      ).toBe(400);
+    }
+    expect(mocks.listDeadlines).not.toHaveBeenCalled();
+  });
+
+  it("authenticates import health and returns identical REST and MCP summaries", async () => {
+    const { GET: health } = await import("../v1/catalog/import-health/route");
+    const path = "/api/v1/catalog/import-health";
+    expect((await health(restRequest(path, "Bearer invalid"))).status).toBe(
+      401,
+    );
+    expectNoCatalogReads();
+    const sources = [
+      {
+        sourceId: "event.cynhn.calendar",
+        displayName: "CYNHN",
+        status: "running",
+        finishedAt: null,
+        failureClassification: null,
+        candidateCount: 0,
+        heldPageCount: 0,
+        hasStaleRunning: true,
+      },
+    ];
+    mocks.health.mockResolvedValue(sources);
+    const rest = await health(restRequest(path));
+    expect(rest.status).toBe(200);
+    expect(await rest.json()).toEqual({ sources });
+    const mcp = await callTool("get_import_health", {});
+    expect(mcp.structuredContent).toEqual({ sources });
+    expect(JSON.parse(mcp.text)).toEqual({ sources });
+    mocks.getRunner.mockReturnValue(null);
+    expect((await health(restRequest(path))).status).toBe(503);
+    expect((await callTool("get_import_health", {})).structuredContent).toEqual(
+      { error: "not_configured" },
+    );
+  });
+
+  it("lists exactly the five read-only catalog tools over tools/list", async () => {
     const response = await POST(
       mcpRequest("tools/list", {}, `Bearer ${TOKEN}`),
     );
@@ -317,6 +446,7 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "get_catalog_event",
       "get_catalog_occurrence",
+      "get_import_health",
       "list_catalog_events",
       "list_catalog_ticket_deadlines",
     ]);

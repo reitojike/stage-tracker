@@ -18,7 +18,7 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, ChumToto Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources weekly", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, ChumToto Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources daily", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
@@ -50,29 +50,33 @@ describe("official source registry", () => {
         )
         .every((source) => !source.scheduledEnabled),
     ).toBe(true);
+    // Temporary daily cadence (2026-12-22) applies to every scheduled source;
+    // unscheduled sources keep the standing weekly default.
     expect(
-      listOfficialSources().every(
-        (source) => source.fetchCadenceHint === "weekly",
+      listOfficialSources().every((source) =>
+        source.scheduledEnabled
+          ? source.fetchCadenceHint === "daily"
+          : source.fetchCadenceHint === "weekly",
       ),
     ).toBe(true);
     expect(
       getOfficialSource("event.kabuki-bito.schedule")?.fetchCadenceHint,
-    ).toBe("weekly");
+    ).toBe("daily");
     expect(
       getOfficialSource("ticket.shochiku.schedule")?.fetchCadenceHint,
-    ).toBe("weekly");
+    ).toBe("daily");
     expect(
       getOfficialSource("ticket.shochiku.schedule")?.fetchCadenceHint,
     ).toBe(getOfficialSource("event.kabuki-bito.schedule")?.fetchCadenceHint);
     expect(getOfficialSource("event.takarazuka.revue")?.fetchCadenceHint).toBe(
-      "weekly",
+      "daily",
     );
     expect(requireEnabledShadowSource("event.takarazuka.revue")).toMatchObject({
       enabled: true,
       scheduledEnabled: true,
       shadow: true,
       policyState: "approved",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     const approved = requireEnabledShadowSource("event.kabuki-bito.schedule");
     expect(isScheduledShadowSource(approved)).toBe(true);
@@ -97,7 +101,7 @@ describe("official source registry", () => {
     ).toThrow(/not enabled for shadow runs/);
   });
 
-  it("schedules the Takarazuka Friends PDF weekly while keeping Vpass disabled until its gate clears", () => {
+  it("schedules the Takarazuka Friends PDF daily while keeping Vpass disabled until its gate clears", () => {
     const pdf = requireEnabledShadowSource(
       "ticket.takarazuka-friends.schedule-pdf",
     );
@@ -108,7 +112,7 @@ describe("official source registry", () => {
       policyState: "approved",
       adapter: "pdf",
       extractor: "takarazuka_friends_pdf",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(pdf)).toBe(true);
     const vpass = getOfficialSource("ticket.vpass.takarazuka-east");
@@ -133,7 +137,7 @@ describe("official source registry", () => {
     ).toBe(false);
   });
 
-  it("schedules Bitfan (Sayonara Stay Tune) weekly with the exact schedule API path", () => {
+  it("schedules Bitfan (Sayonara Stay Tune) daily with the exact schedule API path", () => {
     const source = requireEnabledShadowSource("event.sayostay.schedule");
     expect(source).toMatchObject({
       adapter: "http_json",
@@ -142,7 +146,7 @@ describe("official source registry", () => {
       scheduledEnabled: true,
       shadow: true,
       policyState: "approved",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(source)).toBe(true);
     const api = "https://user-api.bitfan.id/fanclubs/sayostay/schedules";
@@ -154,14 +158,14 @@ describe("official source registry", () => {
   });
 
   it.each(["event.kyurushite.schedule", "event.chumtoto.schedule"])(
-    "schedules the WordPress API source %s weekly",
+    "schedules the WordPress API source %s daily",
     (id) => {
       const source = requireEnabledShadowSource(id);
       expect(source).toMatchObject({
         enabled: true,
         scheduledEnabled: true,
         policyState: "approved",
-        fetchCadenceHint: "weekly",
+        fetchCadenceHint: "daily",
         adapter: "http_json",
         extractor: "wordpress_tribe_events",
       });
@@ -169,7 +173,7 @@ describe("official source registry", () => {
     },
   );
 
-  it("routes the ピューパ!! calendar feed and schedules it weekly", () => {
+  it("routes the ピューパ!! calendar feed and schedules it daily", () => {
     const source = getOfficialSource("event.pupa.schedule");
     if (source === null) throw new Error("test source is missing");
     expect(source).toMatchObject({
@@ -180,7 +184,7 @@ describe("official source registry", () => {
       scheduledEnabled: true,
       shadow: true,
       policyState: "approved",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(source)).toBe(true);
     expect(requireEnabledShadowSource(source.id)).toBe(source);
@@ -198,7 +202,7 @@ describe("official source registry", () => {
     ).toThrow(OfficialSourceRegistryError);
   });
 
-  it("schedules the CYNHN, MEME TOKYO, and ARCANA PROJECT SKIYAKI calendars weekly", () => {
+  it("schedules the CYNHN, MEME TOKYO, and ARCANA PROJECT SKIYAKI calendars daily", () => {
     const cynhn = requireEnabledShadowSource("event.cynhn.calendar");
     expect(cynhn).toMatchObject({
       id: "event.cynhn.calendar",
@@ -207,7 +211,7 @@ describe("official source registry", () => {
       scheduledEnabled: true,
       policyState: "approved",
       extractor: "skiyaki_calendar",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(cynhn)).toBe(true);
 
@@ -219,7 +223,7 @@ describe("official source registry", () => {
       scheduledEnabled: true,
       policyState: "approved",
       extractor: "skiyaki_calendar",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(meme)).toBe(true);
 
@@ -231,7 +235,7 @@ describe("official source registry", () => {
       scheduledEnabled: true,
       policyState: "approved",
       extractor: "skiyaki_calendar",
-      fetchCadenceHint: "weekly",
+      fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(arcana)).toBe(true);
   });
@@ -260,6 +264,58 @@ describe("official source registry", () => {
     expect(() =>
       assertAllowedSourceUrl(source, "https://www.kabuki-bito.jp/sitepolicy/"),
     ).toThrow(OfficialSourceRegistryError);
+  });
+
+  it("allows Vpass east detail pages at numeric root paths only", () => {
+    const east = getOfficialSource("ticket.vpass.takarazuka-east");
+    const west = getOfficialSource("ticket.vpass.takarazuka-west");
+    if (east === null || west === null)
+      throw new Error("test source is missing");
+    // The listing scope is unchanged and the source stays on hold.
+    expect(
+      assertAllowedSourceUrl(
+        east,
+        "https://www.vpassticket.jp/category/takarazuka-east/?page=2",
+      ),
+    ).toBe("https://www.vpassticket.jp/category/takarazuka-east/?page=2");
+    expect(east).toMatchObject({
+      enabled: false,
+      scheduledEnabled: false,
+      policyState: "hold",
+    });
+    expect(
+      assertAllowedSourceUrl(east, "https://www.vpassticket.jp/270472/"),
+    ).toBe("https://www.vpassticket.jp/270472/");
+    expect(
+      assertAllowedSourceUrl(east, "https://www.vpassticket.jp/270472/#top"),
+    ).toBe("https://www.vpassticket.jp/270472/");
+    for (const url of [
+      "https://www.vpassticket.jp/270472",
+      "https://www.vpassticket.jp/270472/extra/",
+      "https://www.vpassticket.jp/270472a/",
+      "https://www.vpassticket.jp/a270472/",
+      "https://www.vpassticket.jp/27-0472/",
+      "https://www.vpassticket.jp//",
+      "https://www.vpassticket.jp/category/270472/",
+      "https://www.vpassticket.jp/about/",
+      "http://www.vpassticket.jp/270472/",
+      "https://user@www.vpassticket.jp/270472/",
+      "https://vpassticket.jp/270472/",
+      "https://www.vpassticket.jp.attacker.example/270472/",
+    ]) {
+      expect(() => assertAllowedSourceUrl(east, url), url).toThrow(
+        OfficialSourceRegistryError,
+      );
+    }
+    expect(() =>
+      assertAllowedSourceUrl(west, "https://www.vpassticket.jp/270472/"),
+    ).toThrow(OfficialSourceRegistryError);
+    expect(west.allowedPathPatterns).toBeUndefined();
+    expect(
+      listOfficialSources()
+        .filter((source) => source.allowedPathPatterns !== undefined)
+        .map((source) => source.id),
+    ).toEqual(["ticket.vpass.takarazuka-east"]);
   });
 
   it.each([

@@ -1,7 +1,10 @@
 import "server-only";
+import { z } from "zod";
 import {
   compareTokyoCalendarDates,
+  differenceTokyoCalendarDates,
   eventIdSchema,
+  instantSchema,
   occurrenceIdSchema,
   ticketOpportunityMilestoneTypeSchema,
   tokyoCalendarDateSchema,
@@ -11,8 +14,11 @@ import {
 import { getCatalogApiQueryRunner } from "@/lib/catalog-api/db";
 import {
   getCatalogEventDetail,
+  listCatalogImportHealth,
+  type CatalogImportHealth,
   getCatalogOccurrenceDetail,
   listCatalogEventsInRange,
+  listClassifications,
   listCatalogTicketDeadlines,
   type CatalogApiEventDetail,
   type CatalogApiEventWithOccurrences,
@@ -95,7 +101,55 @@ function parseOptionalMilestoneType(
   return { ok: true, value: parsed.data };
 }
 
-export interface CatalogEventsInRangeBody {
+const MAX_RANGE_DAYS = 366;
+function observeRange(
+  operation: "events" | "ticket-deadlines",
+  from: TokyoCalendarDate | null,
+  to: TokyoCalendarDate | null,
+) {
+  if (from === null || to === null) return;
+  const days = differenceTokyoCalendarDates(from, to) + 1;
+  if (days > MAX_RANGE_DAYS) {
+    console.warn("Catalog API v1 range exceeded", {
+      operation,
+      days,
+      maxDays: MAX_RANGE_DAYS,
+    });
+  }
+}
+
+const term = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !value.includes("\0"))
+  .optional();
+const options = z.object({
+  updatedSince: instantSchema.optional(),
+  genreKey: term,
+  groupKey: term,
+  keyword: term,
+  includeClassifications: z.enum(["true", "false"]).optional(),
+});
+
+type ListOptions = Partial<
+  Record<keyof typeof options.shape, string | undefined>
+>;
+
+export function catalogListOptions(params: URLSearchParams): ListOptions {
+  const result: ListOptions = {};
+  for (const key of options.keyof().options) {
+    const value = params.get(key);
+    if (value !== null) result[key] = value;
+  }
+  return result;
+}
+
+interface ClassificationBody {
+  readonly classifications?: Awaited<ReturnType<typeof listClassifications>>;
+}
+
+export interface CatalogEventsInRangeBody extends ClassificationBody {
   readonly range: {
     readonly from: TokyoCalendarDate;
     readonly to: TokyoCalendarDate;
@@ -107,10 +161,12 @@ export interface CatalogEventsInRangeBody {
  * Events overlapping `[from, to]` (both required, inclusive Asia/Tokyo
  * calendar dates, `from <= to`).
  */
-export async function readCatalogEventsInRange(input: {
-  readonly from: string | null;
-  readonly to: string | null;
-}): Promise<CatalogApiOperationResult<CatalogEventsInRangeBody>> {
+export async function readCatalogEventsInRange(
+  input: ListOptions & {
+    readonly from: string | null;
+    readonly to: string | null;
+  },
+): Promise<CatalogApiOperationResult<CatalogEventsInRangeBody>> {
   const fromParsed = tokyoCalendarDateSchema.safeParse(input.from);
   const toParsed = tokyoCalendarDateSchema.safeParse(input.to);
   if (
@@ -121,6 +177,10 @@ export async function readCatalogEventsInRange(input: {
     return failure(400, "invalid_query");
   }
 
+  const parsed = options.safeParse(input);
+  if (!parsed.success) return failure(400, "invalid_query");
+  const { includeClassifications, ...search } = parsed.data;
+  observeRange("events", fromParsed.data, toParsed.data);
   const runner = getCatalogApiQueryRunner();
   if (runner === null) {
     return failure(503, "not_configured");
@@ -128,12 +188,19 @@ export async function readCatalogEventsInRange(input: {
 
   try {
     const events = await listCatalogEventsInRange(runner, {
+      ...search,
       from: fromParsed.data,
       to: toParsed.data,
     });
     return {
       ok: true,
-      body: { range: { from: fromParsed.data, to: toParsed.data }, events },
+      body: {
+        range: { from: fromParsed.data, to: toParsed.data },
+        events,
+        ...(includeClassifications === "true"
+          ? { classifications: await listClassifications(runner) }
+          : {}),
+      },
     };
   } catch {
     console.error("Catalog API v1 failed to list events in range");
@@ -204,7 +271,7 @@ export async function readCatalogOccurrenceDetail(
   }
 }
 
-export interface CatalogTicketDeadlinesBody {
+export interface CatalogTicketDeadlinesBody extends ClassificationBody {
   readonly filters: {
     readonly from: TokyoCalendarDate | null;
     readonly to: TokyoCalendarDate | null;
@@ -220,12 +287,14 @@ export interface CatalogTicketDeadlinesBody {
  * when both are present), `includeCanceled` (`"true"` | `"false"`, default
  * `true`), and `milestoneType`.
  */
-export async function readCatalogTicketDeadlines(input: {
-  readonly from: string | null;
-  readonly to: string | null;
-  readonly includeCanceled: string | null;
-  readonly milestoneType: string | null;
-}): Promise<CatalogApiOperationResult<CatalogTicketDeadlinesBody>> {
+export async function readCatalogTicketDeadlines(
+  input: ListOptions & {
+    readonly from: string | null;
+    readonly to: string | null;
+    readonly includeCanceled: string | null;
+    readonly milestoneType: string | null;
+  },
+): Promise<CatalogApiOperationResult<CatalogTicketDeadlinesBody>> {
   const from = parseOptionalDate(input.from);
   const to = parseOptionalDate(input.to);
   const includeCanceled = parseOptionalIncludeCanceled(input.includeCanceled);
@@ -243,12 +312,17 @@ export async function readCatalogTicketDeadlines(input: {
     return failure(400, "invalid_query");
   }
 
+  const parsed = options.safeParse(input);
+  if (!parsed.success) return failure(400, "invalid_query");
+  const { includeClassifications, ...search } = parsed.data;
+  observeRange("ticket-deadlines", from.value, to.value);
   const runner = getCatalogApiQueryRunner();
   if (runner === null) {
     return failure(503, "not_configured");
   }
 
   const filters = {
+    ...search,
     from: from.value,
     to: to.value,
     includeCanceled: includeCanceled.value,
@@ -257,9 +331,36 @@ export async function readCatalogTicketDeadlines(input: {
 
   try {
     const deadlines = await listCatalogTicketDeadlines(runner, filters);
-    return { ok: true, body: { filters, deadlines } };
+    return {
+      ok: true,
+      body: {
+        filters,
+        deadlines,
+        ...(includeClassifications === "true"
+          ? { classifications: await listClassifications(runner) }
+          : {}),
+      },
+    };
   } catch {
     console.error("Catalog API v1 failed to list ticket deadlines");
+    return failure(500, "query_failed");
+  }
+}
+
+export async function readCatalogImportHealth(): Promise<
+  CatalogApiOperationResult<{
+    readonly sources: readonly CatalogImportHealth[];
+  }>
+> {
+  const runner = getCatalogApiQueryRunner();
+  if (runner === null) return failure(503, "not_configured");
+  try {
+    return {
+      ok: true,
+      body: { sources: await listCatalogImportHealth(runner) },
+    };
+  } catch {
+    console.error("Catalog API v1 failed to read import health");
     return failure(500, "query_failed");
   }
 }

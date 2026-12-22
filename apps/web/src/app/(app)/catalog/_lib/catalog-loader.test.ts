@@ -15,6 +15,7 @@ import {
   loadCatalogEntryGroupNames,
   loadCatalogEvents,
   loadCatalogFilterOptions,
+  loadCatalogUpcomingEvents,
 } from "./catalog-loader";
 import type { EventCatalogEntry } from "@/lib/data";
 
@@ -56,6 +57,40 @@ describe("loadCatalogEvents", () => {
     );
 
     const state = await loadCatalogEvents(createTestClient(), RANGE);
+
+    expect(state.variant).toBe("unavailable");
+  });
+});
+
+describe("loadCatalogUpcomingEvents", () => {
+  const TODAY = tokyoCalendarDateSchema.parse("2026-03-15");
+
+  it("is empty on a 0-row success", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json([], {
+          status: 200,
+          headers: { "content-range": "*/0" },
+        }),
+      ),
+    );
+
+    const state = await loadCatalogUpcomingEvents(createTestClient(), TODAY);
+
+    expect(state).toEqual({ variant: "empty" });
+  });
+
+  it("is unavailable on a permission-denied response", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json(
+          { message: "denied", details: "", hint: "", code: "42501" },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    const state = await loadCatalogUpcomingEvents(createTestClient(), TODAY);
 
     expect(state.variant).toBe("unavailable");
   });

@@ -109,7 +109,6 @@ describe("Vpass east", () => {
   });
   it.each([
     ["missing year and event", firstThree],
-    ["incomplete coverage", closed + "<button>もっと見る</button>"],
     ["unknown status", closed.replace("受付終了", "受付未定")],
     [
       "ambiguous heading",
@@ -130,6 +129,15 @@ describe("Vpass east", () => {
     expect(fetcher).not.toHaveBeenCalled();
     await expect(adapter.acquire(east)).resolves.toEqual([]);
     expect(fetcher).toHaveBeenCalledWith(east, east.canonicalUrl);
+  });
+  it("accepts a closed-only page whose もっと見る has no URL as complete", async () => {
+    // Decision of 2026-12-22 (論点C): a URL-less "もっと見る" only reveals rows
+    // already in the HTML, so it means no continuation, without conditions.
+    const fetcher = fixture(closed + "<button>もっと見る</button>");
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   // Synthetic contract test only. These dates are NOT in the HTML evidence.
@@ -239,20 +247,46 @@ function more(i: number) {
 function pages(list: string[], body = detail) {
   return vi.fn(async (_source: typeof east, url: string) => {
     const parsed = new URL(url);
-    const html = parsed.pathname.includes("/detail/")
+    // Synthetic "detail/<n>" links and live-style "/<n>/" links both serve
+    // the detail page.
+    const isDetail =
+      parsed.pathname.includes("/detail/") ||
+      /^\/\d+\/$/u.test(parsed.pathname);
+    const html = isDetail
       ? body
       : list[Number(parsed.searchParams.get("page") ?? 1) - 1];
     if (!html) throw new Error("unexpected request");
     // Detail pages are whole documents already; listing markup is wrapped.
     return {
-      ...(await (
-        parsed.pathname.includes("/detail/") ? rawFixture(html) : fixture(html)
-      )()),
+      ...(await (isDetail ? rawFixture(html) : fixture(html))()),
       url,
     };
   });
 }
 describe("Vpass continuation and publication evidence", () => {
+  it.each([
+    ["神奈川", "KAAT神奈川芸術劇場"],
+    ["千葉", "市川市文化会館"],
+  ])(
+    "imports an open offer in %s alongside a closed Tokyo row",
+    async (region, venue) => {
+      const heading = `${venue} 宙組 プラン1 [${region}]`;
+      const fetcher = pages(
+        [
+          closed +
+            offer(1).replace("東京宝塚劇場 宙組 プラン1 [東京]", heading),
+        ],
+        detail.replace("[東京]", `[${region}]`).replace("東京宝塚劇場", venue),
+      );
+      const result = await createVpassTicketAdapter(fetcher).acquire(east);
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        eventReference: { venue },
+        proposal: { displayName: heading },
+      });
+    },
+  );
+
   it("aggregates 10 + 10 + 2 before resolving January performances and December deadlines", async () => {
     const rows = Array.from({ length: 22 }, (_, i) => offer(i));
     const fetcher = pages([
@@ -368,7 +402,6 @@ describe("Vpass continuation and publication evidence", () => {
       1,
     ],
     ["outside detail", [offer(1).replace("detail/1", "/other/")], 1],
-    ["missing href", [offer(1) + "<button>もっと見る</button>"], 1],
   ] as const)("fails closed on %s", async (_, list, count) => {
     const fetcher = pages([...list]);
     await expect(
@@ -376,6 +409,35 @@ describe("Vpass continuation and publication evidence", () => {
     ).rejects.toThrow(SourceParseFailure);
     expect(fetcher).toHaveBeenCalledTimes(count);
   });
+  it.each([
+    ["a button", "<button>もっと見る</button>"],
+    [
+      "the live div",
+      '<div class="golink listmore">もっと見る <img src="/x.svg" alt=""></div>',
+    ],
+    ["a link without href", "<a>もっと見る</a>"],
+  ])(
+    "accepts open rows beside a もっと見る without a URL (%s) and fetches their details",
+    async (_, control) => {
+      // Decision of 2026-12-22 (論点C): the URL-less control is display-only,
+      // so every row on the first page is imported and no further listing
+      // page is requested.
+      const fetcher = pages([offer(1) + offer(2) + control]);
+      const result = await createVpassTicketAdapter(fetcher).acquire(east);
+      expect(result).toHaveLength(2);
+      expect(result).toMatchObject([
+        { proposal: { displayName: "東京宝塚劇場 宙組 プラン1 [東京]" } },
+        { proposal: { displayName: "東京宝塚劇場 宙組 プラン2 [東京]" } },
+      ]);
+      // One listing request plus one detail request per open row.
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(fetcher.mock.calls.map(([, url]) => url)).toEqual([
+        east.canonicalUrl,
+        new URL("detail/1", east.canonicalUrl).href,
+        new URL("detail/2", east.canonicalUrl).href,
+      ]);
+    },
+  );
   it.each([
     ["ambiguous cross-year deadline", "01月04日", crossYearDetail],
     ["two years", "01月16日", detail],
@@ -500,17 +562,38 @@ describe("Vpass east archived whole page", () => {
     expect(() => readVpassListing(html)).toThrow(SourceParseFailure);
   });
 
-  it("fails closed on the archived page after one request and logs only a diagnostic", async () => {
+  it("accepts the archived page as complete after one request", async () => {
+    // Decision of 2026-12-22 (論点C): the URL-less "もっと見る" only reveals
+    // rows already in this HTML, so the whole page is the whole listing.
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetcher = rawFixture(ARCHIVED_PAGE);
+    // All 20 rows are read and validated; every row is closed, so no detail
+    // page is requested and no candidate is produced.
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(east, east.canonicalUrl);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("validates the archived rows beyond the first ten shown before もっと見る", async () => {
+    // The browser shows 10 rows until "もっと見る" is pressed; the 20th row is
+    // still read, so an ambiguous region there fails the page at the row stage.
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const last = ARCHIVED_PAGE.lastIndexOf("[東京]</h3>");
+    expect(last).toBeGreaterThan(-1);
+    const mutated =
+      ARCHIVED_PAGE.slice(0, last) +
+      "[未定]</h3>" +
+      ARCHIVED_PAGE.slice(last + "[東京]</h3>".length);
+    const fetcher = rawFixture(mutated);
     await expect(
       createVpassTicketAdapter(fetcher).acquire(east),
     ).rejects.toMatchObject({
       name: "SourceParseFailure",
       canonicalUrl: east.canonicalUrl,
     });
-    // Rows outside Tokyo, detail links outside the allowed path and the
-    // URL-less continuation are not resolved by the listing parser.
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("Vpass page could not be read", {
@@ -518,15 +601,30 @@ describe("Vpass east archived whole page", () => {
       stage: "row",
       ordinal: 1,
       reason: "unsupported_format",
+      // "[未定]" has the same UTF-8 length as "[東京]".
       bytes: 38146,
-      contentHash:
-        "85a3e68fed530f68089c22991d8b57bba38205a975e6cf6ac9e58ea76f0a8caa",
+      contentHash: createHash("sha256").update(mutated).digest("hex"),
       mains: 1,
       articles: 20,
       rows: 20,
     });
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/vpassticket|<|■/u);
   });
+
+  it.each(["", "[]", "[未定]", "[東京][千葉]", "[東京・神奈川]"])(
+    "rejects an ambiguous region %s even on a closed row",
+    async (region) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetcher = pages([closed.replace("[東京]", region)]);
+      await expect(
+        createVpassTicketAdapter(fetcher).acquire(east),
+      ).rejects.toThrow(SourceParseFailure);
+      expect(log).toHaveBeenCalledWith(
+        "Vpass page could not be read",
+        expect.objectContaining({ stage: "row" }),
+      );
+    },
+  );
 
   it("logs the listing stage when the page is not a listing", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -637,15 +735,44 @@ describe("Vpass east archived detail page", () => {
     expect(JSON.stringify(read)).not.toMatch(/\d{1,2}:\d{2}|<|T\d{2}/u);
   });
 
-  it("does not fetch the detail of an open row linked like the live page", async () => {
-    // The live listing links rows to "/270472/"-style paths outside
-    // `allowedPathPrefixes`; open rows are still checked before any fetch.
+  it("fetches the detail of an open row linked like the live page", async () => {
+    // The live listing links rows to "/270472/"-style numeric paths directly
+    // under the document root, which the east source now allows.
     const fetcher = archivedListing("/270472/");
-    await expect(
-      createVpassTicketAdapter(fetcher).acquire(east),
-    ).rejects.toThrow(SourceParseFailure);
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    const drafts = await createVpassTicketAdapter(fetcher).acquire(east);
+    // Listing page plus exactly that detail page.
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.map(([, url]) => String(url))).toEqual([
+      east.canonicalUrl,
+      "https://www.vpassticket.jp/270472/",
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      eventReference: {
+        title: archivedPublished.title,
+        venue: "東京宝塚劇場",
+        startsOn: "2026-11-22",
+        endsOn: "2026-12-02",
+      },
+      proposal: {
+        displayName: archivedHeading.slice(1),
+        milestones: [
+          { type: "application_close", precision: "date", date: "2026-07-02" },
+        ],
+      },
+    });
   });
+
+  it.each(["/270472", "/270472/extra/", "/270472a/"])(
+    "does not fetch the detail of an open row linked to %s",
+    async (href) => {
+      const fetcher = archivedListing(href);
+      await expect(
+        createVpassTicketAdapter(fetcher).acquire(east),
+      ).rejects.toThrow(SourceParseFailure);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
 
   const titleEnd = "S席チケット＋選べるお食事プラン</h3>";
   const regionSpan =

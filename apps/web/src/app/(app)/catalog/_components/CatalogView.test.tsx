@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   eventClassificationSchema,
   eventIdSchema,
@@ -25,6 +25,12 @@ import {
   type CatalogViewProps,
 } from "./CatalogView";
 
+const routerPush = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: routerPush }),
+}));
+
 const MONTH = { year: 2026, month: 3 };
 const TODAY = tokyoCalendarDateSchema.parse("2026-03-15");
 
@@ -32,6 +38,7 @@ function entry(
   overrides: Partial<{
     id: string;
     title: string;
+    venue: string | null;
     genreKey: string | null;
     groupIds: readonly string[];
     startsOn: string;
@@ -45,23 +52,23 @@ function entry(
   const {
     id = "22222222-2222-4222-8222-222222222222",
     title = "テスト公演",
+    venue = null,
     genreKey = null,
     groupIds = [],
     startsOn = "2026-03-01",
     endsOn = "2026-03-31",
     occurrences = [],
   } = overrides;
-  const eventId = eventIdSchema.parse(
-    id === "22222222-2222-4222-8222-222222222222"
-      ? id
-      : "22222222-2222-4222-8222-222222222223",
-  );
+  const parsedCustomId = eventIdSchema.safeParse(id);
+  const eventId = parsedCustomId.success
+    ? parsedCustomId.data
+    : eventIdSchema.parse("22222222-2222-4222-8222-222222222223");
   return {
     event: eventSchema.parse({
       id: eventId,
       ownerId: userIdSchema.parse("11111111-1111-4111-8111-111111111111"),
       title,
-      venue: null,
+      venue,
       sourceUrl: null,
       memo: null,
       startsOn: tokyoCalendarDateSchema.parse(startsOn),
@@ -133,6 +140,7 @@ const FILTER_OPTIONS: CatalogFilterOptionsResult = {
 
 beforeEach(() => {
   window.localStorage.clear();
+  routerPush.mockReset();
 });
 
 afterEach(() => {
@@ -859,5 +867,280 @@ describe("CatalogView", () => {
         "この月の一部の日付は祝日データの公表範囲外です。未公表の祝日は表示されません。",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("renders calendar/list mode switcher links preserving the active search query", () => {
+    render(
+      <CatalogView
+        mode="calendar"
+        query="花組"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "empty" }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map() }}
+      />,
+    );
+
+    const calendarLink = screen.getByRole("link", { name: "カレンダー" });
+    const listLink = screen.getByRole("link", { name: "一覧" });
+    expect(calendarLink).toHaveAttribute("aria-current", "page");
+    expect(calendarLink).toHaveAttribute(
+      "href",
+      "/catalog?month=2026-03&q=%E8%8A%B1%E7%B5%84",
+    );
+    expect(listLink).not.toHaveAttribute("aria-current");
+    expect(listLink).toHaveAttribute(
+      "href",
+      "/catalog?mode=list&q=%E8%8A%B1%E7%B5%84",
+    );
+  });
+
+  it("renders upcoming events sorted by startsOn ascending in list mode without month navigation", () => {
+    const entries = [
+      entry({
+        id: "22222222-2222-4222-8222-222222222223",
+        title: "5月の公演",
+        startsOn: "2026-05-01",
+        endsOn: "2026-05-10",
+        venue: "南座",
+      }),
+      entry({
+        id: "22222222-2222-4222-8222-222222222221",
+        title: "3月の開催中公演",
+        startsOn: "2026-03-01",
+        endsOn: "2026-03-20",
+        venue: "東京宝塚劇場",
+      }),
+      entry({
+        id: "22222222-2222-4222-8222-222222222222",
+        title: "4月の公演",
+        startsOn: "2026-04-10",
+        endsOn: "2026-04-12",
+      }),
+    ];
+
+    render(
+      <CatalogView
+        mode="list"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "populated", data: entries }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map() }}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "一覧" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.queryByText("2026年3月")).not.toBeInTheDocument();
+
+    const listRegion = screen.getByRole("region", { name: "今後の公演一覧" });
+    const links = within(listRegion).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      expect.stringContaining("3月の開催中公演"),
+      expect.stringContaining("4月の公演"),
+      expect.stringContaining("5月の公演"),
+    ]);
+  });
+
+  it("filters list mode by keyword (title, venue, group name) combined with Spec 011 classification filters", async () => {
+    const user = userEvent.setup();
+    const hanaId = groupIdSchema.parse("55555555-5555-4555-8555-555555555555");
+    const tsukiId = groupIdSchema.parse("66666666-6666-4666-8666-666666666666");
+    const entries = [
+      entry({
+        id: "22222222-2222-4222-8222-222222222221",
+        title: "春の特別公演",
+        venue: "東京宝塚劇場",
+        genreKey: "takarazuka",
+        groupIds: ["group-hana"],
+        startsOn: "2026-04-01",
+        endsOn: "2026-04-10",
+      }),
+      entry({
+        id: "22222222-2222-4222-8222-222222222222",
+        title: "春の特別公演",
+        venue: "宝塚大劇場",
+        genreKey: "takarazuka",
+        groupIds: ["group-tsuki"],
+        startsOn: "2026-04-05",
+        endsOn: "2026-04-15",
+      }),
+      entry({
+        id: "22222222-2222-4222-8222-222222222223",
+        title: "歌舞伎春の興行",
+        venue: "南座",
+        genreKey: "kabuki",
+        startsOn: "2026-04-02",
+        endsOn: "2026-04-12",
+      }),
+    ];
+
+    render(
+      <CatalogView
+        mode="list"
+        query="春"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "populated", data: entries }}
+        filterOptionsResult={{
+          ok: true,
+          options: {
+            genres: [
+              {
+                id: genreIdSchema.parse("77777777-7777-4777-8777-777777777777"),
+                key: "takarazuka",
+                displayName: "宝塚",
+                sortOrder: 1,
+              },
+              {
+                id: genreIdSchema.parse("88888888-8888-4888-8888-888888888888"),
+                key: "kabuki",
+                displayName: "歌舞伎",
+                sortOrder: 2,
+              },
+            ],
+            groupsByGenreKey: {
+              takarazuka: [
+                { id: hanaId, key: "hana", displayName: "花組" },
+                { id: tsukiId, key: "tsuki", displayName: "月組" },
+              ],
+            },
+            venuesByGenreKey: { kabuki: ["南座"] },
+          },
+        }}
+        groupNamesResult={{
+          ok: true,
+          byId: new Map([
+            [hanaId, "花組"],
+            [tsukiId, "月組"],
+          ]),
+        }}
+      />,
+    );
+
+    // All three events match "春" initially.
+    expect(screen.getByText("3件")).toBeInTheDocument();
+
+    // Narrow with genre=宝塚 and group=花組 -> combines with q="春".
+    await user.click(screen.getByRole("button", { name: "絞り込み" }));
+    await user.click(screen.getByRole("radio", { name: "宝塚" }));
+    await user.click(screen.getByRole("checkbox", { name: "花組" }));
+    await user.click(
+      screen.getByRole("button", { name: "この条件で絞り込む" }),
+    );
+
+    expect(screen.getByText("1件")).toBeInTheDocument();
+    expect(screen.getByText(/東京宝塚劇場/)).toBeInTheDocument();
+    expect(screen.queryByText(/宝塚大劇場/)).not.toBeInTheDocument();
+    expect(screen.queryByText("歌舞伎春の興行")).not.toBeInTheDocument();
+  });
+
+  it("matches by associated group display name and venue in list mode", () => {
+    const hanaId = groupIdSchema.parse("55555555-5555-4555-8555-555555555555");
+    const entries = [
+      entry({
+        id: "22222222-2222-4222-8222-222222222221",
+        title: "演目A",
+        venue: "東京宝塚劇場",
+        genreKey: "takarazuka",
+        groupIds: ["group-hana"],
+      }),
+      entry({
+        id: "22222222-2222-4222-8222-222222222222",
+        title: "演目B",
+        venue: "南座",
+        genreKey: "kabuki",
+      }),
+    ];
+
+    render(
+      <CatalogView
+        mode="list"
+        query="花組 東京宝塚"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "populated", data: entries }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map([[hanaId, "花組"]]) }}
+      />,
+    );
+
+    expect(screen.getByText("演目A")).toBeInTheDocument();
+    expect(screen.queryByText("演目B")).not.toBeInTheDocument();
+  });
+
+  it("navigates to ?mode=list&q=... when submitting a new keyword search from calendar mode and preserves mode on clear", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogView
+        mode="calendar"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "empty" }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map() }}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole("searchbox", { name: "公演名・会場・グループで検索" }),
+      "花組",
+    );
+    await user.click(screen.getByRole("button", { name: "検索" }));
+
+    expect(routerPush).toHaveBeenCalledWith(
+      "/catalog?mode=list&q=%E8%8A%B1%E7%B5%84",
+    );
+  });
+
+  it("keeps list mode when clearing an active search query", async () => {
+    const user = userEvent.setup();
+    render(
+      <CatalogView
+        mode="list"
+        query="南座"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{
+          variant: "populated",
+          data: [entry({ title: "別の公演", venue: "東京" })],
+        }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map() }}
+      />,
+    );
+
+    expect(
+      screen.getByText("条件に合うイベントがありません"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "検索をクリア" }));
+
+    expect(routerPush).toHaveBeenCalledWith("/catalog?mode=list");
+  });
+
+  it("shows list-specific empty copy when there are no upcoming events", () => {
+    render(
+      <CatalogView
+        mode="list"
+        month={MONTH}
+        today={TODAY}
+        selectedDate={null}
+        eventsState={{ variant: "empty" }}
+        filterOptionsResult={OK_FILTER_OPTIONS}
+        groupNamesResult={{ ok: true, byId: new Map() }}
+      />,
+    );
+
+    expect(screen.getByText("今後のイベントはありません")).toBeInTheDocument();
   });
 });

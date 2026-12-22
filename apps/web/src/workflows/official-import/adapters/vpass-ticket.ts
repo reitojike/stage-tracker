@@ -190,8 +190,9 @@ export function readVpassListing(html: string) {
     besideRows.join("") !== (moreCount === 1 ? "もっと見る" : "")
   )
     throw new SourceParseFailure();
-  // The live control is a script-driven `div` without a URL; only an `a` with
-  // an `href` yields a continuation the adapter can follow.
+  // The live control is a script-driven `div` without a URL that only reveals
+  // rows already present in this HTML; only an `a` with an `href` yields a
+  // continuation the adapter follows (`nextHref` is null otherwise).
   const more = descendants(
     main,
     (node) =>
@@ -527,6 +528,18 @@ function diagnoseParseFailure<T>(
   }
 }
 
+const prefectures = new Set(
+  "北海道 青森 岩手 宮城 秋田 山形 福島 茨城 栃木 群馬 埼玉 千葉 東京 神奈川 新潟 富山 石川 福井 山梨 長野 岐阜 静岡 愛知 三重 滋賀 京都 大阪 兵庫 奈良 和歌山 鳥取 島根 岡山 広島 山口 徳島 香川 愛媛 高知 福岡 佐賀 長崎 熊本 大分 宮崎 鹿児島 沖縄".split(
+    " ",
+  ),
+);
+
+function validateHeading(heading: string) {
+  const match = /^■([^■[\]]+) \[([^■[\]]+)\]$/u.exec(heading);
+  if (!match?.[1]?.trim() || !prefectures.has(match[2] ?? ""))
+    throw new SourceParseFailure();
+}
+
 async function loadListing(
   source: OfficialSourceDefinition,
   fetcher: OfficialHtmlFetcher,
@@ -559,8 +572,7 @@ async function loadListing(
           const listing = readVpassListing(current.body);
           stage = "row";
           for (const row of listing.rows) {
-            if (!/^■[^■[\]]+ \[東京\]$/u.test(row.heading))
-              throw new SourceParseFailure();
+            validateHeading(row.heading);
 
             if (row.status !== "受付終了") {
               if (!/^エントリー受付中：\d{2}月\d{2}日まで$/u.test(row.status))
@@ -583,7 +595,12 @@ async function loadListing(
             }
             rows.push(row);
           }
-          if (!listing.hasMore) return null;
+          // A "もっと見る" control without a URL is display-only: the live
+          // control only reveals rows already in this HTML and fetches
+          // nothing (observed in a browser on 2026-12-21), so the page is
+          // complete and has no continuation (decision of 2026-12-22, 論点C).
+          // Only a control with an `href` is followed.
+          if (!listing.hasMore || listing.nextHref === null) return null;
           stage = "continuation";
           const url = allowedLink(source, current.url, listing.nextHref);
           if (visited.size >= MAX_LIST_PAGES)
@@ -646,8 +663,7 @@ export function createVpassTicketAdapter(
         const seen = new Set<string>();
         const drafts: TicketOpportunityAcquisitionDraft[] = [];
         for (const { heading, status, published } of rows) {
-          if (!/^■[^■[\]]+ \[東京\]$/u.test(heading))
-            throw new SourceParseFailure();
+          validateHeading(heading);
           if (status === "受付終了") continue;
           const match = /^エントリー受付中：(\d{2})月(\d{2})日まで$/u.exec(
             status,

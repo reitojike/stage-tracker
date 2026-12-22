@@ -2,7 +2,7 @@
 
 **Status**: Current behavior contract
 
-**Scope**: shared Event catalog の classification と `/catalog` filter semantics
+**Scope**: shared Event catalog の classification、`/catalog` の表示種別（カレンダー／今後の公演一覧）・キーワード検索・filter semantics
 
 ## Authority Boundary
 
@@ -114,6 +114,28 @@ Event として扱います。
 ここでいう operator/import-owned は genre / group association に限ります。Event の
 venue text の value と owner write capability を operator-only とする意味ではありません。
 
+### Scenario 7: カレンダー表示と今後の公演一覧を切り替え、キーワード検索を組み合わせる
+
+`/catalog` は月カレンダー表示（既定）と「今後の公演一覧」表示を切り替えられます。
+`docs/ux-ui.md` の 3 タブ構成（ホーム / イベント / チケット）は変えず、独立した検索タブは
+設けません。
+
+「今後の公演一覧」は、Asia/Tokyo の今日以降に開催期間が重なる Event（`endsOn >= today`、
+開催中の Event および 0-occurrence Event を含む）を対象とし、`startsOn` 昇順
+（同日は決定的な順序）に並べます。過去の Event（`endsOn < today`）は一覧の対象外です。
+
+キーワード検索は Event の公演名（title）、会場（venue）、および Event に明示的に
+関連付けられたグループ名を対象とします。空白区切りで複数語を指定した場合はすべての語に
+一致する Event を対象とします。キーワード検索は既存のジャンル・グループ・会場の絞り込み
+と AND で組み合わせられます。
+
+title や venue に検索語が一致しても、その Event に明示的な genre / group
+classification が付いたものとはみなさず、推測による classification 補完は行いません。
+
+表示種別（カレンダー／一覧）と検索語は URL クエリで表し、再読み込みやリンク共有でも
+同じ表示・検索状態を再現できます。個人ごとの検索履歴・保存した検索条件・お気に入りを
+サーバーに保存することは current behavior ではありません。
+
 ## Requirements
 
 ### Classification identity
@@ -161,6 +183,22 @@ venue text の value と owner write capability を operator-only とする意�
   Event management capabilityであり、genre / group classification の operator/import
   boundaryへ含めない。
 
+### View mode and keyword search
+
+- **CF-016**: `/catalog` は月カレンダー表示（既定）と「今後の公演一覧」表示を
+  切り替えられる。独立した検索タブは作らず、`docs/ux-ui.md` の 3 タブ構成を維持する。
+- **CF-017**: 「今後の公演一覧」の対象は Asia/Tokyo の今日以降に開催期間が重なる
+  Event（`endsOn >= today`、開催中および 0-occurrence Event を含む）であり、
+  `startsOn` 昇順（同日は決定的な順序）で並べる。
+- **CF-018**: キーワード検索は Event の公演名（title）、会場（venue）、および
+  明示的に関連付けられたグループ名を対象とし、既存の genre / group / venue 絞り込みと
+  AND で組み合わせられる。複数語（空白区切り）はすべて一致する Event を対象とする。
+  title / venue への検索一致を理由に classification を推測・補完しない。
+- **CF-019**: 表示種別（カレンダー／一覧）と検索語は URL クエリで表現し、再読み込み
+  およびリンク共有で同じ表示・検索状態を再現できる。
+- **CF-020**: 個人ごとの検索履歴・保存した検索条件・お気に入りのサーバー保存は
+  current behavior としない。
+
 ## Cross-domain Boundary
 
 - Event / Occurrence の identity、range、ownership、update、cancellation、deletion、
@@ -190,7 +228,7 @@ venue text の value と owner write capability を operator-only とする意�
 - multi-genre Event
 - generic group hierarchy / alias platform
 - future additional facets（例: 宝塚の venue facet）
-- server-side per-user filter preference
+- server-side per-user filter preference、個人ごとの検索履歴・保存した検索条件のサーバー保存
 
 Event / Occurrence lifecycle、cancellation month-grid projection、screen presentation、
 import procedure、schema / RLS / RPC / SQL、migration、generated types、data-access
@@ -216,3 +254,18 @@ helper、localStorage key / version、React state shape はこの仕様の実装
   この仕様、cancellation month-grid projection が Spec 004 に分離されている。
 - **SC-008**: future classification ideas、screen presentation、import / schema / RLS /
   data-access mechanics がこの仕様へ current semantics として混入していない。
+- **SC-009**: `/catalog` のカレンダー／今後の公演一覧の切り替え、一覧の対象範囲
+  （今日以降に開催期間が重なる Event の `startsOn` 昇順）、公演名・会場・グループ名を
+  対象とするキーワード検索と既存絞り込みの AND 組み合わせ、および URL クエリによる
+  表示種別・検索語の再読み込み／リンク共有再現性を検証可能である。
+
+## 外部カタログ API v1・MCP の一覧検索（#1139）
+
+公演一覧と締切一覧は次の任意条件を AND で組み合わせる。詳細取得には適用しない。
+
+- `updatedSince` はオフセット付き日時を含む下限。公演は Event、締切は milestone 自身の更新日時で判定する。関連行だけの更新を拾う差分同期は保証しない。
+- `genreKey` と `groupKey` は親公演の分類キーに完全一致。複数グループのうち一つが一致すれば対象となり、公演の返却グループは削らない。
+- `keyword` は公演名・会場名（締切では申込機会名も）のいずれかに大文字小文字を区別せず部分一致する。`%` と `_` も文字として扱う。キーとキーワードは前後の空白を除き、空文字を認めない。
+- `includeClassifications=true` の場合だけ、検索条件にかかわらず共有公演で使用中の分類を重複なく `classifications.genres` と `classifications.groups` に返す。各要素は `id`、`key`、`displayName` を持つ。
+
+東京暦で両端を含む 366 日を超えても第1段階では通常どおり返す。公演は両端必須。締切は片端だけならその境界のみ、両端省略なら日付制限なしで他の条件に合う全件を返す。

@@ -501,6 +501,77 @@ async function listTargetOccurrenceIdsMap(
   return byOpportunityId;
 }
 
+export interface CatalogFilters {
+  readonly updatedSince?: Instant | undefined;
+  readonly genreKey?: string | undefined;
+  readonly groupKey?: string | undefined;
+  readonly keyword?: string | undefined;
+}
+
+function addFilters(
+  filters: CatalogFilters,
+  source: "events" | "deadlines",
+  conditions: string[],
+  params: unknown[],
+) {
+  const bind = (value: string) => "$" + String(params.push(value));
+  const events = source === "events";
+  const id = events ? "e.id" : "m.event_id";
+  if (filters.updatedSince) {
+    conditions.push(
+      `${events ? "e" : "m"}.updated_at >= ${bind(filters.updatedSince)}::timestamptz`,
+    );
+  }
+  if (filters.genreKey) {
+    const match = `e.genre_key = ${bind(filters.genreKey)}::text`;
+    conditions.push(
+      events
+        ? match
+        : `exists (select 1 from catalog_api.events e where e.id = m.event_id and ${match})`,
+    );
+  }
+  if (filters.groupKey) {
+    conditions.push(
+      `exists (select 1 from catalog_api.event_groups g where g.event_id = ${id} and g.group_key = ${bind(filters.groupKey)}::text)`,
+    );
+  }
+  if (filters.keyword) {
+    const term = bind(filters.keyword);
+    const fields = events
+      ? ["e.title", "e.venue"]
+      : ["o.event_title", "o.event_venue", "o.display_name"];
+    conditions.push(
+      "(" +
+        fields
+          .map((field) => `strpos(lower(${field}), lower(${term}::text)) > 0`)
+          .join(" or ") +
+        ")",
+    );
+  }
+}
+
+export async function listClassifications(runner: CatalogApiQueryRunner) {
+  const names = { key: z.string().min(1), displayName: z.string().min(1) };
+  const genres =
+    await runner.query(`select distinct genre_id as id, genre_key as key, genre_display_name as "displayName"
+    from catalog_api.events where genre_id is not null order by key, id`);
+  const groups =
+    await runner.query(`select distinct group_id as id, group_key as key, group_display_name as "displayName"
+    from catalog_api.event_groups order by key, id`);
+  return {
+    genres: parseRows(
+      z.object({ id: genreIdSchema, ...names }),
+      genres.rows,
+      "genres",
+    ),
+    groups: parseRows(
+      z.object({ id: groupIdSchema, ...names }),
+      groups.rows,
+      "groups",
+    ),
+  };
+}
+
 /**
  * Lists all shared-catalog Events overlapping `[from, to]` (inclusive
  * Asia/Tokyo calendar dates, Spec 005 EV-004 — including 0-occurrence Events),
@@ -508,11 +579,14 @@ async function listTargetOccurrenceIdsMap(
  */
 export async function listCatalogEventsInRange(
   runner: CatalogApiQueryRunner,
-  range: {
+  range: CatalogFilters & {
     readonly from: TokyoCalendarDate;
     readonly to: TokyoCalendarDate;
   },
 ): Promise<readonly CatalogApiEventWithOccurrences[]> {
+  const params: unknown[] = [range.from, range.to];
+  const conditions = ["starts_on <= $2::date", "ends_on >= $1::date"];
+  addFilters(range, "events", conditions, params);
   const eventsResult = await runner.query(
     `select
        id,
@@ -529,11 +603,10 @@ export async function listCatalogEventsInRange(
        genre_display_name,
        created_at,
        updated_at
-     from catalog_api.events
-     where starts_on <= $2::date
-       and ends_on >= $1::date
+     from catalog_api.events e
+     where ${conditions.join(" and ")}
      order by starts_on asc, ends_on asc, id asc`,
-    [range.from, range.to],
+    params,
   );
   const eventRows = parseRows(
     rawEventRowSchema,
@@ -840,7 +913,7 @@ export async function getCatalogOccurrenceDetail(
   };
 }
 
-export interface ListCatalogTicketDeadlinesFilter {
+export interface ListCatalogTicketDeadlinesFilter extends CatalogFilters {
   readonly from: TokyoCalendarDate | null;
   readonly to: TokyoCalendarDate | null;
   readonly includeCanceled: boolean;
@@ -880,6 +953,7 @@ export async function listCatalogTicketDeadlines(
     conditions.push(`m.milestone_type = $${String(params.length)}::text`);
   }
 
+  addFilters(filter, "deadlines", conditions, params);
   const whereClause =
     conditions.length > 0 ? `where ${conditions.join(" and ")}` : "";
 
@@ -1008,4 +1082,39 @@ export async function listCatalogTicketDeadlines(
   });
 
   return mapped.map((entry) => entry.deadline);
+}
+
+const importHealthSchema = z.object({
+  sourceId: z.string(),
+  displayName: z.string(),
+  status: z.enum(["running", "completed", "failed"]).nullable(),
+  finishedAt: rawInstantSchema.nullable(),
+  failureClassification: z
+    .enum([
+      "source_fetch",
+      "source_parse",
+      "provider_unavailable",
+      "validation",
+      "unexpected",
+    ])
+    .nullable(),
+  candidateCount: z.int().nonnegative(),
+  heldPageCount: z.int().nonnegative(),
+  hasStaleRunning: z.boolean(),
+});
+
+export type CatalogImportHealth = z.infer<typeof importHealthSchema>;
+
+export async function listCatalogImportHealth(
+  runner: CatalogApiQueryRunner,
+): Promise<readonly CatalogImportHealth[]> {
+  const result = await runner.query(`
+    select source_id as "sourceId", display_name as "displayName", status,
+           finished_at as "finishedAt", failure_classification as "failureClassification",
+           candidate_count as "candidateCount", held_page_count as "heldPageCount",
+           has_stale_running as "hasStaleRunning"
+    from catalog_api.import_health
+    order by source_id
+  `);
+  return z.array(importHealthSchema).parse(result.rows);
 }

@@ -21,6 +21,11 @@ export interface OfficialSourceDefinition {
   readonly canonicalUrl: string;
   readonly allowedOrigin: string;
   readonly allowedPathPrefixes: readonly string[];
+  /**
+   * Whole-path patterns also allowed on `allowedOrigin`. Each pattern must be
+   * anchored (`^…$`) so it matches the entire pathname, not a prefix.
+   */
+  readonly allowedPathPatterns?: readonly RegExp[];
   readonly additionalAllowedLocations?: readonly {
     readonly origin: string;
     readonly pathPrefixes: readonly string[];
@@ -33,7 +38,12 @@ export interface OfficialSourceDefinition {
   readonly scheduledEnabled: boolean;
   readonly shadow: true;
   readonly policyState: SourcePolicyState;
-  /** Default cadence for all sources is weekly (Saturday 07:00 JST). */
+  /**
+   * Standing default for all sources is weekly (Saturday 07:00 JST).
+   * Since 2026-12-22, every scheduled source temporarily runs daily
+   * (07:00 JST) until ingestion stabilizes; revert to weekly after 7
+   * consecutive clean days or once 2027-01-09 has passed.
+   */
   readonly fetchCadenceHint: FetchCadenceHint;
 }
 
@@ -50,7 +60,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.takarazuka.revue",
@@ -64,7 +74,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.cynhn.calendar",
@@ -83,7 +93,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.meme-tokyo.calendar",
@@ -97,7 +107,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.kyurushite.schedule",
@@ -116,7 +126,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.chumtoto.schedule",
@@ -135,7 +145,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.sayostay.schedule",
@@ -155,7 +165,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.arcana-project.calendar",
@@ -169,7 +179,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.pupa.schedule",
@@ -192,7 +202,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.shochiku.schedule",
@@ -216,7 +226,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.takarazuka.revue-general-sale",
@@ -244,13 +254,16 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.vpass.takarazuka-east",
     canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-east/",
     allowedOrigin: "https://www.vpassticket.jp",
     allowedPathPrefixes: ["/category/takarazuka-east/"],
+    // Detail pages linked from the listing live at numeric paths directly
+    // under the document root, such as "/270472/".
+    allowedPathPatterns: [/^\/\d+\/$/u],
     adapter: "http_html",
     extractor: "ticket_foundation",
     domainKind: "ticket_opportunity",
@@ -359,11 +372,16 @@ export function assertAllowedSourceUrl(
       `Source URL is outside the allowlisted origin for ${source.id}`,
     );
   }
-  const pathAllowed = paths.some((prefix) =>
-    prefix.endsWith("/")
-      ? parsed.pathname.startsWith(prefix)
-      : parsed.pathname === prefix,
-  );
+  const pathAllowed =
+    paths.some((prefix) =>
+      prefix.endsWith("/")
+        ? parsed.pathname.startsWith(prefix)
+        : parsed.pathname === prefix,
+    ) ||
+    (parsed.origin === source.allowedOrigin &&
+      (source.allowedPathPatterns ?? []).some((pattern) =>
+        pattern.test(parsed.pathname),
+      ));
   if (!pathAllowed) {
     throw new OfficialSourceRegistryError(
       `Source URL is outside the allowlisted path for ${source.id}`,

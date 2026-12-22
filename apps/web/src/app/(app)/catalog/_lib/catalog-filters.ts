@@ -1,5 +1,10 @@
+import type {
+  EventClassification,
+  Genre,
+  Group,
+  GroupId,
+} from "@stage-tracker/domain";
 import type { EventCatalogEntry } from "@/lib/data";
-import type { Genre, Group, GroupId } from "@stage-tracker/domain";
 
 /**
  * Client-local catalog filter state. Filter semantics belong to
@@ -81,8 +86,20 @@ export function activeKnownSelection(
   return { ids, isActive: ids.length > 0 && ids.length < knownIds.length };
 }
 
+/**
+ * The minimal shape a row needs to be matched by this filter: the Event's
+ * explicit classification and its Event-level venue text. `/catalog`'s
+ * `EventCatalogEntry` satisfies it as-is; `/tickets` and home's 申し込み期限
+ * build it from each TicketOpportunity's parent Event so the same Spec 011
+ * matching applies there without a second implementation.
+ */
+export interface CatalogFilterSubject {
+  readonly event: { readonly venue: string | null };
+  readonly classification: Pick<EventClassification, "genre" | "groupIds">;
+}
+
 export function matchesCatalogFilter(
-  entry: EventCatalogEntry,
+  entry: CatalogFilterSubject,
   selection: CatalogFilterSelection,
   options: CatalogFilterOptions,
 ): boolean {
@@ -126,11 +143,11 @@ export function matchesCatalogFilter(
   return true;
 }
 
-export function filterCatalogEntries(
-  entries: readonly EventCatalogEntry[],
+export function filterCatalogEntries<T extends CatalogFilterSubject>(
+  entries: readonly T[],
   selection: CatalogFilterSelection,
   options: CatalogFilterOptions,
-): readonly EventCatalogEntry[] {
+): readonly T[] {
   return entries.filter((entry) =>
     matchesCatalogFilter(entry, selection, options),
   );
@@ -144,4 +161,80 @@ export function isCatalogFilterSelectionActive(
     selection.groupIds.length > 0 ||
     selection.venues.length > 0
   );
+}
+
+function normalizeSearchText(value: string): string {
+  return value.normalize("NFKC").toLocaleLowerCase("ja");
+}
+
+/** Splits a catalog keyword query into normalized AND-matched tokens.
+ * Handles ASCII and full-width whitespace as separators. */
+export function tokenizeCatalogQuery(query: string): readonly string[] {
+  const normalized = normalizeSearchText(query).trim();
+  if (normalized.length === 0) {
+    return [];
+  }
+  return normalized.split(/\s+/u).filter((token) => token.length > 0);
+}
+
+/**
+ * Spec 011 keyword search matching semantics:
+ * - Targets event title, nullable event venue, and explicitly associated
+ *   group display names (`groupNameById`).
+ * - Multiple whitespace-separated tokens are combined with AND; each token
+ *   matches if it appears in at least one target field (case- and width-
+ *   insensitive via NFKC normalization).
+ * - Never infers or mutates classification from text matches.
+ */
+export function matchesCatalogKeyword(
+  entry: EventCatalogEntry,
+  query: string,
+  groupNameById: ReadonlyMap<GroupId, string>,
+): boolean {
+  const tokens = tokenizeCatalogQuery(query);
+  if (tokens.length === 0) {
+    return true;
+  }
+
+  const fields: string[] = [normalizeSearchText(entry.event.title)];
+  if (entry.event.venue !== null) {
+    fields.push(normalizeSearchText(entry.event.venue));
+  }
+  for (const groupId of entry.classification.groupIds) {
+    const groupName = groupNameById.get(groupId);
+    if (groupName !== undefined) {
+      fields.push(normalizeSearchText(groupName));
+    }
+  }
+
+  return tokens.every((token) => fields.some((field) => field.includes(token)));
+}
+
+export function filterCatalogEntriesByKeyword(
+  entries: readonly EventCatalogEntry[],
+  query: string,
+  groupNameById: ReadonlyMap<GroupId, string>,
+): readonly EventCatalogEntry[] {
+  if (tokenizeCatalogQuery(query).length === 0) {
+    return entries;
+  }
+  return entries.filter((entry) =>
+    matchesCatalogKeyword(entry, query, groupNameById),
+  );
+}
+
+/** Deterministic `startsOn` ascending order for `/catalog?mode=list`
+ * (tie-broken by `endsOn` ascending, then `event.id` ascending). */
+export function sortUpcomingCatalogEntries(
+  entries: readonly EventCatalogEntry[],
+): readonly EventCatalogEntry[] {
+  return [...entries].sort((a, b) => {
+    if (a.event.startsOn !== b.event.startsOn) {
+      return a.event.startsOn < b.event.startsOn ? -1 : 1;
+    }
+    if (a.event.endsOn !== b.event.endsOn) {
+      return a.event.endsOn < b.event.endsOn ? -1 : 1;
+    }
+    return a.event.id < b.event.id ? -1 : a.event.id > b.event.id ? 1 : 0;
+  });
 }
