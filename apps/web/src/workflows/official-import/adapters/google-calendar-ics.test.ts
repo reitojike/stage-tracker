@@ -191,6 +191,9 @@ describe("Google Calendar ICS adapter", () => {
       "18:30",
     ],
     ["a Japanese 開場/開演 pair", "開場/開演 17:30/18:00", "17:30", "18:00"],
+    ["OP and ST abbreviations", "OP 16:00 / ST 16:20", "16:00", "16:20"],
+    ["an OP/ST clock pair", "OP/ST 16:00/16:20", "16:00", "16:20"],
+    ["an ST without OP", "ST 17:00", null, "17:00"],
     [
       "an OPEN/START pair with a stated START",
       "OPEN/START 18:00/18:30\\n開演18:30",
@@ -227,6 +230,9 @@ describe("Google Calendar ICS adapter", () => {
     ["a tentative Japanese 開場", "開場18:00 予定/開演18:30"],
     ["a tentative OPEN in a clock pair", "OPEN/START 18:00(予定)/18:30"],
     ["a tentative START in a clock pair", "OPEN/START 18:00/18:30(予定)"],
+    ["a tentative OP", "OP 16:00(予定) / ST 16:20"],
+    ["a tentative ST", "OP 16:00 / ST 16:20(予定)"],
+    ["two different ST times", "OP 12:00 / ST 12:30\\nOP 18:00 / ST 18:30"],
     [
       "a clock pair conflicting with a single START",
       "OPEN/START 18:00/18:30\\nSTART 19:00",
@@ -509,8 +515,13 @@ describe("Google Calendar ICS adapter", () => {
   );
 
   it.each([
-    ["a live word", "【ワンマン】テストホールＡ", undefined, null],
-    ["a tour word", "【主催】昼 テストホールＡ【ツアー初日】", undefined, null],
+    ["a live word", "【ワンマン】テストホールＡ", undefined, "テストホールＡ"],
+    [
+      "a tour word",
+      "【主催】昼 テストホールＡ【ツアー初日】",
+      undefined,
+      "テストホールＡ",
+    ],
     ["an explicit performance time", "ライブ予定", "開場18:30/開演19:00", null],
     [
       "a matching 📍 venue",
@@ -542,6 +553,134 @@ describe("Google Calendar ICS adapter", () => {
     );
     expect(draft?.proposal.venue).toBeNull();
   });
+
+  it.each([
+    [
+      "a venue in brackets with a tour annotation",
+      "【主催】渋谷WOMB【東名阪ツアーファイナル】",
+      "OPEN 18:00 / START 18:30",
+      "渋谷WOMB",
+    ],
+    [
+      "a venue with a part-of-day prefix and a Latin name",
+      "【主催】昼 大阪LiveHouse ANIMA【💜🎂】",
+      "開場15:00/開演15:30",
+      "大阪LiveHouse ANIMA",
+    ],
+    [
+      "a venue behind a bare organiser prefix",
+      "昼 主催 新宿ACE",
+      "START 19:00",
+      "新宿ACE",
+    ],
+    [
+      "a venue with a multi-word Latin name",
+      "【主催】昼 名古屋RAD NINE【東名阪ツアー初日】",
+      "OP 16:00 / ST 16:20",
+      "名古屋RAD NINE",
+    ],
+  ])(
+    "takes %s from the SUMMARY alone when it is venue-shaped",
+    async (_label, summary, description, venue) => {
+      const [draft] = await eventDrafts(
+        ics([{ uid: "summary-venue@google.com", summary, description }]),
+      );
+      expect(draft?.proposal.venue).toBe(venue);
+    },
+  );
+
+  it.each([
+    ["a hiragana-led event phrase", "夜 おいしいレシピ", "START 19:00"],
+    ["a bare Latin event title", "epic", "START 19:00"],
+    [
+      "a long event title naming a venue at the end",
+      "おいしいレシピ 第10回 ～吉祥寺NEPOアニバーサリーSP～",
+      "START 19:00",
+    ],
+  ])(
+    "does not take %s as a SUMMARY-only venue",
+    async (_label, summary, description) => {
+      const [draft] = await eventDrafts(
+        ics([{ uid: "summary-not-venue@google.com", summary, description }]),
+      );
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
+
+  it.each([
+    ["a bare live word", "単独", undefined],
+    ["a short kanji-led event phrase", "【ワンマン】新曲お披露目", undefined],
+    ["a kanji-only event phrase", "単独公演", undefined],
+    [
+      "a venue marked as planned in parentheses",
+      "渋谷WOMB（予定）",
+      "ST 19:00",
+    ],
+    [
+      "a venue marked as being arranged in parentheses",
+      "渋谷WOMB（会場調整中）",
+      "ST 19:00",
+    ],
+    [
+      "a venue marked as undecided in brackets",
+      "【会場未定】テストホールＡ",
+      "START 19:00",
+    ],
+  ])(
+    "stages %s without a SUMMARY-only venue",
+    async (_label, summary, description) => {
+      const [draft] = await eventDrafts(
+        ics([
+          {
+            uid: "summary-no-evidence@google.com",
+            summary,
+            ...(description === undefined ? {} : { description }),
+          },
+        ]),
+      );
+      expect(draft).toBeDefined();
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
+
+  it("does not adopt a SUMMARY venue when a 📍 names a different venue", async () => {
+    const [draft] = await eventDrafts(
+      ics([
+        {
+          uid: "conflicting-pin@google.com",
+          summary: "【主催】渋谷WOMB【東名阪ツアーファイナル】",
+          description: "📍別のテスト会場\\nOPEN 18:00 / START 18:30",
+        },
+      ]),
+    );
+    expect(draft?.proposal.venue).toBeNull();
+  });
+
+  it.each([
+    [
+      "several 📍 lines naming other venues",
+      "📍別のテスト会場\\n📍さらに別の会場\\nSTART 19:00",
+    ],
+    [
+      "several 📍 lines including the SUMMARY venue",
+      "📍渋谷WOMB\\n📍別のテスト会場\\nSTART 19:00",
+    ],
+  ])(
+    "does not adopt a SUMMARY venue when %s disagree",
+    async (_label, description) => {
+      const [draft] = await eventDrafts(
+        ics([
+          {
+            uid: "multiple-pins@google.com",
+            summary: "渋谷WOMB",
+            description,
+          },
+        ]),
+      );
+      expect(draft).toBeDefined();
+      expect(draft?.proposal.venue).toBeNull();
+    },
+  );
 
   it("reads folded lines, TEXT escapes, and HTML line breaks", async () => {
     const body = ics([
