@@ -1599,6 +1599,85 @@ describe("SKIYAKI detail page body", () => {
     ]);
   });
 
+  it("keeps venue and times apart across <center> blocks", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("143", "tag-live", "Live"))),
+      `<html><body><center>会場：Test Hall</center><center>時間：開演19:00</center></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    { name: "nav", open: "<nav>", close: "</nav>" },
+    { name: "figure", open: "<figure>", close: "</figure>" },
+    { name: "form", open: "<form>", close: "</form>" },
+    { name: "fieldset", open: "<fieldset>", close: "</fieldset>" },
+    { name: "details", open: "<details>", close: "</details>" },
+    {
+      name: "summary",
+      open: "<details><summary>",
+      close: "</summary></details>",
+    },
+    { name: "dialog", open: "<dialog open>", close: "</dialog>" },
+    { name: "caption", open: "<table><caption>", close: "</caption></table>" },
+    { name: "an unknown element", open: "<x-block>", close: "</x-block>" },
+  ])(
+    "keeps venue and times apart across $name blocks",
+    async ({ open, close }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("144", "tag-live", "Live"))),
+        `<html><body>${open}会場：Test Hall${close}${open}時間：開演19:00${close}</body></html>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [
+            {
+              doorsAt: null,
+              startsAt: "2026-12-07T19:00:00+09:00",
+              endsAt: null,
+            },
+          ],
+        }),
+      ]);
+    },
+  );
+
+  it.each(["a", "em", "font", "u", "small", "time", "mark", "ruby"])(
+    "keeps a clock flush with a start label across <%s>",
+    async (tag) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("145", "tag-live", "Live"))),
+        `<html><body><p>時間：<${tag}>19:00</${tag}>開演</p></body></html>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          occurrences: [
+            {
+              doorsAt: null,
+              startsAt: "2026-12-07T19:00:00+09:00",
+              endsAt: null,
+            },
+          ],
+        }),
+      ]);
+    },
+  );
+
   it.each([
     {
       name: "a colon-labelled field in the next paragraph",
