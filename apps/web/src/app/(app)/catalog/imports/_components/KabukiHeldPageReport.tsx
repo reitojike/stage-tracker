@@ -3,7 +3,7 @@ import type { ReadState } from "@/lib/data/read-result";
 import type {
   KabukiHeldPageReport as Report,
   LatestTicketRun,
-} from "../_lib/held-page-loader";
+} from "@/lib/data/reads/official-import-held-pages";
 
 // 要確認ページの置き場所は Issue #1061 で未決。現行の対応関係を保ち、取得元の
 // 行（取得の状況タブ）の中に置いている。最終判断は PR の見た目確認で行う。

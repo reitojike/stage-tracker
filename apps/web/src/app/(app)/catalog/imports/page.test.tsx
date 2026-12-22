@@ -35,7 +35,7 @@ vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
-vi.mock("./_lib/run-result-loader", () => ({
+vi.mock("@/lib/data/reads/official-import-run-result", () => ({
   loadLatestOfficialImportRunResult: (...args: unknown[]) => {
     const result: unknown = mockLoadRunResult(...args);
     return result;
@@ -45,13 +45,13 @@ vi.mock("@/workflows/official-import/apply-workflow", () => ({
   officialImportApplyWorkflow: vi.fn(),
 }));
 
-vi.mock("./_lib/review-loader", () => ({
+vi.mock("@/lib/data/reads/official-import-review", () => ({
   loadOfficialImportReviewQueue: (...args: unknown[]) => {
     const result: unknown = mockLoadQueue(...args);
     return result;
   },
 }));
-vi.mock("./_lib/held-page-loader", () => ({
+vi.mock("@/lib/data/reads/official-import-held-pages", () => ({
   loadLatestTakarazukaHeldPageReport: async () => ({
     ok: true,
     value: {

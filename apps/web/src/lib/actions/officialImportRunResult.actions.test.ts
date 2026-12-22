@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/data/creator-capability", () => ({
   isDesignatedCatalogCreator: (...args: unknown[]) => mockIsCreator(...args),
 }));
-vi.mock("@/app/(app)/catalog/imports/_lib/run-result-loader", () => ({
+vi.mock("@/lib/data/reads/official-import-run-result", () => ({
   loadLatestOfficialImportRunResult: (...args: unknown[]) => {
     const result: unknown = mockLoad(...args);
     return result;
