@@ -32,5 +32,16 @@ export function redactObservabilityUrl(rawUrl: string): string | null {
     return url.toString();
   }
 
+  if (url.pathname === "/catalog" || url.pathname === "/catalog/") {
+    // Free-text search queries (`q`) are user input and must not be reported
+    // to third-party analytics/speed-insights; keep non-sensitive navigation
+    // parameters (`mode`, `month`, `date`) intact.
+    if (url.searchParams.has("q")) {
+      url.searchParams.delete("q");
+      return url.toString();
+    }
+    return rawUrl;
+  }
+
   return rawUrl;
 }

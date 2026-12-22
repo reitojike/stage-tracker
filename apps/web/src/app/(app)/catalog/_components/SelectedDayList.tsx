@@ -35,6 +35,7 @@ export interface SelectedDayListProps {
   readonly fallbackEntries: readonly EventCatalogEntry[];
   readonly classificationByEventId: ReadonlyMap<string, EventClassification>;
   readonly groupNameById: ReadonlyMap<GroupId, string>;
+  readonly query?: string;
 }
 
 /**
@@ -58,6 +59,7 @@ export function SelectedDayList({
   fallbackEntries,
   classificationByEventId,
   groupNameById,
+  query = "",
 }: SelectedDayListProps) {
   return (
     <>
@@ -71,7 +73,13 @@ export function SelectedDayList({
             {fallbackEntries.map((entry) => (
               <li key={entry.event.id}>
                 <ListRowLink
-                  href={catalogEventHref(entry.event.id, month, date)}
+                  href={catalogEventHref(
+                    entry.event.id,
+                    month,
+                    date,
+                    undefined,
+                    query,
+                  )}
                 >
                   <span className="flex flex-col gap-2xs">
                     <span className="font-performance text-title font-medium text-foreground">
@@ -122,6 +130,7 @@ export function SelectedDayList({
                       month,
                       date,
                       occurrence.id,
+                      query,
                     )}
                   >
                     <span className="flex flex-col gap-2xs">

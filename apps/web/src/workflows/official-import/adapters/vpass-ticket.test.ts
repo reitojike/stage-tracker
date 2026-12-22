@@ -109,7 +109,6 @@ describe("Vpass east", () => {
   });
   it.each([
     ["missing year and event", firstThree],
-    ["incomplete coverage", closed + "<button>もっと見る</button>"],
     ["unknown status", closed.replace("受付終了", "受付未定")],
     [
       "ambiguous heading",
@@ -130,6 +129,15 @@ describe("Vpass east", () => {
     expect(fetcher).not.toHaveBeenCalled();
     await expect(adapter.acquire(east)).resolves.toEqual([]);
     expect(fetcher).toHaveBeenCalledWith(east, east.canonicalUrl);
+  });
+  it("accepts a closed-only page whose もっと見る has no URL as complete", async () => {
+    // Decision of 2026-12-22 (論点C): a URL-less "もっと見る" only reveals rows
+    // already in the HTML, so it means no continuation, without conditions.
+    const fetcher = fixture(closed + "<button>もっと見る</button>");
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   // Synthetic contract test only. These dates are NOT in the HTML evidence.
@@ -394,7 +402,6 @@ describe("Vpass continuation and publication evidence", () => {
       1,
     ],
     ["outside detail", [offer(1).replace("detail/1", "/other/")], 1],
-    ["missing href", [offer(1) + "<button>もっと見る</button>"], 1],
   ] as const)("fails closed on %s", async (_, list, count) => {
     const fetcher = pages([...list]);
     await expect(
@@ -402,6 +409,35 @@ describe("Vpass continuation and publication evidence", () => {
     ).rejects.toThrow(SourceParseFailure);
     expect(fetcher).toHaveBeenCalledTimes(count);
   });
+  it.each([
+    ["a button", "<button>もっと見る</button>"],
+    [
+      "the live div",
+      '<div class="golink listmore">もっと見る <img src="/x.svg" alt=""></div>',
+    ],
+    ["a link without href", "<a>もっと見る</a>"],
+  ])(
+    "accepts open rows beside a もっと見る without a URL (%s) and fetches their details",
+    async (_, control) => {
+      // Decision of 2026-12-22 (論点C): the URL-less control is display-only,
+      // so every row on the first page is imported and no further listing
+      // page is requested.
+      const fetcher = pages([offer(1) + offer(2) + control]);
+      const result = await createVpassTicketAdapter(fetcher).acquire(east);
+      expect(result).toHaveLength(2);
+      expect(result).toMatchObject([
+        { proposal: { displayName: "東京宝塚劇場 宙組 プラン1 [東京]" } },
+        { proposal: { displayName: "東京宝塚劇場 宙組 プラン2 [東京]" } },
+      ]);
+      // One listing request plus one detail request per open row.
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(fetcher.mock.calls.map(([, url]) => url)).toEqual([
+        east.canonicalUrl,
+        new URL("detail/1", east.canonicalUrl).href,
+        new URL("detail/2", east.canonicalUrl).href,
+      ]);
+    },
+  );
   it.each([
     ["ambiguous cross-year deadline", "01月04日", crossYearDetail],
     ["two years", "01月16日", detail],
@@ -526,26 +562,48 @@ describe("Vpass east archived whole page", () => {
     expect(() => readVpassListing(html)).toThrow(SourceParseFailure);
   });
 
-  it("fails closed on the archived page after one request and logs only a diagnostic", async () => {
+  it("accepts the archived page as complete after one request", async () => {
+    // Decision of 2026-12-22 (論点C): the URL-less "もっと見る" only reveals
+    // rows already in this HTML, so the whole page is the whole listing.
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const fetcher = rawFixture(ARCHIVED_PAGE);
+    // All 20 rows are read and validated; every row is closed, so no detail
+    // page is requested and no candidate is produced.
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(east),
+    ).resolves.toEqual([]);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(east, east.canonicalUrl);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("validates the archived rows beyond the first ten shown before もっと見る", async () => {
+    // The browser shows 10 rows until "もっと見る" is pressed; the 20th row is
+    // still read, so an ambiguous region there fails the page at the row stage.
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const last = ARCHIVED_PAGE.lastIndexOf("[東京]</h3>");
+    expect(last).toBeGreaterThan(-1);
+    const mutated =
+      ARCHIVED_PAGE.slice(0, last) +
+      "[未定]</h3>" +
+      ARCHIVED_PAGE.slice(last + "[東京]</h3>".length);
+    const fetcher = rawFixture(mutated);
     await expect(
       createVpassTicketAdapter(fetcher).acquire(east),
     ).rejects.toMatchObject({
       name: "SourceParseFailure",
       canonicalUrl: east.canonicalUrl,
     });
-    // All 20 rows pass validation before the URL-less continuation fails.
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledTimes(1);
     expect(log).toHaveBeenCalledWith("Vpass page could not be read", {
       sourceId: east.id,
-      stage: "continuation",
+      stage: "row",
       ordinal: 1,
       reason: "unsupported_format",
+      // "[未定]" has the same UTF-8 length as "[東京]".
       bytes: 38146,
-      contentHash:
-        "85a3e68fed530f68089c22991d8b57bba38205a975e6cf6ac9e58ea76f0a8caa",
+      contentHash: createHash("sha256").update(mutated).digest("hex"),
       mains: 1,
       articles: 20,
       rows: 20,

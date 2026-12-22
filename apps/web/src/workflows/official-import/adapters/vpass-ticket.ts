@@ -190,8 +190,9 @@ export function readVpassListing(html: string) {
     besideRows.join("") !== (moreCount === 1 ? "もっと見る" : "")
   )
     throw new SourceParseFailure();
-  // The live control is a script-driven `div` without a URL; only an `a` with
-  // an `href` yields a continuation the adapter can follow.
+  // The live control is a script-driven `div` without a URL that only reveals
+  // rows already present in this HTML; only an `a` with an `href` yields a
+  // continuation the adapter follows (`nextHref` is null otherwise).
   const more = descendants(
     main,
     (node) =>
@@ -594,7 +595,12 @@ async function loadListing(
             }
             rows.push(row);
           }
-          if (!listing.hasMore) return null;
+          // A "もっと見る" control without a URL is display-only: the live
+          // control only reveals rows already in this HTML and fetches
+          // nothing (observed in a browser on 2026-12-21), so the page is
+          // complete and has no continuation (decision of 2026-12-22, 論点C).
+          // Only a control with an `href` is followed.
+          if (!listing.hasMore || listing.nextHref === null) return null;
           stage = "continuation";
           const url = allowedLink(source, current.url, listing.nextHref);
           if (visited.size >= MAX_LIST_PAGES)

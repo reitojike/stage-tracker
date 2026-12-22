@@ -15,6 +15,7 @@ import {
   listEventCatalogInRange,
   listEventClassificationsByIds,
   listGroupsByIds,
+  listUpcomingEventCatalog,
 } from "./catalog";
 
 const SUPABASE_URL = "https://example-project.supabase.test";
@@ -150,6 +151,164 @@ describe("listEventCatalogInRange", () => {
     );
 
     const result = await listEventCatalogInRange(createTestClient(), range);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe("permission-denied");
+    }
+  });
+});
+
+describe("listUpcomingEventCatalog", () => {
+  const today = tokyoCalendarDateSchema.parse("2026-03-15");
+
+  it("queries ends_on >= today ordered by starts_on asc and maps summary rows", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("ends_on")).toBe("gte.2026-03-15");
+        expect(url.searchParams.get("order")).toBe(
+          "starts_on.asc,ends_on.asc,id.asc",
+        );
+        expect(url.searchParams.get("select")).not.toContain(
+          "event_occurrences",
+        );
+        return HttpResponse.json(
+          [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              owner_id: "22222222-2222-4222-8222-222222222222",
+              title: "開催中の公演",
+              venue: "東京宝塚劇場",
+              source_url: null,
+              memo: null,
+              starts_on: "2026-03-01",
+              ends_on: "2026-03-20",
+              canceled_at: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+              genres: {
+                id: "33333333-3333-4333-8333-333333333333",
+                key: "takarazuka",
+                display_name: "宝塚",
+                sort_order: 1,
+              },
+              event_groups: [
+                { group_id: "44444444-4444-4444-8444-444444444444" },
+              ],
+            },
+          ],
+          { status: 200, headers: { "content-range": "0-0/1" } },
+        );
+      }),
+    );
+
+    const result = await listUpcomingEventCatalog(createTestClient(), today);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toHaveLength(1);
+      expect(result.value[0]?.event.title).toBe("開催中の公演");
+      expect(result.value[0]?.occurrences).toEqual([]);
+      expect(result.value[0]?.classification.genre?.key).toBe("takarazuka");
+      expect(result.value[0]?.classification.groupIds).toEqual([
+        "44444444-4444-4444-8444-444444444444",
+      ]);
+    }
+  });
+
+  it("returns an empty array on 0-row success", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json([], {
+          status: 200,
+          headers: { "content-range": "*/0" },
+        }),
+      ),
+    );
+
+    const result = await listUpcomingEventCatalog(createTestClient(), today);
+
+    expect(result).toEqual({ ok: true, value: [] });
+  });
+
+  it("pages through more than PAGE_SIZE (500) upcoming events without silent truncation", async () => {
+    let requestCount = 0;
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        requestCount += 1;
+        const url = new URL(request.url);
+        const offset = url.searchParams.get("offset");
+        if (offset === "0") {
+          const rows = Array.from({ length: 500 }, (_, i) => ({
+            id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+            owner_id: "22222222-2222-4222-8222-222222222222",
+            title: `公演 ${i}`,
+            venue: null,
+            source_url: null,
+            memo: null,
+            starts_on: "2026-04-01",
+            ends_on: "2026-04-01",
+            canceled_at: null,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+            genres: null,
+            event_groups: [],
+          }));
+          return HttpResponse.json(rows, {
+            status: 200,
+            headers: { "content-range": "0-499/501" },
+          });
+        }
+        return HttpResponse.json(
+          [
+            {
+              id: "11111111-1111-4111-8111-111111111111",
+              owner_id: "22222222-2222-4222-8222-222222222222",
+              title: "最後の公演",
+              venue: null,
+              source_url: null,
+              memo: null,
+              starts_on: "2026-12-01",
+              ends_on: "2026-12-01",
+              canceled_at: null,
+              created_at: "2026-01-01T00:00:00Z",
+              updated_at: "2026-01-01T00:00:00Z",
+              genres: null,
+              event_groups: [],
+            },
+          ],
+          { status: 200, headers: { "content-range": "500-500/501" } },
+        );
+      }),
+    );
+
+    const result = await listUpcomingEventCatalog(createTestClient(), today);
+
+    expect(requestCount).toBe(2);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toHaveLength(501);
+      expect(result.value.at(-1)?.event.title).toBe("最後の公演");
+    }
+  });
+
+  it("classifies a permission-denied response as permission-denied", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, () =>
+        HttpResponse.json(
+          {
+            message: "permission denied",
+            details: "",
+            hint: "",
+            code: "42501",
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+
+    const result = await listUpcomingEventCatalog(createTestClient(), today);
 
     expect(result.ok).toBe(false);
     if (!result.ok) {

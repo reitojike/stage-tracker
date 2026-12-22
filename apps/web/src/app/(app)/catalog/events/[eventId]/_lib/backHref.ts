@@ -2,8 +2,16 @@ export type CatalogSearchParams = Record<string, string | string[] | undefined>;
 
 function buildCatalogContextQuery(searchParams: CatalogSearchParams): string {
   const params = new URLSearchParams();
+  const mode = searchParams.mode;
+  const q = searchParams.q;
   const month = searchParams.month;
   const date = searchParams.date;
+  if (mode === "list" || mode === "calendar") {
+    params.set("mode", mode);
+  }
+  if (typeof q === "string" && q.trim().length > 0) {
+    params.set("q", q.trim());
+  }
   if (typeof month === "string" && month.length > 0) {
     params.set("month", month);
   }

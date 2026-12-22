@@ -38,7 +38,12 @@ export interface OfficialSourceDefinition {
   readonly scheduledEnabled: boolean;
   readonly shadow: true;
   readonly policyState: SourcePolicyState;
-  /** Default cadence for all sources is weekly (Saturday 07:00 JST). */
+  /**
+   * Standing default for all sources is weekly (Saturday 07:00 JST).
+   * Since 2026-12-22, every scheduled source temporarily runs daily
+   * (07:00 JST) until ingestion stabilizes; revert to weekly after 7
+   * consecutive clean days or once 2027-01-09 has passed.
+   */
   readonly fetchCadenceHint: FetchCadenceHint;
 }
 
@@ -55,7 +60,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.takarazuka.revue",
@@ -69,7 +74,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.cynhn.calendar",
@@ -88,7 +93,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.meme-tokyo.calendar",
@@ -102,7 +107,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.kyurushite.schedule",
@@ -121,7 +126,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.chumtoto.schedule",
@@ -140,7 +145,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.sayostay.schedule",
@@ -160,7 +165,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.arcana-project.calendar",
@@ -174,7 +179,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "event.pupa.schedule",
@@ -197,7 +202,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.shochiku.schedule",
@@ -221,7 +226,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.takarazuka.revue-general-sale",
@@ -249,7 +254,7 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     scheduledEnabled: true,
     shadow: true,
     policyState: "approved",
-    fetchCadenceHint: "weekly",
+    fetchCadenceHint: "daily",
   },
   {
     id: "ticket.vpass.takarazuka-east",
