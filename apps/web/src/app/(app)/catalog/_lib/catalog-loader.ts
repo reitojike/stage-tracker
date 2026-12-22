@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 import type { Group, GroupId, TokyoCalendarDate } from "@stage-tracker/domain";
 import {
   listCatalogGenres,
@@ -30,7 +29,7 @@ import {
  */
 
 export async function loadCatalogEvents(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   range: TokyoCalendarDateRange,
 ): Promise<BlockState<readonly EventCatalogEntry[]>> {
   const result = await listEventCatalogInRange(supabase, range);
@@ -42,7 +41,7 @@ export async function loadCatalogEvents(
 }
 
 export async function loadCatalogUpcomingEvents(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   today: TokyoCalendarDate,
 ): Promise<BlockState<readonly EventCatalogEntry[]>> {
   const result = await listUpcomingEventCatalog(supabase, today);
@@ -77,7 +76,7 @@ export type CatalogGroupNamesResult =
  * `docs/ux-ui.md`「読み込み失敗をデータなしにしない」）。
  */
 export async function loadCatalogEntryGroupNames(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   entries: readonly EventCatalogEntry[],
 ): Promise<CatalogGroupNamesResult> {
   const ids = [
@@ -126,7 +125,7 @@ export type CatalogFilterOptionsResult =
  * 読む。facet を持たない genre は追加の読み取りを発生させない。
  */
 export async function loadCatalogFilterOptions(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
 ): Promise<CatalogFilterOptionsResult> {
   const genresResult = await listCatalogGenres(supabase);
   if (!genresResult.ok) {

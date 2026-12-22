@@ -1,6 +1,5 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 import type { EventClassification, EventId } from "@stage-tracker/domain";
-import type { Database } from "@/lib/data/database.types";
 import { listEventClassificationsByIds, toReadErrorVariant } from "@/lib/data";
 import {
   isCatalogFilterSelectionActive,
@@ -41,7 +40,7 @@ export type TicketEventClassification = Pick<
 >;
 
 export async function loadTicketClassificationFilter(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   eventIds: readonly EventId[],
 ): Promise<TicketClassificationFilterResult> {
   const uniqueEventIds = [...new Set(eventIds)];

@@ -1,8 +1,8 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { tokyoCalendarDateSchema } from "@stage-tracker/domain";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
+import { createTestSupabaseClient } from "@/test/supabase-client";
 import { server } from "@/test/msw/server";
 import {
   eventClassificationSchema,
@@ -22,10 +22,8 @@ import type { EventCatalogEntry } from "@/lib/data";
 const SUPABASE_URL = "https://example-project.supabase.test";
 const REST_URL = `${SUPABASE_URL}/rest/v1`;
 
-function createTestClient(): SupabaseClient<Database> {
-  return createClient<Database>(SUPABASE_URL, "anon-key", {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+function createTestClient(): AppSupabaseClient {
+  return createTestSupabaseClient(SUPABASE_URL);
 }
 
 afterEach(() => {

@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 import {
   buildTicketOpportunityTimelineRows,
   deriveCatalogFreshness,
@@ -56,7 +55,7 @@ export interface TicketsTimelineState {
 }
 
 export async function loadTicketsTimeline(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   now: ScreenNow,
 ): Promise<BlockState<TicketsTimelineState>> {
   return classifyBlock1(
