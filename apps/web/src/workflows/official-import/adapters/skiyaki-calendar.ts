@@ -445,9 +445,22 @@ function bracketVenue(text: string): string | null {
 }
 
 /**
+ * Where a bare `日時：` / `日程：` / `開催日時：` section ends: at the next
+ * `label：` that is not a doors/start clock label (`会場：`, `時間：`, …).
+ * A label never starts with a digit, so a clock such as ` 18:00` does not
+ * end the section.
+ */
+const NEXT_NON_CLOCK_LABEL =
+  "\\s(?!OPEN|START|開場|開演|午前|午後)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
+
+/**
  * Labelled schedule sections of the detail body. 【…】 and ■… sections end
  * at the next section marker; the bare `時刻：` / `時間：` labels are capped
  * so trailing prose (ticket schedules, notices) stays out of the section.
+ * The bare `日時：` / `日程：` / `開催日時：` labels are read too, so the day
+ * they state is checked against the event's range like a 【日時】 section's;
+ * they also end at the next non-clock label. A section read twice (`■ 日時：`)
+ * yields the same day and times, which the caller deduplicates.
  */
 function scheduleBlocks(text: string): string[] {
   const blocks: string[] = [];
@@ -463,6 +476,13 @@ function scheduleBlocks(text: string): string[] {
     /(?:^|\s)(?:時刻|時間)\s*[：:]\s*([^【■]{0,120})/gu,
   ))
     blocks.push(match[1] ?? "");
+  for (const match of text.matchAll(
+    new RegExp(
+      `(?:^|\\s)(?:開催日時|日時|日程)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
+      "giu",
+    ),
+  ))
+    blocks.push(match[1] ?? "");
   return blocks;
 }
 
@@ -471,7 +491,8 @@ function scheduleBlocks(text: string): string[] {
  * range. Returns the date, null when the block states no date at all, and
  * "outside" when it cannot be pinned to one day inside the range: a stated
  * date (with or without the year) that falls outside the range, dates that
- * point at more than one day, or a date opening a period (`12月18日〜`). The
+ * point at more than one day, a date opening a period (`12月18日〜`), or a
+ * date listed with another day that omits the month (`12月18日・19日`). The
  * block then describes something else, and it must not produce an
  * occurrence.
  */
@@ -487,6 +508,14 @@ function blockDate(
   )) {
     const rest = block.slice(match.index + match[0].length);
     if (/^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[〜~～\-－–]|から)/u.test(rest))
+      return "outside";
+    // `18日・19日` lists another day whose month (and year) are left out;
+    // the regex above cannot see that day, so the list itself is refused.
+    if (
+      /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}\s*日/u.test(
+        rest,
+      )
+    )
       return "outside";
     const year = match[1] ?? match[4];
     const candidates =
