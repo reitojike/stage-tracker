@@ -120,12 +120,22 @@ describe("Vpass east", () => {
       createVpassTicketAdapter(fixture(html)).acquire(east),
     ).rejects.toMatchObject({ canonicalUrl: east.canonicalUrl });
   });
-  it("skips closed entries and never fetches west", async () => {
+  it("skips closed entries and never fetches a non-Vpass source", async () => {
+    // West is supported since Issue 1194 (see "Vpass west" below); any
+    // other source is still refused before a request.
     const fetcher = fixture(closed);
     const adapter = createVpassTicketAdapter(fetcher);
-    await expect(adapter.acquire(source("west"))).rejects.toThrow(
+    const other = getOfficialSource("event.kabuki-bito.schedule");
+    if (!other) throw new Error("Missing non-Vpass source");
+    await expect(adapter.acquire(other)).rejects.toThrow(
       ProviderUnavailableFailure,
     );
+    await expect(
+      adapter.acquire({
+        ...east,
+        canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-west/",
+      }),
+    ).rejects.toThrow(ProviderUnavailableFailure);
     expect(fetcher).not.toHaveBeenCalled();
     await expect(adapter.acquire(east)).resolves.toEqual([]);
     expect(fetcher).toHaveBeenCalledWith(east, east.canonicalUrl);
@@ -998,5 +1008,190 @@ describe("Vpass east archived detail page", () => {
       rows: 0,
     });
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/vpassticket|<|■/u);
+  });
+});
+
+/**
+ * Vpass west (Issue 1194). Synthetic pages only: the listing and detail
+ * markup copies the DOM shape of the east evidence above (no west page HTML
+ * is committed), with west headings, regions and venues. These titles and
+ * dates are NOT in any HTML evidence.
+ */
+describe("Vpass west", () => {
+  const west = source("west");
+  const westHeading = "■宝塚大劇場 花組 貸切公演 [兵庫]";
+  const westStatus = "エントリー受付中：03月05日まで";
+  const westDetail = detailPage({
+    title: "花組 貸切公演",
+    venue: "宝塚大劇場",
+    startsOn: "2027-04-14",
+    endsOn: "2027-04-25",
+    startYearShown: true,
+  })
+    .replace("[東京]", "[兵庫]")
+    .replace("エントリー受付中：12月16日まで", westStatus);
+  /** West category page in the shape of the east listing page. */
+  function westPage(main: string) {
+    return page(main).replaceAll("東日本", "西日本");
+  }
+  function westPages(list: string[], body = westDetail) {
+    return vi.fn(async (_source: typeof west, url: string) => {
+      const parsed = new URL(url);
+      const html = /^\/\d+\/$/u.test(parsed.pathname)
+        ? body
+        : parsed.pathname === "/category/takarazuka-west/"
+          ? westPage(
+              list[Number(parsed.searchParams.get("page") ?? 1) - 1] ?? "",
+            )
+          : null;
+      if (html === null) throw new Error(`unexpected request ${url}`);
+      return {
+        url,
+        body: html,
+        observedAt: "2026-12-22T00:00:00Z",
+        contentHash: createHash("sha256").update(html).digest("hex"),
+        etag: null,
+        lastModified: null,
+      };
+    });
+  }
+  const westOpen = item(
+    [westStatus, "貸切公演"],
+    westHeading,
+    ["©宝塚歌劇"],
+    "/280001/",
+  );
+  const westClosed = item(
+    ["受付終了"],
+    "■梅田芸術劇場メインホール 星組公演 [大阪]",
+    ["©宝塚歌劇"],
+    "/280002/",
+  );
+
+  it("keeps the west source on hold with the east detail-page scope", () => {
+    expect(west).toMatchObject({
+      canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-west/",
+      allowedPathPrefixes: ["/category/takarazuka-west/"],
+      enabled: false,
+      scheduledEnabled: false,
+      shadow: true,
+      policyState: "hold",
+    });
+    expect(west.allowedPathPatterns?.map(String)).toEqual(
+      east.allowedPathPatterns?.map(String),
+    );
+  });
+
+  it("reads the west listing rows", () => {
+    const { rows, hasMore } = readVpassListing(westPage(westOpen + westClosed));
+    expect(hasMore).toBe(false);
+    expect(rows).toEqual([
+      {
+        heading: westHeading,
+        status: westStatus,
+        notes: ["貸切公演", "©宝塚歌劇"],
+        detailHref: "/280001/",
+      },
+      {
+        heading: "■梅田芸術劇場メインホール 星組公演 [大阪]",
+        status: "受付終了",
+        notes: ["©宝塚歌劇"],
+        detailHref: "/280002/",
+      },
+    ]);
+  });
+
+  it("reads venue, year-prefixed period and deadline year from a west detail", () => {
+    expect(
+      readVpassDetail(westDetail, { heading: westHeading, status: westStatus }),
+    ).toEqual({
+      title: "花組 貸切公演",
+      venue: "宝塚大劇場",
+      startsOn: "2027-04-14",
+      endsOn: "2027-04-25",
+      deadlineYear: 2027,
+    });
+  });
+
+  it("turns an open west offer into one draft keyed vpass:west:", async () => {
+    const fetcher = westPages([westOpen + westClosed]);
+    const drafts = await createVpassTicketAdapter(fetcher).acquire(west);
+    // Listing plus the open row's detail; the closed row is not fetched.
+    expect(fetcher.mock.calls.map(([, url]) => String(url))).toEqual([
+      west.canonicalUrl,
+      "https://www.vpassticket.jp/280001/",
+    ]);
+    expect(drafts).toHaveLength(1);
+    const draft = drafts[0];
+    const id = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "花組 貸切公演",
+          "宝塚大劇場",
+          "2027-04-14",
+          "2027-04-25",
+          westHeading,
+          "2027-03-05",
+        ]),
+      )
+      .digest("hex");
+    expect(draft).toMatchObject({
+      canonicalUrl: west.canonicalUrl,
+      officialExternalId: `vpass:west:${id}`,
+      eventReference: {
+        title: "花組 貸切公演",
+        venue: "宝塚大劇場",
+        startsOn: "2027-04-14",
+        endsOn: "2027-04-25",
+      },
+      proposal: {
+        sourceKey: `vpass:west:${id}`,
+        eventSourceKey: `unresolved:vpass:west:${id}`,
+        displayName: westHeading.slice(1),
+        sourceUrl: west.canonicalUrl,
+        milestones: [
+          { type: "application_close", precision: "date", date: "2027-03-05" },
+        ],
+      },
+    });
+  });
+
+  it("keeps east keys under vpass:east: for the same offer", async () => {
+    const eastHeading = "■宝塚大劇場 花組 貸切公演 [兵庫]";
+    const fetcher = pages(
+      [item([westStatus], eastHeading, [], "/280001/")],
+      westDetail,
+    );
+    const [eastDraft] = await createVpassTicketAdapter(fetcher).acquire(east);
+    const [westDraft] = await createVpassTicketAdapter(
+      westPages([westOpen]),
+    ).acquire(west);
+    expect(eastDraft?.officialExternalId).toMatch(/^vpass:east:[0-9a-f]{64}$/u);
+    expect(westDraft?.officialExternalId).toMatch(/^vpass:west:[0-9a-f]{64}$/u);
+    // Same offer, same hash: only the region prefix differs.
+    expect(eastDraft?.officialExternalId?.slice("vpass:east:".length)).toBe(
+      westDraft?.officialExternalId?.slice("vpass:west:".length),
+    );
+  });
+
+  it.each(["/category/takarazuka-east/280001/", "/280001", "/280001/extra/"])(
+    "does not fetch a west detail linked to %s",
+    async (href) => {
+      const fetcher = westPages([westOpen.replace("/280001/", href)]);
+      await expect(
+        createVpassTicketAdapter(fetcher).acquire(west),
+      ).rejects.toThrow(SourceParseFailure);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("rejects a west detail whose region does not match the listing", async () => {
+    const fetcher = westPages(
+      [westOpen],
+      westDetail.replace("[兵庫]", "[大阪]"),
+    );
+    await expect(
+      createVpassTicketAdapter(fetcher).acquire(west),
+    ).rejects.toThrow(SourceParseFailure);
   });
 });

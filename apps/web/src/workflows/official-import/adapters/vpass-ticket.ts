@@ -663,14 +663,46 @@ async function loadListing(
   };
 }
 
+/**
+ * The Takarazuka categories (east and west) are read by the same listing and
+ * detail parsers and differ only in their category path and source-key
+ * prefix. The page evidence above is from east; west is expected to use the
+ * same site templates, which its shadow trial confirms (Issue 1194).
+ */
+const VPASS_REGIONS = new Map<string, "east" | "west">([
+  ["ticket.vpass.takarazuka-east", "east"],
+  ["ticket.vpass.takarazuka-west", "west"],
+]);
+
+/**
+ * Region of a Vpass source, derived from its id and checked against the
+ * category path of its listing URL. Unknown sources are not supported.
+ */
+export function vpassRegion(source: OfficialSourceDefinition) {
+  const region = VPASS_REGIONS.get(source.id);
+  if (region === undefined) throw new ProviderUnavailableFailure();
+  const categoryPath = `/category/takarazuka-${region}/`;
+  let listing: URL;
+  try {
+    listing = new URL(source.canonicalUrl);
+  } catch {
+    throw new ProviderUnavailableFailure();
+  }
+  if (
+    listing.pathname !== categoryPath ||
+    !source.allowedPathPrefixes.includes(categoryPath)
+  )
+    throw new ProviderUnavailableFailure();
+  return { region, categoryPath, sourceKeyPrefix: `vpass:${region}:` };
+}
+
 export function createVpassTicketAdapter(
   fetcher: OfficialHtmlFetcher = fetchOfficialHtml,
   load = loadListing,
 ): OfficialSourceAdapter {
   return {
     async acquire(source) {
-      if (source.id !== "ticket.vpass.takarazuka-east")
-        throw new ProviderUnavailableFailure();
+      const { sourceKeyPrefix } = vpassRegion(source);
       const { document, rows, hasMore } = await load(source, fetcher);
       return withSourceParsePage(document.url, () => {
         if (hasMore || !rows.length) throw new SourceParseFailure();
@@ -706,7 +738,7 @@ export function createVpassTicketAdapter(
               JSON.stringify([title, venue, startsOn, endsOn, heading, date]),
             )
             .digest("hex");
-          const sourceKey = `vpass:east:${id}`;
+          const sourceKey = `${sourceKeyPrefix}${id}`;
           if (seen.has(sourceKey)) throw new SourceParseFailure();
           seen.add(sourceKey);
           drafts.push({

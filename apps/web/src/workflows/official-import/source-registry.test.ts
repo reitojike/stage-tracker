@@ -268,9 +268,7 @@ describe("official source registry", () => {
 
   it("allows Vpass east detail pages at numeric root paths only", () => {
     const east = getOfficialSource("ticket.vpass.takarazuka-east");
-    const west = getOfficialSource("ticket.vpass.takarazuka-west");
-    if (east === null || west === null)
-      throw new Error("test source is missing");
+    if (east === null) throw new Error("test source is missing");
     // The listing scope is unchanged and the source stays on hold.
     expect(
       assertAllowedSourceUrl(
@@ -307,15 +305,47 @@ describe("official source registry", () => {
         OfficialSourceRegistryError,
       );
     }
-    expect(() =>
-      assertAllowedSourceUrl(west, "https://www.vpassticket.jp/270472/"),
-    ).toThrow(OfficialSourceRegistryError);
-    expect(west.allowedPathPatterns).toBeUndefined();
     expect(
       listOfficialSources()
         .filter((source) => source.allowedPathPatterns !== undefined)
         .map((source) => source.id),
-    ).toEqual(["ticket.vpass.takarazuka-east"]);
+    ).toEqual(["ticket.vpass.takarazuka-east", "ticket.vpass.takarazuka-west"]);
+  });
+
+  it("allows Vpass west detail pages in the same numeric root shape, still on hold", () => {
+    // Issue 1194: west shares the east detail-page scope.
+    const west = getOfficialSource("ticket.vpass.takarazuka-west");
+    if (west === null) throw new Error("test source is missing");
+    expect(west).toMatchObject({
+      enabled: false,
+      scheduledEnabled: false,
+      shadow: true,
+      policyState: "hold",
+      allowedPathPrefixes: ["/category/takarazuka-west/"],
+    });
+    expect(
+      assertAllowedSourceUrl(
+        west,
+        "https://www.vpassticket.jp/category/takarazuka-west/?page=2",
+      ),
+    ).toBe("https://www.vpassticket.jp/category/takarazuka-west/?page=2");
+    expect(
+      assertAllowedSourceUrl(west, "https://www.vpassticket.jp/280001/"),
+    ).toBe("https://www.vpassticket.jp/280001/");
+    for (const url of [
+      "https://www.vpassticket.jp/category/takarazuka-east/",
+      "https://www.vpassticket.jp/280001",
+      "https://www.vpassticket.jp/280001/extra/",
+      "https://www.vpassticket.jp/280001a/",
+      "https://www.vpassticket.jp//",
+      "https://www.vpassticket.jp/category/280001/",
+      "http://www.vpassticket.jp/280001/",
+      "https://vpassticket.jp/280001/",
+    ]) {
+      expect(() => assertAllowedSourceUrl(west, url), url).toThrow(
+        OfficialSourceRegistryError,
+      );
+    }
   });
 
   it.each([

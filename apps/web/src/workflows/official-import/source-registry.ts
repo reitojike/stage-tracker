@@ -278,6 +278,9 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-west/",
     allowedOrigin: "https://www.vpassticket.jp",
     allowedPathPrefixes: ["/category/takarazuka-west/"],
+    // Same shared detail-page shape as the east source: numeric paths
+    // directly under the document root.
+    allowedPathPatterns: [/^\/\d+\/$/u],
     adapter: "http_html",
     extractor: "ticket_foundation",
     domainKind: "ticket_opportunity",
