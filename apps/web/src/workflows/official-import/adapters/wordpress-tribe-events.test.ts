@@ -358,4 +358,438 @@ describe("WordPress Tribe Events family adapter", () => {
     );
     await expect(adapter.acquire(kyurushite)).rejects.toThrow();
   });
+
+  describe("detail-page body enrichment for all-day events", () => {
+    const acquireWith = async (changed: Record<string, unknown>) => {
+      const adapter = createWordpressTribeEventsAdapter(async (_source, url) =>
+        document(url, {
+          events: [{ ...event(kyurushite.allowedOrigin, 1368), ...changed }],
+          total: 1,
+          total_pages: 1,
+        }),
+      );
+      const [draft] = await adapter.acquire(kyurushite);
+      if (draft?.candidateKind !== "event")
+        throw new Error("event draft missing");
+      return draft;
+    };
+
+    it("creates an occurrence from the body overview (Idol Xmas Fes 2026 shape)", async () => {
+      const draft = await acquireWith({
+        start_date: "2026-12-24 00:00:00",
+        end_date: "2026-12-24 23:59:59",
+        venue: { venue: "横浜アリーナ" },
+        description:
+          "<p>日程：12月24日（木）</p>" +
+          "<p>場所：横浜アリーナ</p>" +
+          "<p>場所：開場13:30/ 開演15:00</p>" +
+          "<p>出演：きゅるりんってしてみて</p>" +
+          "<p>チケット：指定席 ¥6,000円</p>" +
+          "<p>受付期間：9/20(日)19:00～9/27(日)23:59</p>",
+      });
+      expect(draft.proposal).toMatchObject({
+        venue: "横浜アリーナ",
+        startsOn: "2026-12-24",
+        endsOn: "2026-12-24",
+        occurrences: [
+          {
+            doorsAt: "2026-12-24T13:30:00+09:00",
+            startsAt: "2026-12-24T15:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      });
+    });
+
+    it("keeps the event date-only when the body names no performance time", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土）</p><p>場所：Test Hall</p>" +
+          "<p>詳細は後日発表します。</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+      expect(draft.proposal.venue).toBe("Test Hall");
+    });
+
+    it("keeps the event date-only when the body start time is tentative", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Test Hall 開場13:30 開演15:00（予定）</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("keeps the event date-only when the body names two different start times", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Test Hall 開場13:30 開演15:00 開演18:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("never reads a later clock back into an unreadable start label", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 開演未定 終演20:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("still binds a clock written before its label", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 13:30開場／15:00開演</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it.each([
+      "開演15:00/18:00",
+      "開演15:00／18:00",
+      "開演15:00 または18:00",
+      "開演15:00、18:00",
+      "15:00/18:00開演",
+      "開場/開演 13:30/15:00/18:00",
+    ])(
+      "keeps the event date-only when one start label lists several clocks (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it.each([
+      "日程：10月10日（土）／11日（日） 開演15:00",
+      "日程：10月10日（土）/11日（日） 開演15:00",
+      "日程：10/10（土）／10/11（日） 開演15:00",
+    ])(
+      "keeps a multi-day event date-only when the body lists days with a slash (%s)",
+      async (overview) => {
+        const draft = await acquireWith({
+          end_date: "2026-10-11 23:59:59",
+          description: `<p>${overview}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it("does not mistake a slash before a clock for a second day", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土）／15:00開演</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        { doorsAt: null, startsAt: "2026-10-10T15:00:00+09:00", endsAt: null },
+      ]);
+    });
+
+    it.each([
+      "開場13:30 開演15:00（未定）",
+      "開場13:30（未定） 開演15:00",
+      "開場/開演 13:30/15:00（未定）",
+      "開場/開演 13:30（予定）/15:00",
+    ])(
+      "keeps the event date-only when a clock is marked undecided (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it.each([
+      "開場13:30／15:00開演",
+      "開場13:30/15:00開演",
+      "開場13:30 ／ 15:00開演",
+    ])(
+      "binds a clock after a slash to its own label, not to the previous label (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: "2026-10-10T13:30:00+09:00",
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      "開演15:00 / 18:00終演",
+      "開演15:00／18:00終演",
+      "開場13:30 開演15:00 / 18:00終演",
+      "開場/開演 13:30/15:00 / 18:00終演",
+    ])(
+      "does not treat a closing time as an extra start candidate (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） 場所：Test Hall ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: times.includes("13:30")
+              ? "2026-10-10T13:30:00+09:00"
+              : null,
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      ["15:00開演 18:00終演", null],
+      ["15:00開演 18:00終了", null],
+      ["13:30開場 15:00開演", "2026-10-10T13:30:00+09:00"],
+      ["13:30 開場 15:00 開演", "2026-10-10T13:30:00+09:00"],
+      ["13:30開場 15:00開演 18:00終演", "2026-10-10T13:30:00+09:00"],
+      ["開場13:30 開演15:00 終演18:00", "2026-10-10T13:30:00+09:00"],
+      ["開演15:00 終演18:00", null],
+      ["開演15:00 終演", null],
+    ])(
+      "binds each clock to the label written on its own side (%s)",
+      async (times, doorsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          { doorsAt, startsAt: "2026-10-10T15:00:00+09:00", endsAt: null },
+        ]);
+      },
+    );
+
+    it.each([
+      "15:00開演 18:00",
+      "開場13:30 開演",
+      "13:30開場 15:00開演（予定）",
+    ])(
+      "keeps the event date-only when a label run is ambiguous or tentative (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it("reads paired doors and start clocks", async () => {
+      const draft = await acquireWith({
+        description: "<p>日程：10月10日（土） 開場/開演 13:30/15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it("fills a missing API venue from the body and still reads the times", async () => {
+      const draft = await acquireWith({
+        venue: [],
+        description:
+          "<p>日程：10月10日（土） 場所：Body Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.venue).toBe("Body Hall");
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-10T13:30:00+09:00",
+          startsAt: "2026-10-10T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it("never overrides an API venue with the body venue", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月10日（土） 場所：Body Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.venue).toBe("Test Hall");
+      expect(draft.proposal.occurrences).toHaveLength(1);
+    });
+
+    it("places the occurrence on the single body-named day of a multi-day event", async () => {
+      const draft = await acquireWith({
+        end_date: "2026-10-11 23:59:59",
+        description:
+          "<p>日程：10月11日（日） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([
+        {
+          doorsAt: "2026-10-11T13:30:00+09:00",
+          startsAt: "2026-10-11T15:00:00+09:00",
+          endsAt: null,
+        },
+      ]);
+    });
+
+    it("keeps a multi-day event date-only when the body names several days", async () => {
+      const draft = await acquireWith({
+        end_date: "2026-10-11 23:59:59",
+        description:
+          "<p>日程：10月10日（土）・11日（日） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it("keeps the event date-only when the body names a day outside the event", async () => {
+      const draft = await acquireWith({
+        description:
+          "<p>日程：10月12日（月） 場所：Test Hall 開場13:30 開演15:00</p>",
+      });
+      expect(draft.proposal.occurrences).toEqual([]);
+    });
+
+    it.each([
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開演15:00、10月11日（日） 開演15:00",
+      ],
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開場13:30 開演15:00 10月11日（日） 開場13:30 開演15:00",
+      ],
+      ["2026-10-11", "日程：10/10（土） 開演15:00 10/11（日） 開演15:00"],
+      ["2026-10-11", "日程：10月10日（土） 開演15:00 10.11（日） 開演15:00"],
+      [
+        "2026-10-10",
+        "日程：10月10日（土） 開演15:00、10月11日（日） 開演15:00",
+      ],
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開演15:00 ／ 10月11日（日） 開演15:00",
+      ],
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開演15:00</p><p>10月11日（日） 開演15:00",
+      ],
+      ["2026-10-11", "日程：10月10日（土） 開演15:00、11日（日） 開演15:00"],
+      [
+        "2026-10-11",
+        "日程：10月10日（土） 開場13:30 開演15:00 11日（日） 開場13:30 開演15:00",
+      ],
+      ["2026-10-11", "日程：10月10日（土） 開演15:00、11（日） 開演15:00"],
+      ["2026-10-10", "日程：10月10日（土） 開演15:00、11日（日） 開演15:00"],
+    ])(
+      "keeps the event date-only when another day follows the start label (until %s: %s)",
+      async (endsOn, overview) => {
+        const draft = await acquireWith({
+          end_date: `${endsOn} 23:59:59`,
+          description: `<p>${overview}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it.each([
+      "日程：10月10日（土） 開演15:00 場所：渋谷区道玄坂2-14-8",
+      "日程：10月10日（土） 開演15:00、10月10日（土） 終演18:00",
+      "日程：10月10日（土） 開演15:00 ※10日（土）は物販あり",
+    ])(
+      "still reads the overview when nothing after the start label names another day (%s)",
+      async (overview) => {
+        const draft = await acquireWith({ description: `<p>${overview}</p>` });
+        expect(draft.proposal.occurrences).toEqual([
+          {
+            doorsAt: null,
+            startsAt: "2026-10-10T15:00:00+09:00",
+            endsAt: null,
+          },
+        ]);
+      },
+    );
+
+    it.each([
+      ["開演15時半", null, "2026-10-10T15:30:00+09:00"],
+      [
+        "開場13時半 開演15時半",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+      ["午後3時半開演", null, "2026-10-10T15:30:00+09:00"],
+      [
+        "開場/開演 13時半/15時半",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+      ["開演15時 半", null, "2026-10-10T15:30:00+09:00"],
+      ["開演15時<span>半</span>", null, "2026-10-10T15:30:00+09:00"],
+      [
+        "開場13時 半 開演15時 半",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+      [
+        "開場/開演 13時<span>半</span>/15時<span>半</span>",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:30:00+09:00",
+      ],
+    ])(
+      "reads 時半 as half past the hour, never as the full hour (%s)",
+      async (times, doorsAt, startsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual(
+          startsAt === null ? [] : [{ doorsAt, startsAt, endsAt: null }],
+        );
+      },
+    );
+
+    it.each([
+      ["午後3:00開演", null, "2026-10-10T15:00:00+09:00"],
+      ["開演 午後3:00", null, "2026-10-10T15:00:00+09:00"],
+      ["開演午後 3：00", null, "2026-10-10T15:00:00+09:00"],
+      ["午前11:00開演", null, "2026-10-10T11:00:00+09:00"],
+      [
+        "開場午前10:30 開演午前11:00",
+        "2026-10-10T10:30:00+09:00",
+        "2026-10-10T11:00:00+09:00",
+      ],
+      [
+        "開場/開演 午後1:30/午後3:00",
+        "2026-10-10T13:30:00+09:00",
+        "2026-10-10T15:00:00+09:00",
+      ],
+      ["午後12:30開演", null, "2026-10-10T12:30:00+09:00"],
+      ["午前12:30開演", null, "2026-10-10T00:30:00+09:00"],
+    ])(
+      "reads 午前/午後 before a colon clock as part of the clock (%s)",
+      async (times, doorsAt, startsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          { doorsAt, startsAt, endsAt: null },
+        ]);
+      },
+    );
+
+    it.each(["3:00午後開演", "開演3:00午後", "開場/開演 1:30/3:00午後"])(
+      "never registers a clock whose 午前/午後 it cannot read (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
+    it("ignores a malformed description instead of failing the scan", async () => {
+      const draft = await acquireWith({ description: 42 });
+      expect(draft.proposal.occurrences).toEqual([]);
+      expect(draft.proposal.venue).toBe("Test Hall");
+    });
+  });
 });
