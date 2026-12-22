@@ -12,6 +12,7 @@ Issue #1029 に基づく外部エージェント（Muse 等）向け「カタロ
 - `GET /api/v1/catalog/events?from=YYYY-MM-DD&to=YYYY-MM-DD`
 - `GET /api/v1/catalog/events/<eventId>`
 - `GET /api/v1/catalog/occurrences/<occurrenceId>`
+- `GET /api/v1/catalog/import-health`
 - `GET /api/v1/catalog/ticket-deadlines`
 
 応答境界:
@@ -33,6 +34,7 @@ REST v1 と同じ読み取りを MCP ツールとしても公開します。REST
   | `list_catalog_events`           | `from`, `to`（必須、`YYYY-MM-DD`、`from <= to`）                                                            | `GET /api/v1/catalog/events`           |
   | `get_catalog_event`             | `eventId`                                                                                                   | `GET /api/v1/catalog/events/<eventId>` |
   | `get_catalog_occurrence`        | `occurrenceId`                                                                                              | `GET /api/v1/catalog/occurrences/<id>` |
+  | `get_import_health`             | なし                                                                                                        | `GET /api/v1/catalog/import-health`    |
   | `list_catalog_ticket_deadlines` | `from`, `to`（任意、`YYYY-MM-DD`）、`includeCanceled`（任意、真偽値・既定 `true`）、`milestoneType`（任意） | `GET /api/v1/catalog/ticket-deadlines` |
 
 - 応答: 成功時はツール結果の text（JSON 文字列）と `structuredContent` に、REST v1 の `200` 応答ボディと同じ JSON（期限の精度 `date` / `datetime` / `window` を含む）が入ります。入力不正・未検出・未設定・読み取り失敗は `isError: true` と REST v1 と同じエラーボディ（`{"error":"invalid_query"}` 等）を返します。
@@ -125,8 +127,8 @@ curl -sS -w "\nHTTP %{http_code}\n" -X POST \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' \
   https://stage-tracker.com/api/mcp
 
-# 5) MCP: 正しいトークン -> 4 ツール（list_catalog_events / get_catalog_event /
-#    get_catalog_occurrence / list_catalog_ticket_deadlines）が返ること
+# 5) MCP: 正しいトークン -> 5 ツール（list_catalog_events / get_catalog_event /
+#    get_catalog_occurrence / list_catalog_ticket_deadlines / get_import_health）が返ること
 #    例: read -rs CATALOG_TOKEN && echo
 curl -sS -X POST \
   -H "Authorization: Bearer ${CATALOG_TOKEN}" \
@@ -207,3 +209,11 @@ unset CATALOG_TOKEN
 上記の公演・締切の一覧 GET と対応する MCP ツールは [共通の検索条件](../../specs/011-catalog-classification-filter/spec.md) を受け付けます。例えば `GET /api/v1/catalog/ticket-deadlines?from=2026-01-01&to=2026-01-31&includeClassifications=true` で候補を取得し、次回から `genreKey`、`groupKey`、`keyword`、`updatedSince` で絞れます。MCP の `includeClassifications` は真偽値です。
 
 本番の警告ログで `Catalog API v1 range exceeded` を検索し、観測期間、操作別（`operation`）の件数と要求日数（`days`）、閾値（`maxDays`、両端込み 366 日）、呼び出し側への影響を記録します。検索語や認証情報は記録しません。締切で片端または両端を省略した取得は日数が定まらず観測対象外です。警告がなくても無指定の利用有無は判断できません。現段階では拒否・切り詰めを行わず、影響確認後に別段階で判断します。
+
+## Muse による週次取り込みの確認
+
+`20261221130000_catalog_import_health.sql` 適用後、Muse は[週次実行](official-source-scheduling.md)（土曜 07:00 JST）の後、土曜 08:00 JST を目安に `get_import_health` または `GET /api/v1/catalog/import-health` を呼びます。
+
+- `sources` の各要素は `sourceId`、`displayName`、直近（手動を含む）の `status`、`finishedAt`、`failureClassification`、その run の確認待ち（pending）の `candidateCount` と保留ページの `heldPageCount`、全履歴の `hasStaleRunning` を返します。未実行は状態・時刻・分類が null、件数は 0 です。取り込み元の追加時はビューの ID・表示名一覧も更新します。
+- `status` が `failed` または `hasStaleRunning` が true なら、Muse は本人に取り込み元、状態、完了時刻、分類、件数、リース異常の有無を知らせます。取得失敗は確認不能として知らせます。詳細は管理画面で確認します。
+- リース期限切れまたは解放済み（期限が NULL）の running は、後続 run が成功しても残っている間は検出します。一時障害のステップリトライ最終超過後も解放済み running が残り得るのは IS-4（#1136）と共通の設計前提です。再試行の合間にも解放され得るため、通知だけで失敗確定や自動再実行はしません。

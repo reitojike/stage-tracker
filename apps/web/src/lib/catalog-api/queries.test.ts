@@ -11,6 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const {
   listClassifications,
+  listCatalogImportHealth,
   getCatalogEventDetail,
   getCatalogOccurrenceDetail,
   listCatalogEventsInRange,
@@ -592,5 +593,40 @@ it("selects distinct used classifications and strips extra fields", async () => 
   );
   expect(query.mock.calls[1]?.[0]).toMatch(
     /select distinct group_id[\s\S]*catalog_api.event_groups/,
+  );
+});
+
+it("reads only import summaries, including failed and stale runs", async () => {
+  const base = {
+    sourceId: "event.cynhn.calendar",
+    displayName: "CYNHN",
+    status: "completed",
+    finishedAt: "2026-12-19T00:00:00.000Z",
+    failureClassification: null,
+    candidateCount: 3,
+    heldPageCount: 2,
+    hasStaleRunning: false,
+  };
+  const rows = [
+    base,
+    {
+      ...base,
+      status: "failed",
+      failureClassification: "source_parse",
+      candidateCount: 0,
+      heldPageCount: 0,
+    },
+    { ...base, status: "running", finishedAt: null, hasStaleRunning: true },
+  ];
+  const query = vi.fn().mockResolvedValue({
+    rows: rows.map((row) => ({
+      ...row,
+      failure_reason: "private",
+      failure_url: "private",
+    })),
+  });
+  expect(await listCatalogImportHealth({ query })).toEqual(rows);
+  expect(query).toHaveBeenCalledWith(
+    expect.stringContaining("from catalog_api.import_health"),
   );
 });

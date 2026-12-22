@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
   return {
     envState,
     getRunner: vi.fn<() => CatalogApiQueryRunner | null>(),
+    health: vi.fn<() => Promise<unknown>>(),
     listEvents: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     getEvent: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     getOccurrence: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/catalog-api/db", () => ({
 }));
 vi.mock("@/lib/catalog-api/queries", () => ({
   listClassifications: () => Promise.resolve({ genres: [], groups: [] }),
+  listCatalogImportHealth: mocks.health,
   listCatalogEventsInRange: (...args: unknown[]) => mocks.listEvents(...args),
   getCatalogEventDetail: (...args: unknown[]) => mocks.getEvent(...args),
   getCatalogOccurrenceDetail: (...args: unknown[]) =>
@@ -276,6 +278,7 @@ function restRequest(path: string, authorization = `Bearer ${TOKEN}`): Request {
 
 function expectNoCatalogReads(): void {
   expect(mocks.getRunner).not.toHaveBeenCalled();
+  expect(mocks.health).not.toHaveBeenCalled();
   expect(mocks.listEvents).not.toHaveBeenCalled();
   expect(mocks.getEvent).not.toHaveBeenCalled();
   expect(mocks.getOccurrence).not.toHaveBeenCalled();
@@ -289,6 +292,7 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     mocks.envState.STAGE_TRACKER_CATALOG_API_TOKEN_PREVIOUS = undefined;
     mocks.getRunner.mockReset();
     mocks.getRunner.mockReturnValue({ query: vi.fn() });
+    mocks.health.mockReset();
     mocks.listEvents.mockReset();
     mocks.listEvents.mockResolvedValue([
       { ...eventSummary, occurrences: [occurrence] },
@@ -399,7 +403,40 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     expect(mocks.listDeadlines).not.toHaveBeenCalled();
   });
 
-  it("lists exactly the four read-only catalog tools over tools/list", async () => {
+  it("authenticates import health and returns identical REST and MCP summaries", async () => {
+    const { GET: health } = await import("../v1/catalog/import-health/route");
+    const path = "/api/v1/catalog/import-health";
+    expect((await health(restRequest(path, "Bearer invalid"))).status).toBe(
+      401,
+    );
+    expectNoCatalogReads();
+    const sources = [
+      {
+        sourceId: "event.cynhn.calendar",
+        displayName: "CYNHN",
+        status: "running",
+        finishedAt: null,
+        failureClassification: null,
+        candidateCount: 0,
+        heldPageCount: 0,
+        hasStaleRunning: true,
+      },
+    ];
+    mocks.health.mockResolvedValue(sources);
+    const rest = await health(restRequest(path));
+    expect(rest.status).toBe(200);
+    expect(await rest.json()).toEqual({ sources });
+    const mcp = await callTool("get_import_health", {});
+    expect(mcp.structuredContent).toEqual({ sources });
+    expect(JSON.parse(mcp.text)).toEqual({ sources });
+    mocks.getRunner.mockReturnValue(null);
+    expect((await health(restRequest(path))).status).toBe(503);
+    expect((await callTool("get_import_health", {})).structuredContent).toEqual(
+      { error: "not_configured" },
+    );
+  });
+
+  it("lists exactly the five read-only catalog tools over tools/list", async () => {
     const response = await POST(
       mcpRequest("tools/list", {}, `Bearer ${TOKEN}`),
     );
@@ -409,6 +446,7 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "get_catalog_event",
       "get_catalog_occurrence",
+      "get_import_health",
       "list_catalog_events",
       "list_catalog_ticket_deadlines",
     ]);
