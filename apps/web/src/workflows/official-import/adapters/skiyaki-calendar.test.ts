@@ -1202,6 +1202,97 @@ describe("SKIYAKI detail page body", () => {
 
   it.each([
     {
+      name: "a slash date without the year naming another day",
+      body: "<p>日程：12/25 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a slash date listed with a second day",
+      body: "<p>日程：12/7・8 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a dotted date",
+      body: "<p>日程：12.7 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "an undecided date",
+      body: "<p>日程：未定 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a month without its day",
+      body: "<p>【日時】2026年12月 開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "makes no occurrence for a single-day event whose date heading has $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("130", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          startsOn: "2026-12-07",
+          endsOn: "2026-12-07",
+          venue: "Test Hall",
+          occurrences: [],
+        }),
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: "a slash date without the year",
+      body: "<p>日程：12/7 会場：Test Hall 時間：開演19:00</p>",
+    },
+    {
+      name: "a slash date with the year and weekday",
+      body: "<p>日時：2026/12/7(月) 開場18:00／開演19:00</p><p>会場：Test Hall</p>",
+    },
+  ])(
+    "reads a single-day event whose date heading names its own day as $name",
+    async ({ body }) => {
+      const proposals = await acquireWithDetail(
+        "event.cynhn.calendar",
+        december(dayRow("2026-12-07", entry("131", "tag-live", "Live"))),
+        `<div>${body}</div>`,
+      );
+      expect(proposals).toEqual([
+        expect.objectContaining({
+          venue: "Test Hall",
+          occurrences: [
+            expect.objectContaining({
+              startsAt: "2026-12-07T19:00:00+09:00",
+              endsAt: null,
+            }),
+          ],
+        }),
+      ]);
+    },
+  );
+
+  it("places a multi-day event's times on the slash date its heading names", async () => {
+    const proposals = await acquireWithDetail(
+      "event.meme-tokyo.calendar",
+      exhibitRows,
+      `<div><p>日程：12/19(土) 会場：Test Hall 時間：開場18:00 / 開演19:00</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-19T18:00:00+09:00",
+            startsAt: "2026-12-19T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
       name: "a colon heading carrying its own times",
       body: "<p>日時：12月19日(土) 開場18:00 / 開演19:00</p><p>会場：Test Hall</p>",
     },

@@ -453,6 +453,12 @@ function bracketVenue(text: string): string | null {
 const NEXT_NON_CLOCK_LABEL =
   "\\s(?!OPEN|START|開場|開演|午前|午後)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
 
+interface ScheduleBlock {
+  readonly text: string;
+  /** Read under a date heading (日時 / 日程 / 開催日時), not a time label. */
+  readonly dateHeading: boolean;
+}
+
 /**
  * Labelled schedule sections of the detail body. 【…】 and ■… sections end
  * at the next section marker; the bare `時刻：` / `時間：` labels are capped
@@ -462,29 +468,51 @@ const NEXT_NON_CLOCK_LABEL =
  * they also end at the next non-clock label. A section read twice (`■ 日時：`)
  * yields the same day and times, which the caller deduplicates.
  */
-function scheduleBlocks(text: string): string[] {
-  const blocks: string[] = [];
+function scheduleBlocks(text: string): ScheduleBlock[] {
+  const blocks: ScheduleBlock[] = [];
+  const push = (label: string | undefined, value: string | undefined) =>
+    blocks.push({
+      text: value ?? "",
+      dateHeading: label !== undefined && !/^(?:時間|時刻)$/u.test(label),
+    });
+  for (const match of text.matchAll(/【(時間|開催日時|日時|日程)】([^【■]*)/gu))
+    push(match[1], match[2]);
   for (const match of text.matchAll(
-    /【(?:時間|開催日時|日時|日程)】([^【■]*)/gu,
+    /■\s*(開催日時|日時|日程|時間)\s*[：:]?\s*([^■【]*)/gu,
   ))
-    blocks.push(match[1] ?? "");
+    push(match[1], match[2]);
   for (const match of text.matchAll(
-    /■\s*(?:開催日時|日時|日程|時間)\s*[：:]?\s*([^■【]*)/gu,
+    /(?:^|\s)(時刻|時間)\s*[：:]\s*([^【■]{0,120})/gu,
   ))
-    blocks.push(match[1] ?? "");
-  for (const match of text.matchAll(
-    /(?:^|\s)(?:時刻|時間)\s*[：:]\s*([^【■]{0,120})/gu,
-  ))
-    blocks.push(match[1] ?? "");
+    push(match[1], match[2]);
   for (const match of text.matchAll(
     new RegExp(
-      `(?:^|\\s)(?:開催日時|日時|日程)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
+      `(?:^|\\s)(開催日時|日時|日程)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
       "giu",
     ),
   ))
-    blocks.push(match[1] ?? "");
+    push(match[1], match[2]);
   return blocks;
 }
+
+/**
+ * Stated dates a schedule block can resolve: with the year (`2026年12月25日`,
+ * `2026/12/25`, `2026-12-25`), or without it (`12月25日`, `12/25`). A slash
+ * date is never part of a longer slash or digit run, so `2026/12/25` is read
+ * whole and a clock (`19:00`) never matches.
+ */
+const STATED_DATE =
+  /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{4})[-/／](\d{1,2})[-/／](\d{1,2})|(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日|(?<![\d/／.])(\d{1,2})[/／](\d{1,2})(?![\d/／])/gu;
+
+/**
+ * Date-like text left in a date heading once its readable dates are taken
+ * out: a month or day count (`12月`, `25日`), another numeric date shape
+ * (`12.25`, `2026年冬`), or an undecided date (`未定`, `調整中`, `TBA`). A date
+ * heading carrying such text names a day the reader cannot pin down, which
+ * is not the same as a heading that names no day at all.
+ */
+const UNREADABLE_DATE =
+  /\d\s*[年月日]|(?<![\d:：])\d{1,4}\s*[./／．\-－]\s*\d{1,2}(?![\d:：])|未定|調整中|TBA|TBD|COMING\s*SOON/iu;
 
 /**
  * The single day a schedule block points at, resolved against the event's
@@ -492,39 +520,44 @@ function scheduleBlocks(text: string): string[] {
  * "outside" when it cannot be pinned to one day inside the range: a stated
  * date (with or without the year) that falls outside the range, dates that
  * point at more than one day, a date opening a period (`12月18日〜`), or a
- * date listed with another day that omits the month (`12月18日・19日`). The
- * block then describes something else, and it must not produce an
- * occurrence.
+ * date listed with another day that omits the month (`12月18日・19日`,
+ * `12/18・19`), or a date heading whose date-like text cannot be read
+ * (`12.25`, `未定`, …). The block then describes something else, and it must
+ * not produce an occurrence.
  */
 function blockDate(
-  block: string,
+  block: ScheduleBlock,
   startsOn: string,
   endsOn: string,
 ): string | null | "outside" {
   const years = [...new Set([startsOn.slice(0, 4), endsOn.slice(0, 4)])];
   const days = new Set<string>();
-  for (const match of block.matchAll(
-    /(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日/gu,
-  )) {
-    const rest = block.slice(match.index + match[0].length);
+  if (
+    block.dateHeading &&
+    UNREADABLE_DATE.test(block.text.replace(STATED_DATE, " "))
+  )
+    return "outside";
+  for (const match of block.text.matchAll(STATED_DATE)) {
+    const rest = block.text.slice(match.index + match[0].length);
     if (/^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[〜~～\-－–]|から)/u.test(rest))
       return "outside";
-    // `18日・19日` lists another day whose month (and year) are left out;
-    // the regex above cannot see that day, so the list itself is refused.
-    if (
-      /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}\s*日/u.test(
-        rest,
-      )
-    )
-      return "outside";
+    // `18日・19日` (or `12/18・19`) lists another day whose month (and year)
+    // are left out; the regex above cannot see that day, so the list itself
+    // is refused. After a slash date a bare number is such a day too, but a
+    // clock after the separator (`12/18・19:00`) is not.
+    const listed =
+      match[9] === undefined
+        ? /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}\s*日/u
+        : /^\s*(?:[（(][^）)]{0,6}[）)]\s*)?(?:[・、,，&＆/／]|と|及び|および)\s*\d{1,2}(?:\s*日|(?![\d:：]))/u;
+    if (listed.test(rest)) return "outside";
     const year = match[1] ?? match[4];
     const candidates =
       year === undefined
         ? years.map((candidateYear) =>
             calendarDate(
               Number(candidateYear),
-              Number(match[7]),
-              Number(match[8]),
+              Number(match[7] ?? match[9]),
+              Number(match[8] ?? match[10]),
             ),
           )
         : [
@@ -638,7 +671,7 @@ function bodyOccurrences(
   const plain = new Map<string, DetailOccurrence>();
   const labelled = new Map<string, DetailOccurrence>();
   for (const block of blocks) {
-    const parsed = blockOccurrences(block, day);
+    const parsed = blockOccurrences(block.text, day);
     if (parsed === null) return [];
     for (const entry of parsed.plain)
       plain.set(`${entry.doorsAt}|${entry.startsAt}`, entry);
