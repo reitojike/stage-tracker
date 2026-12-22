@@ -481,8 +481,10 @@ type VpassFailureStage = "listing" | "row" | "continuation" | "detail";
  * response, i.e. a 2xx status (after allowed redirects) with a `text/html`
  * Content-Type; anything else is a `SourceFetchFailure`. The log adds what the
  * run record cannot show: which step rejected the page, its size and hash, and
- * how many listing rows the parser saw. It never logs the body or any URL
- * (`safeFailureUrl` intentionally does not admit Vpass pages).
+ * how many listing rows the parser saw. It never logs the body or any URL; the
+ * page locator reaches the run record and shadow-execution's log only through
+ * `safeFailureUrl`, which admits just the registry's listing/detail shapes
+ * (Issue 1186).
  */
 function diagnoseParseFailure<T>(
   source: OfficialSourceDefinition,

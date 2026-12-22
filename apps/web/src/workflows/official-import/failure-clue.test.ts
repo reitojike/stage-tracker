@@ -2,12 +2,144 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SourceParseFailure } from "./acquisition";
-import { createTerminalFailureClue, safeFailureUrl } from "./failure-clue";
-import { requireEnabledShadowSource } from "./source-registry";
+import {
+  createTerminalFailureClue,
+  FAILURE_URL_SHAPES,
+  safeFailureUrl,
+} from "./failure-clue";
+import {
+  getOfficialSource,
+  listOfficialSources,
+  requireEnabledShadowSource,
+  type OfficialSourceDefinition,
+} from "./source-registry";
 const kabuki = requireEnabledShadowSource("event.kabuki-bito.schedule");
+// Vpass sources are on hold (not enabled), but still need a failure shape.
+const sourceById = (id: string): OfficialSourceDefinition => {
+  const source = getOfficialSource(id);
+  if (source === null) throw new Error(`unknown source ${id}`);
+  return source;
+};
+const MIGRATION =
+  "../../supabase/migrations/20261222031500_official_import_failure_clue_all_sources.sql";
 const safe = "https://www.kabuki-bito.jp/theaters/kabukiza/play/986";
+const NEW_SOURCE_CASES: readonly (readonly [string, string, string | null])[] =
+  [
+    [
+      "event.cynhn.calendar",
+      "https://cynhn.com/vertical_calendar/2027/1",
+      "https://cynhn.com/vertical_calendar/2027/1",
+    ],
+    [
+      "event.cynhn.calendar",
+      "https://cynhn.com/contents/123456?utm=x#top",
+      "https://cynhn.com/contents/123456",
+    ],
+    ["event.cynhn.calendar", "https://cynhn.com/news/1", null],
+    ["event.cynhn.calendar", "https://cynhn.com/contents/1/2/3/4", null],
+    [
+      "event.meme-tokyo.calendar",
+      "https://www.memetokyo.com/contents/777",
+      "https://www.memetokyo.com/contents/777",
+    ],
+    [
+      "event.meme-tokyo.calendar",
+      "https://www.memetokyo.com/vertical_calendar/2027/1",
+      null,
+    ],
+    [
+      "event.kyurushite.schedule",
+      "https://www.kyurushite.com/wp-json/tribe/events/v1/events/?page=2",
+      "https://www.kyurushite.com/wp-json/tribe/events/v1/events/",
+    ],
+    [
+      "event.kyurushite.schedule",
+      "https://www.kyurushite.com/event/live-2027/",
+      "https://www.kyurushite.com/event/live-2027/",
+    ],
+    [
+      "event.kyurushite.schedule",
+      "https://www.kyurushite.com/event/%E3%81%82/",
+      null,
+    ],
+    [
+      "event.chumtoto.schedule",
+      "https://chumtoto.jp/wp-json/tribe/events/v1/events",
+      "https://chumtoto.jp/wp-json/tribe/events/v1/events",
+    ],
+    [
+      "event.chumtoto.schedule",
+      "https://www.kyurushite.com/event/live-2027/",
+      null,
+    ],
+    [
+      "event.sayostay.schedule",
+      "https://user-api.bitfan.id/fanclubs/sayostay/schedules?from_date=2027-01-01",
+      "https://user-api.bitfan.id/fanclubs/sayostay/schedules",
+    ],
+    [
+      "event.sayostay.schedule",
+      "https://user-api.bitfan.id/fanclubs/other/schedules",
+      null,
+    ],
+    [
+      "event.arcana-project.calendar",
+      "https://arcana-project.com/contents/98765",
+      "https://arcana-project.com/contents/98765",
+    ],
+    [
+      "event.arcana-project.calendar",
+      "https://arcana-project.com/calendar/2027/1",
+      null,
+    ],
+    [
+      "event.pupa.schedule",
+      "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
+      "https://calendar.google.com/calendar/ical/pupa11music%40gmail.com/public/basic.ics",
+    ],
+    [
+      "event.pupa.schedule",
+      "https://calendar.google.com/calendar/ical/other%40example.test/public/basic.ics",
+      null,
+    ],
+    [
+      "ticket.takarazuka-friends.schedule-pdf",
+      "https://kageki.hankyu.co.jp/friends/pdf/schedule.pdf?v=2",
+      "https://kageki.hankyu.co.jp/friends/pdf/schedule.pdf",
+    ],
+    [
+      "ticket.takarazuka-friends.schedule-pdf",
+      "https://kageki.hankyu.co.jp/sp/revue/index.html",
+      null,
+    ],
+    [
+      "ticket.vpass.takarazuka-east",
+      "https://www.vpassticket.jp/270472/",
+      "https://www.vpassticket.jp/270472/",
+    ],
+    [
+      "ticket.vpass.takarazuka-east",
+      "https://www.vpassticket.jp/category/takarazuka-east/page/2/",
+      "https://www.vpassticket.jp/category/takarazuka-east/page/2/",
+    ],
+    [
+      "ticket.vpass.takarazuka-west",
+      "https://www.vpassticket.jp/270472/",
+      null,
+    ],
+    [
+      "ticket.vpass.takarazuka-west",
+      "https://www.vpassticket.jp/category/takarazuka-west/",
+      "https://www.vpassticket.jp/category/takarazuka-west/",
+    ],
+    [
+      "ticket.vpass.takarazuka-west",
+      "https://www.vpassticket.jp/category/takarazuka-east/",
+      null,
+    ],
+  ];
 describe("bounded terminal clues", () => {
-  it.each([
+  it.each<readonly [string, string, string | null]>([
     ["event.kabuki-bito.schedule", safe, safe],
     [
       "event.kabuki-bito.schedule",
@@ -45,10 +177,9 @@ describe("bounded terminal clues", () => {
       "https://www1.ticket-web-shochiku.com/t/info/schedule.html",
       null,
     ],
+    ...NEW_SOURCE_CASES,
   ])("keeps only source locators %s %s", (id, url, expected) =>
-    expect(safeFailureUrl(requireEnabledShadowSource(id ?? ""), url)).toBe(
-      expected,
-    ),
+    expect(safeFailureUrl(sourceById(id), url)).toBe(expected),
   );
   it.each([
     null,
@@ -105,49 +236,85 @@ describe("bounded terminal clues", () => {
       reason: "unsupported_format",
       url: null,
     }));
-  it("keeps SQL and runtime locator shapes in parity", () => {
-    const sql = readFileSync(
-      resolve(
-        process.cwd(),
-        "../../supabase/migrations/20261011000000_official_import_terminal_failure_clues.sql",
-      ),
-      "utf8",
+  it("defines a failure URL shape for every registry source", () => {
+    const ids = listOfficialSources().map((source) => source.id);
+    expect(ids).toHaveLength(14);
+    expect(Object.keys(FAILURE_URL_SHAPES).sort()).toEqual([...ids].sort());
+    for (const source of listOfficialSources())
+      expect(safeFailureUrl(source, source.canonicalUrl)).toBe(
+        source.canonicalUrl,
+      );
+  });
+  it("keeps SQL CHECK, RPC and runtime locator shapes in parity", () => {
+    const sql = readFileSync(resolve(process.cwd(), MIGRATION), "utf8");
+    const branches = (column: string) =>
+      new Map(
+        [
+          ...sql.matchAll(
+            new RegExp(`^ {6}when '([^']+)' then (${column} ~ .+?)$`, "gm"),
+          ),
+        ].map((match) => [match[1] ?? "", match[2] ?? ""]),
+      );
+    const check = branches("failure_url");
+    const rpc = branches("p_failure_url");
+    expect([...check.keys()].sort()).toEqual(
+      listOfficialSources()
+        .map((source) => source.id)
+        .sort(),
     );
-    const patterns = [...sql.matchAll(/p_failure_url ~ '([^']+)'/g)].flatMap(
-      (match) => (match[1] === undefined ? [] : [new RegExp(match[1])]),
-    );
-    const urls = [
-      safe,
-      "https://www.kabuki-bito.jp/schedule/",
-      "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_west.html",
-      "https://kageki.hankyu.co.jp/sp/revue/2027/example/schedule_tokyo.html",
-      "https://kageki.hankyu.co.jp/sp/revue/2027/example/schedule_other.html",
-      safe + "?private=yes",
-      "https://evil.test/private",
+    for (const [id, shape] of Object.entries(FAILURE_URL_SHAPES)) {
+      const expected = (column: string) =>
+        shape.patterns
+          .map((pattern) => `${column} ~ '${pattern}'`)
+          .join(" or ") +
+        (shape.requiredPrefix === undefined
+          ? ""
+          : ` and ${column} like '${shape.requiredPrefix}%'`);
+      expect(check.get(id), id).toBe(expected("failure_url"));
+      expect(rpc.get(id), id).toBe(expected("p_failure_url"));
+    }
+
+    // Evaluate the SQL text itself against the runtime for a shared corpus.
+    const sqlAllows = (id: string, url: string) => {
+      const expr = check.get(id) ?? "";
+      const patterns = [...expr.matchAll(/failure_url ~ '([^']+)'/g)].map(
+        (match) => new RegExp(match[1] ?? "$^"),
+      );
+      const prefixes = [...expr.matchAll(/failure_url like '([^']+)%'/g)].map(
+        (match) => match[1] ?? "",
+      );
+      return (
+        url.length >= 1 &&
+        url.length <= 2048 &&
+        patterns.some((pattern) => pattern.test(url)) &&
+        prefixes.every((prefix) => url.startsWith(prefix))
+      );
+    };
+    const corpus = [
+      ...new Set([
+        safe,
+        safe + "?private=yes",
+        "https://www.kabuki-bito.jp/schedule/",
+        "https://www1.ticket-web-shochiku.com/t/info/sale_schedule_west.html",
+        "https://kageki.hankyu.co.jp/sp/revue/2027/example/schedule_tokyo.html",
+        "https://kageki.hankyu.co.jp/sp/revue/2027/example/schedule_other.html",
+        "https://kageki.hankyu.co.jp/revue/2027/example/ticket_tokyo.html",
+        "https://evil.test/private",
+        ...listOfficialSources().map((source) => source.canonicalUrl),
+        ...NEW_SOURCE_CASES.map(([, url]) => url),
+      ]),
     ];
-    const positions = [[0], [1, 2], [3], [4]];
-    const ids = [
-      "event.kabuki-bito.schedule",
-      "ticket.shochiku.schedule",
-      "event.takarazuka.revue",
-      "ticket.takarazuka.revue-general-sale",
-    ];
-    expect(patterns).toHaveLength(5);
-    for (const [i, id] of ids.entries())
-      for (const url of urls) {
-        const indices = positions[i] ?? [];
-        const sourcePatterns = patterns.filter((_pattern, index) =>
-          indices.includes(index),
-        );
-        const canonical = safeFailureUrl(requireEnabledShadowSource(id), url);
+    for (const source of listOfficialSources())
+      for (const url of corpus) {
+        const canonical = safeFailureUrl(source, url);
         if (canonical !== null)
-          expect(
-            sourcePatterns.some((pattern) => pattern.test(canonical)),
-          ).toBe(true);
-        const sqlAllowed =
-          sourcePatterns.some((pattern) => pattern.test(url)) &&
-          (i !== 3 || url.startsWith("https://kageki.hankyu.co.jp/sp/revue/"));
-        if (!url.includes("?")) expect(canonical !== null).toBe(sqlAllowed);
+          expect(sqlAllows(source.id, canonical), `${source.id} ${url}`).toBe(
+            true,
+          );
+        if (URL.canParse(url) && new URL(url).href === url && !/[?#]/.test(url))
+          expect(canonical !== null, `${source.id} ${url}`).toBe(
+            sqlAllows(source.id, url),
+          );
       }
   });
 });
