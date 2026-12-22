@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AppSupabaseAuthClient } from "@/lib/supabase/types";
 import { err, ok, userIdSchema, type UserId } from "@stage-tracker/domain";
 import { readError, type ReadResult } from "@/lib/data";
 
@@ -17,9 +17,9 @@ import { readError, type ReadResult } from "@/lib/data";
  * せない").
  */
 export async function requireAuthenticatedUserId(supabase: {
-  auth: Pick<SupabaseClient["auth"], "getUser">;
+  auth: Pick<AppSupabaseAuthClient, "getUser">;
 }): Promise<ReadResult<UserId>> {
-  let userResponse: Awaited<ReturnType<SupabaseClient["auth"]["getUser"]>>;
+  let userResponse: Awaited<ReturnType<AppSupabaseAuthClient["getUser"]>>;
   try {
     userResponse = await supabase.auth.getUser();
   } catch (thrown) {

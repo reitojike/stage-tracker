@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
+import { createTestSupabaseClient } from "@/test/supabase-client";
 import { DEFAULT_CATALOG_FILTER_SELECTION } from "../catalog/_lib/catalog-filters";
 import {
   CLASSIFICATION_FILTER,
@@ -25,10 +25,8 @@ vi.mock("@/lib/data", async (original) => ({
   listEventClassificationsByIds: mocks.classifications,
 }));
 
-const SUPABASE: SupabaseClient<Database> = createClient<Database>(
+const SUPABASE: AppSupabaseClient = createTestSupabaseClient(
   "https://example-project.supabase.test",
-  "anon-key",
-  { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
 const FIXTURE_KEYS = [

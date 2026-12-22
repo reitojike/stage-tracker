@@ -55,6 +55,7 @@ const eslintConfig = defineConfig([
     plugins: { "supabase-access-boundary": supabaseAccessBoundaryPlugin },
     rules: {
       "supabase-access-boundary/no-direct-table-access": "error",
+      "supabase-access-boundary/no-app-infrastructure-type-import": "error",
     },
   },
   {

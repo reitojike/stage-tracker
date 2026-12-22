@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 import {
   deriveCatalogFreshness,
   isTicketOpportunityMilestonePast,
@@ -11,7 +11,6 @@ import {
   listTicketOpportunities,
   type TicketOpportunityDetail,
 } from "@/lib/data";
-import type { Database } from "@/lib/data/database.types";
 import { classifyBlock1 } from "@/app/_lib/read-state";
 import type { ScreenNow } from "@/app/_lib/now";
 
@@ -41,7 +40,7 @@ export interface SelectedTicket {
 
 /** Read the public snapshot before the timeline's bounded date projection. */
 export async function loadSelectedTicket(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   opportunityId: TicketOpportunityId,
   now: ScreenNow,
 ) {
