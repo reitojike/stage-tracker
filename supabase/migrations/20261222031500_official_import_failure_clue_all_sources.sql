@@ -10,8 +10,35 @@
 -- CHECK and the RPC (failure_url vs p_failure_url). failure-clue.test.ts parses
 -- this file and compares it with the runtime allowlist and the registry.
 
-alter table public.official_import_runs
-  drop constraint official_import_runs_failure_url_check;
+-- The previous failure_url CHECK was declared inline on the column, but its
+-- expression also reads failure_phase and source_id, so PostgreSQL stored it as
+-- a table constraint with a generic generated name (not
+-- official_import_runs_failure_url_check). Find it by its definition instead:
+-- it is the only CHECK on this table that applies a regex to failure_url.
+-- official_import_runs_terminal_clues_check also reads failure_url, but only
+-- with IS NULL tests, so it never matches and stays in place.
+do $$
+declare
+  v_names text[];
+begin
+  select array_agg(con.conname::text order by con.conname)
+  into v_names
+  from pg_catalog.pg_constraint as con
+  where con.conrelid = 'public.official_import_runs'::regclass
+    and con.contype = 'c'
+    and pg_catalog.pg_get_constraintdef(con.oid) like '%failure_url ~%';
+
+  if coalesce(pg_catalog.array_length(v_names, 1), 0) <> 1 then
+    raise exception 'expected exactly one failure_url shape CHECK on official_import_runs, found %',
+      coalesce(pg_catalog.array_length(v_names, 1), 0);
+  end if;
+
+  execute pg_catalog.format(
+    'alter table public.official_import_runs drop constraint %I',
+    v_names[1]
+  );
+end;
+$$;
 
 alter table public.official_import_runs
   add constraint official_import_runs_failure_url_check check (failure_url is null or (failure_phase <> 'publication' and (char_length(failure_url) between 1 and 2048 and (case source_id
