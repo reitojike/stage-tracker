@@ -83,7 +83,7 @@ select is(pg_temp.retained('ticket.vpass.takarazuka-east', 'https://www.vpasstic
 select is(pg_temp.retained('ticket.vpass.takarazuka-west', 'https://www.vpassticket.jp/category/takarazuka-west/page/2/'), 'https://www.vpassticket.jp/category/takarazuka-west/page/2/', 'Vpass west listing page');
 
 -- The RPC still normalizes unsupported shapes to NULL.
-select is(pg_temp.retained('ticket.vpass.takarazuka-west', 'https://www.vpassticket.jp/270472/'), null::text, 'detail pattern is east-only like the registry');
+select is(pg_temp.retained('ticket.vpass.takarazuka-west', 'https://www.vpassticket.jp/category/takarazuka-east/'), null::text, 'another source''s listing is discarded');
 select is(pg_temp.retained('event.kyurushite.schedule', 'https://www.kyurushite.com/event/%e3%81%82/'), null::text, 'encoded slug discarded');
 select is(pg_temp.retained('event.cynhn.calendar', 'https://cynhn.com/contents/123456?private=yes'), null::text, 'query discarded');
 select is(pg_temp.retained('event.pupa.schedule', 'https://pupa11.com/schedule/', 'publication'), null::text, 'publication still has no URL');
@@ -91,7 +91,7 @@ select is(pg_temp.retained('event.pupa.schedule', 'https://pupa11.com/schedule/'
 -- Owned direct writes: the CHECK constraint is the second layer.
 select lives_ok($$select pg_temp.direct_fail('event.pupa.schedule', 'https://pupa11.com/schedule/')$$, 'CHECK accepts an allowed shape');
 select lives_ok($$select pg_temp.direct_fail('ticket.vpass.takarazuka-east', 'https://www.vpassticket.jp/270472/')$$, 'CHECK accepts the registry detail pattern');
-select throws_like($$select pg_temp.direct_fail('ticket.vpass.takarazuka-west', 'https://www.vpassticket.jp/270472/')$$, '%official_import_runs_failure_url_check%', 'CHECK rejects another source''s pattern');
+select throws_like($$select pg_temp.direct_fail('ticket.vpass.takarazuka-west', 'https://www.vpassticket.jp/category/takarazuka-east/')$$, '%official_import_runs_failure_url_check%', 'CHECK rejects another source''s pattern');
 select throws_like($$select pg_temp.direct_fail('event.pupa.schedule', 'https://calendar.google.com/calendar/ical/other%40example.test/public/basic.ics')$$, '%official_import_runs_failure_url_check%', 'CHECK rejects another calendar feed');
 select throws_like($$select pg_temp.direct_fail('event.kyurushite.schedule', 'https://www.kyurushite.com/event/%e3%81%82/')$$, '%official_import_runs_failure_url_check%', 'CHECK rejects encoded paths');
 select throws_like($$select pg_temp.direct_fail('ticket.takarazuka-friends.schedule-pdf', 'https://kageki.hankyu.co.jp/friends/pdf/other.pdf')$$, '%official_import_runs_failure_url_check%', 'CHECK rejects a non-registry PDF');
