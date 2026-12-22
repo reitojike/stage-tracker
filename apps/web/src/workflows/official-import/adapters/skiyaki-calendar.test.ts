@@ -1531,6 +1531,74 @@ describe("SKIYAKI detail page body", () => {
     ]);
   });
 
+  it("reads a clock wrapped in an inline element next to the start label outside it", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("139", "tag-live", "Live"))),
+      `<html><body><div><p>会場：Test Hall</p><p>時間：<span>19:00</span>開演</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("reads doors and start clocks split across inline elements", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("140", "tag-live", "Live"))),
+      `<html><body><div><p>時刻：<strong>13:00</strong>開場／<span><b>13:45</b></span>開演</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T13:00:00+09:00",
+            startsAt: "2026-12-07T13:45:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("does not join a clock to a start label in the next block element", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("141", "tag-live", "Live"))),
+      `<html><body><div><p>時間：<span>19:00</span></p><p>開演</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([expect.objectContaining({ occurrences: [] })]);
+  });
+
+  it("reads a bracketed venue split across inline elements as one name", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("142", "tag-live", "Live"))),
+      `<html><body><div><p>【会場】<span>渋谷</span>音楽堂</p><p>【時間】開演19:00</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "渋谷音楽堂",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
   it.each([
     {
       name: "a colon-labelled field in the next paragraph",

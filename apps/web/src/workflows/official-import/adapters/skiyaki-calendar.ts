@@ -480,7 +480,11 @@ function bodyText(html: string): BodyText {
     if (name === "pre") preDepth -= 1;
   };
   visit(body);
-  const joined = parts.join(" ");
+  // Inline elements (`<span>`, `<strong>`, …) render their text flush with
+  // the surrounding text, so parts join without a separator; only the
+  // block boundaries pushed above separate (`時間：<span>19:00</span>開演`
+  // stays `時間：19:00開演`).
+  const joined = parts.join("");
   return {
     flat: joined.replace(/\s+/gu, " ").trim(),
     lines: joined
