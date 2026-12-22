@@ -126,8 +126,6 @@ const VENUE_VALUE =
 const MAX_VENUE_LENGTH = 60;
 const CLOCK_SOURCE = String.raw`\d{1,2}\s*[:：]\s*\d{2}|(?:(?:午前|午後)\s*)?\d{1,2}時(?:\s*\d{1,2}分)?`;
 const CLOCK = new RegExp(`(?<!\\d)(?:${CLOCK_SOURCE})`, "gu");
-const TIME_LABEL =
-  /(?<![A-Za-z])(開場|開演|OPEN|START)(?![A-Za-z])(?:時間|時刻)?/giu;
 /** `（予定）` / `（未定）` right after a clock: the time is not final. */
 const TENTATIVE_SOURCE = String.raw`\s*[)）]?\s*[（(]?\s*(?:予定|未定)\s*[)）]?`;
 /** `開場/開演 13:30/15:00` pairs both labels with two clocks. */
@@ -135,7 +133,8 @@ const PAIRED_TIMES = new RegExp(
   `(?<![A-Za-z])(?:開場|OPEN)\\s*[／/・]\\s*(?:開演|START)(?:時間|時刻)?\\s*[：:]?\\s*(${CLOCK_SOURCE})(${TENTATIVE_SOURCE})?\\s*[／/]\\s*(${CLOCK_SOURCE})(${TENTATIVE_SOURCE})?`,
   "giu",
 );
-const LABEL_TO_CLOCK = /^\s*[：:]?\s*[（(]?\s*/u;
+/** Gap between a label and the clock it may own (`開演：15:00`). */
+const LABEL_TO_CLOCK = /^\s*[：:]?\s*[（(]?\s*$/u;
 const TENTATIVE_AFTER_CLOCK = new RegExp(`^${TENTATIVE_SOURCE}`, "u");
 const ALTERNATIVE_SEPARATOR = String.raw`[／/・,、，＆&|｜]|または|又は|もしくは|(?<![A-Za-z])or(?![A-Za-z])`;
 /**
@@ -154,6 +153,13 @@ const ALTERNATIVE_BEFORE = new RegExp(
 
 /** Labels that can own a clock without being read as doors/start. */
 const OTHER_TIME_LABEL_SOURCE = String.raw`(?:終演|終了|END(?![A-Za-z]))`;
+/** Doors/start labels (group 1) and labels whose clock is never extracted. */
+const TIME_LABEL = new RegExp(
+  `(?<![A-Za-z])(?:(開場|開演|OPEN|START)(?![A-Za-z])|${OTHER_TIME_LABEL_SOURCE})(?:時間|時刻)?`,
+  "giu",
+);
+/** Gap between a clock and the label written after it (`15:00開演`). */
+const CLOCK_TO_LABEL = new RegExp(`^(?:${TENTATIVE_SOURCE})?\\s*$`, "u");
 const ALTERNATIVE_WITH_LABEL = new RegExp(
   `^(?:${TENTATIVE_SOURCE})?\\s*(?:${ALTERNATIVE_SEPARATOR})\\s*(?:${CLOCK_SOURCE})(?:${TENTATIVE_SOURCE})?\\s*[：:]?\\s*(?:開場|開演|OPEN|START|${OTHER_TIME_LABEL_SOURCE})`,
   "iu",
@@ -230,9 +236,88 @@ function clockMinutes(text: string): number | null {
   return clock.hour * 60 + clock.minute;
 }
 
+interface Span {
+  readonly at: number;
+  readonly end: number;
+}
+
 /**
- * Binds each 開場/開演 (OPEN/START) label to the clock right after it
- * (`開場13:30`), or else to an unclaimed clock right before it (`13:30開場`).
+ * Binds labels to clocks inside each run of directly adjacent, alternating
+ * labels and clocks. A run starting with a label reads label→clock
+ * (`開場13:30 開演15:00 終演18:00`); a run starting with a clock reads
+ * clock→label (`13:30開場 15:00開演`, `15:00開演 18:00終演`). When a run
+ * fits neither reading completely (`開演15:00 終演`), the one reading that
+ * still gives every doors/start label a clock wins; a run that stays
+ * ambiguous (`開場13:30 開演`, `15:00開演 18:00`) makes the overview
+ * unreadable (false). A later clock is never read back into an unreadable label
+ * (`開演未定 終演20:00`), because a non-clock word breaks the run.
+ */
+function bindChains<L extends Span & { readonly kind: string }, C extends Span>(
+  text: string,
+  labels: readonly L[],
+  clocks: readonly C[],
+  bound: Map<number, C>,
+): boolean {
+  type Token =
+    | { readonly at: number; readonly end: number; readonly label: number }
+    | { readonly at: number; readonly end: number; readonly clock: C };
+  const tokens: Token[] = [
+    ...labels.map((label, index) => ({ ...label, label: index })),
+    ...clocks.map((clock) => ({ at: clock.at, end: clock.end, clock })),
+  ].sort((a, b) => a.at - b.at);
+  const adjacent = (a: Token, b: Token) => {
+    const gap = text.slice(a.end, b.at);
+    if ("label" in a && "clock" in b) return LABEL_TO_CLOCK.test(gap);
+    if ("clock" in a && "label" in b) return CLOCK_TO_LABEL.test(gap);
+    return false;
+  };
+  const chains: Token[][] = [];
+  for (const token of tokens) {
+    const chain = chains.at(-1);
+    const last = chain?.at(-1);
+    if (chain !== undefined && last !== undefined && adjacent(last, token))
+      chain.push(token);
+    else chains.push([token]);
+  }
+  for (const chain of chains) {
+    const chainLabels = chain.flatMap((token) =>
+      "label" in token ? [token.label] : [],
+    );
+    if (chain.length < 2) continue;
+    const reading = (offset: 1 | -1) => {
+      const pairs = new Map<number, C>();
+      chain.forEach((token, position) => {
+        const neighbour = chain[position + offset];
+        if ("label" in token && neighbour !== undefined && "clock" in neighbour)
+          pairs.set(token.label, neighbour.clock);
+      });
+      return pairs;
+    };
+    const readings = [reading(1), reading(-1)];
+    const complete = readings.filter(
+      (pairs) => pairs.size === chainLabels.length,
+    );
+    const viable =
+      complete.length > 0
+        ? complete
+        : readings.filter((pairs) =>
+            chainLabels.every(
+              (index) => labels[index]?.kind === "other" || pairs.has(index),
+            ),
+          );
+    const [chosen] = viable;
+    if (viable.length !== 1 || chosen === undefined) {
+      if (chainLabels.some((index) => labels[index]?.kind !== "other"))
+        return false;
+      continue;
+    }
+    for (const [index, clock] of chosen) bound.set(index, clock);
+  }
+  return true;
+}
+
+/**
+ * Binds each 開場/開演 (OPEN/START) label to its clock (see `bindChains`).
  * A start label without a readable clock (`開演時間未定`) makes the overview
  * unreadable (null).
  */
@@ -264,35 +349,17 @@ function overviewClocks(region: string): BodyClock[] | null {
     text: match[0],
   }));
   const labels = [...text.matchAll(TIME_LABEL)].map((match) => ({
-    kind: /^(?:開場|OPEN)$/iu.test(match[1] ?? "")
-      ? ("doors" as const)
-      : ("start" as const),
+    kind:
+      match[1] === undefined
+        ? ("other" as const)
+        : /^(?:開場|OPEN)$/iu.test(match[1])
+          ? ("doors" as const)
+          : ("start" as const),
     at: match.index,
     end: match.index + match[0].length,
   }));
-  const claimed = new Set<number>();
   const bound = new Map<number, (typeof clockSpans)[number]>();
-  labels.forEach((label, index) => {
-    const gap = LABEL_TO_CLOCK.exec(text.slice(label.end))?.[0].length ?? 0;
-    const clock = clockSpans.find((span) => span.at === label.end + gap);
-    if (clock === undefined) return;
-    claimed.add(clock.at);
-    bound.set(index, clock);
-  });
-  labels.forEach((label, index) => {
-    if (bound.has(index)) return;
-    // Only a clock that ends before the label (`13:30開場`); a later clock
-    // (`開演未定 終演20:00`) is never read back into an unreadable label.
-    const clock = clockSpans.find(
-      (span) =>
-        !claimed.has(span.at) &&
-        span.end <= label.at &&
-        /^\s*$/u.test(text.slice(span.end, label.at)),
-    );
-    if (clock === undefined) return;
-    claimed.add(clock.at);
-    bound.set(index, clock);
-  });
+  if (!bindChains(text, labels, clockSpans, bound)) return null;
   const boundClockAts = new Set([...bound.values()].map((span) => span.at));
   /**
    * A neighbouring clock is not an extra candidate for this label when it
@@ -331,6 +398,7 @@ function overviewClocks(region: string): BodyClock[] | null {
     return previous === undefined || !clockBelongsToAnotherLabel(previous);
   };
   for (const [index, label] of labels.entries()) {
+    if (label.kind === "other") continue;
     const clock = bound.get(index);
     if (clock === undefined) {
       if (label.kind === "start") return null;
@@ -342,7 +410,11 @@ function overviewClocks(region: string): BodyClock[] | null {
     clocks.push({
       kind: label.kind,
       minutes,
-      tentative: TENTATIVE_AFTER_CLOCK.test(text.slice(clock.end)),
+      // `15:00開演（予定）`: the marker may follow a label written after its clock.
+      tentative:
+        TENTATIVE_AFTER_CLOCK.test(text.slice(clock.end)) ||
+        (clock.end <= label.at &&
+          TENTATIVE_AFTER_CLOCK.test(text.slice(label.end))),
     });
   }
   return clocks;

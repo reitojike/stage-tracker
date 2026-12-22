@@ -546,6 +546,41 @@ describe("WordPress Tribe Events family adapter", () => {
       },
     );
 
+    it.each([
+      ["15:00開演 18:00終演", null],
+      ["15:00開演 18:00終了", null],
+      ["13:30開場 15:00開演", "2026-10-10T13:30:00+09:00"],
+      ["13:30 開場 15:00 開演", "2026-10-10T13:30:00+09:00"],
+      ["13:30開場 15:00開演 18:00終演", "2026-10-10T13:30:00+09:00"],
+      ["開場13:30 開演15:00 終演18:00", "2026-10-10T13:30:00+09:00"],
+      ["開演15:00 終演18:00", null],
+      ["開演15:00 終演", null],
+    ])(
+      "binds each clock to the label written on its own side (%s)",
+      async (times, doorsAt) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([
+          { doorsAt, startsAt: "2026-10-10T15:00:00+09:00", endsAt: null },
+        ]);
+      },
+    );
+
+    it.each([
+      "15:00開演 18:00",
+      "開場13:30 開演",
+      "13:30開場 15:00開演（予定）",
+    ])(
+      "keeps the event date-only when a label run is ambiguous or tentative (%s)",
+      async (times) => {
+        const draft = await acquireWith({
+          description: `<p>日程：10月10日（土） ${times}</p>`,
+        });
+        expect(draft.proposal.occurrences).toEqual([]);
+      },
+    );
+
     it("reads paired doors and start clocks", async () => {
       const draft = await acquireWith({
         description: "<p>日程：10月10日（土） 開場/開演 13:30/15:00</p>",
