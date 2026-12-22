@@ -21,7 +21,7 @@ const sourceById = (id: string): OfficialSourceDefinition => {
   return source;
 };
 const MIGRATION =
-  "../../supabase/migrations/20261222031500_official_import_failure_clue_all_sources.sql";
+  "../../supabase/migrations/20261222130000_official_import_failure_clue_vpass_west_detail.sql";
 const safe = "https://www.kabuki-bito.jp/theaters/kabukiza/play/986";
 const NEW_SOURCE_CASES: readonly (readonly [string, string, string | null])[] =
   [
@@ -124,7 +124,18 @@ const NEW_SOURCE_CASES: readonly (readonly [string, string, string | null])[] =
     ],
     [
       "ticket.vpass.takarazuka-west",
-      "https://www.vpassticket.jp/270472/",
+      "https://www.vpassticket.jp/280001/",
+      "https://www.vpassticket.jp/280001/",
+    ],
+    [
+      "ticket.vpass.takarazuka-west",
+      "https://www.vpassticket.jp/280001/?utm=x#top",
+      "https://www.vpassticket.jp/280001/",
+    ],
+    ["ticket.vpass.takarazuka-west", "https://www.vpassticket.jp/280001", null],
+    [
+      "ticket.vpass.takarazuka-west",
+      "https://www.vpassticket.jp/12345678901/",
       null,
     ],
     [
@@ -222,6 +233,21 @@ describe("bounded terminal clues", () => {
       ),
     ).toBeUndefined();
   });
+  it.each(["ticket.vpass.takarazuka-east", "ticket.vpass.takarazuka-west"])(
+    "keeps the numeric detail page of a %s parse failure",
+    (id) => {
+      const url = "https://www.vpassticket.jp/280001/";
+      expect(
+        createTerminalFailureClue(
+          sourceById(id),
+          new SourceParseFailure(url),
+          "source_parse",
+          "acquisition",
+          null,
+        ),
+      ).toEqual({ phase: "acquisition", reason: "unsupported_format", url });
+    },
+  );
   it("publication cannot use previous item URL", () =>
     expect(
       createTerminalFailureClue(
