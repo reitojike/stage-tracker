@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { getRouter } from "@storybook/nextjs-vite/navigation.mock";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { OfficialImportReviewQueue } from "./OfficialImportReviewQueue";
-import type { OfficialImportReviewCandidate } from "../_lib/review-types";
+import type { OfficialImportReviewCandidate } from "@/lib/data/reads/official-import-review-types";
 
 const storyReviewAction = async () => ({
   data: { reviewStatus: "approved" },
