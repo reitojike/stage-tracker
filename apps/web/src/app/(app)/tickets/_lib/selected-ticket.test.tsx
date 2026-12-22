@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createClient } from "@supabase/supabase-js";
 import {
   err,
   instantSchema,
@@ -9,7 +8,7 @@ import {
   ticketOpportunityWithTargetsSchema,
   ticketOpportunityMilestoneSchema,
 } from "@stage-tracker/domain";
-import type { Database } from "@/lib/data/database.types";
+import { createTestSupabaseClient } from "@/test/supabase-client";
 import type { TicketOpportunityDetail } from "@/lib/data";
 import { resolveScreenNow } from "@/app/_lib/now";
 import {
@@ -32,9 +31,7 @@ const B = ticketOpportunityIdSchema.parse(
   "44444444-4444-4444-8444-444444444445",
 );
 const now = resolveScreenNow(Date.parse("2026-03-01T00:00:00Z"));
-const client = createClient<Database>("https://example.supabase.test", "anon", {
-  auth: { persistSession: false },
-});
+const client = createTestSupabaseClient("https://example.supabase.test");
 const stamp = "2026-01-01T00:00:00Z";
 
 function detail(id = A): TicketOpportunityDetail {

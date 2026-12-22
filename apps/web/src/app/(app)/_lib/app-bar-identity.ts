@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 
 export interface AppBarIdentity {
   readonly myPageHref: string;
@@ -25,7 +24,7 @@ const FALLBACK_INITIAL = "?";
  * rendering.
  */
 export async function resolveMyPageAppBarIdentity(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
 ): Promise<AppBarIdentity> {
   try {
     const {

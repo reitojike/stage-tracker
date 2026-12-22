@@ -188,6 +188,80 @@ export const noDirectSupabaseAccess = {
   },
 };
 
+// 画面側（src/app/**）から generated `Database` 型と Supabase SDK を import する
+// ことを禁止する architecture rule（docs/prd.md の「generated `Database` types を
+// infrastructure 層だけで consume する」）。official-ingestion-boundary.mjs と同型の
+// import 元の構文検査で、`import type` も同じ ImportDeclaration として扱う。
+// 画面側は `@/lib/supabase/types` のクライアント型エイリアスと、`@/lib/supabase`
+// のクライアント生成・`@/lib/data` の読み取り層だけを使う。テストの client 生成は
+// `@/test/supabase-client` が引き受ける。
+const APP_DIRECTORY = "app";
+
+const INFRASTRUCTURE_TYPE_IMPORT_MESSAGE =
+  "画面側（`src/app/**`）から `{{source}}` を import しないでください。Supabase client の型は `@/lib/supabase/types`（`AppSupabaseClient` など）を使い、テストの client 生成は `@/test/supabase-client` を使ってください。";
+
+function isInfrastructureTypeSource(value) {
+  return (
+    value === "@supabase/supabase-js" ||
+    value.startsWith("@supabase/supabase-js/") ||
+    value === "@supabase/ssr" ||
+    value.startsWith("@supabase/ssr/") ||
+    /(^|\/)database\.types(\.ts)?$/.test(value)
+  );
+}
+
+export const noAppInfrastructureTypeImport = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow importing generated Database types and Supabase SDK modules from src/app.",
+    },
+    schema: [],
+    messages: { forbidden: INFRASTRUCTURE_TYPE_IMPORT_MESSAGE },
+  },
+  create(context) {
+    if (!isUnder(context.filename, APP_DIRECTORY)) return {};
+
+    function reportIfForbidden(node, source) {
+      const value = staticString(source);
+      if (value === null || !isInfrastructureTypeSource(value)) return;
+      context.report({
+        node,
+        messageId: "forbidden",
+        data: { source: value },
+      });
+    }
+
+    return {
+      ImportDeclaration(node) {
+        reportIfForbidden(node, node.source);
+      },
+      ExportNamedDeclaration(node) {
+        if (node.source !== null) reportIfForbidden(node, node.source);
+      },
+      ExportAllDeclaration(node) {
+        reportIfForbidden(node, node.source);
+      },
+      ImportExpression(node) {
+        reportIfForbidden(node, node.source);
+      },
+      // `type C = import("@supabase/supabase-js").SupabaseClient` の型 import。
+      TSImportType(node) {
+        const argument = node.argument;
+        if (argument?.type === "TSLiteralType") {
+          reportIfForbidden(node, argument.literal);
+        } else if (node.source) {
+          reportIfForbidden(node, node.source);
+        }
+      },
+    };
+  },
+};
+
 export const supabaseAccessBoundaryPlugin = {
-  rules: { "no-direct-table-access": noDirectSupabaseAccess },
+  rules: {
+    "no-direct-table-access": noDirectSupabaseAccess,
+    "no-app-infrastructure-type-import": noAppInfrastructureTypeImport,
+  },
 };

@@ -1,5 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/data/database.types";
+import type { AppSupabaseClient } from "@/lib/supabase/types";
 import {
   buildTicketOpportunityTimelineRows,
   compareInstants,
@@ -25,7 +24,7 @@ export interface HomeTicketDeadlineRow {
 }
 
 export async function loadHomeTicketDeadlines(
-  supabase: SupabaseClient<Database>,
+  supabase: AppSupabaseClient,
   now: ScreenNow,
 ): Promise<BlockState<readonly HomeTicketDeadlineRow[]>> {
   return classifyBlock1(
