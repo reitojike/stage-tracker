@@ -1,4 +1,5 @@
 import { VpassEastTrial } from "./_components/VpassEastTrial";
+import { VpassWestTrial } from "./_components/VpassWestTrial";
 import { userIdSchema } from "@stage-tracker/domain";
 import { BackLink, PageHeading, StatePanel } from "@stage-tracker/ui";
 import {
@@ -119,6 +120,7 @@ export default async function OfficialImportReviewPage() {
     kyurushiteRunResult,
     chumtotoRunResult,
     trialResult,
+    westTrialResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
@@ -138,6 +140,7 @@ export default async function OfficialImportReviewPage() {
     loadRunResultState(supabase, "event.kyurushite.schedule"),
     loadRunResultState(supabase, "event.chumtoto.schedule"),
     loadRunResultState(supabase, "ticket.vpass.takarazuka-east"),
+    loadRunResultState(supabase, "ticket.vpass.takarazuka-west"),
   ]);
   const queueState = classifyListReadResult(queue);
   const runResults = [
@@ -154,6 +157,7 @@ export default async function OfficialImportReviewPage() {
     kyurushiteRunResult,
     chumtotoRunResult,
     trialResult,
+    westTrialResult,
   ];
   return (
     <div className="flex flex-col gap-compact">
@@ -205,6 +209,10 @@ export default async function OfficialImportReviewPage() {
             {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
             <VpassEastTrial
               initialResult={trialResult}
+              runResultAction={checkTrialRunResultAction}
+            />
+            <VpassWestTrial
+              initialResult={westTrialResult}
               runResultAction={checkTrialRunResultAction}
             />
             <KabukiManualShadowRun

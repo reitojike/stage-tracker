@@ -3,7 +3,10 @@ import {
   OfficialSourceRegistryError,
 } from "./source-registry";
 
-const trialSources = new Set(["ticket.vpass.takarazuka-east"]);
+const trialSources = new Set([
+  "ticket.vpass.takarazuka-east",
+  "ticket.vpass.takarazuka-west",
+]);
 
 export function getTrialShadowSource(id: string) {
   const source = getOfficialSource(id);
