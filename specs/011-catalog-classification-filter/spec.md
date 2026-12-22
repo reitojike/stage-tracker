@@ -216,3 +216,14 @@ helper、localStorage key / version、React state shape はこの仕様の実装
   この仕様、cancellation month-grid projection が Spec 004 に分離されている。
 - **SC-008**: future classification ideas、screen presentation、import / schema / RLS /
   data-access mechanics がこの仕様へ current semantics として混入していない。
+
+## 外部カタログ API v1・MCP の一覧検索（#1139）
+
+公演一覧と締切一覧は次の任意条件を AND で組み合わせる。詳細取得には適用しない。
+
+- `updatedSince` はオフセット付き日時を含む下限。公演は Event、締切は milestone 自身の更新日時で判定する。関連行だけの更新を拾う差分同期は保証しない。
+- `genreKey` と `groupKey` は親公演の分類キーに完全一致。複数グループのうち一つが一致すれば対象となり、公演の返却グループは削らない。
+- `keyword` は公演名・会場名（締切では申込機会名も）のいずれかに大文字小文字を区別せず部分一致する。`%` と `_` も文字として扱う。キーとキーワードは前後の空白を除き、空文字を認めない。
+- `includeClassifications=true` の場合だけ、検索条件にかかわらず共有公演で使用中の分類を重複なく `classifications.genres` と `classifications.groups` に返す。各要素は `id`、`key`、`displayName` を持つ。
+
+東京暦で両端を含む 366 日を超えても第1段階では通常どおり返す。公演は両端必須。締切は片端だけならその境界のみ、両端省略なら日付制限なしで他の条件に合う全件を返す。

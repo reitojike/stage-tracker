@@ -141,7 +141,7 @@ select results_eq(
   'catalog_api_reader holds zero privileges on every table in public schema'
 );
 
--- catalog_api_reader holds ONLY SELECT on the six catalog_api views.
+-- catalog_api_reader holds ONLY SELECT on the seven catalog_api views.
 -- `pg_views.viewname` is type `name` (collation "C"); pin both cursors'
 -- view_name to collation "default" so pgTAP's row comparison can pick one.
 select results_eq(
@@ -176,12 +176,13 @@ select results_eq(
     values
       ('event_groups'::text collate "default", 'SELECT'::text),
       ('events'::text collate "default", 'SELECT'::text),
+      ('import_health'::text collate "default", 'SELECT'::text),
       ('occurrences'::text collate "default", 'SELECT'::text),
       ('ticket_opportunities'::text collate "default", 'SELECT'::text),
       ('ticket_opportunity_milestones'::text collate "default", 'SELECT'::text),
       ('ticket_opportunity_target_occurrences'::text collate "default", 'SELECT'::text)
   $$,
-  'catalog_api_reader holds SELECT only on the six catalog_api views'
+  'catalog_api_reader holds SELECT only on the seven catalog_api views'
 );
 
 -- anon, authenticated, and PUBLIC hold zero privileges on any catalog_api view.
@@ -225,6 +226,11 @@ select results_eq(
   'anon, authenticated, and PUBLIC have zero privileges on all catalog_api views'
 );
 
+select columns_are('catalog_api', 'import_health', array[
+  'source_id', 'display_name', 'status', 'finished_at', 'failure_classification',
+  'candidate_count', 'held_page_count', 'has_stale_running'
+], 'import health exposes only summary columns');
+
 -- Sensitive/internal columns are excluded from catalog_api views.
 select ok(
   not exists (
@@ -234,6 +240,23 @@ select ok(
       and column_name in ('owner_id', 'user_id', 'source_key', 'recipient_id', 'inviter_id', 'invitee_id')
   ),
   'catalog_api views never expose owner_id, user_id, source_key, or personal columns'
+);
+
+-- A released attempt remains running but no longer has a live lease.
+select gen_random_uuid() as health_run_id \gset
+select public.claim_official_import_run_attempt(
+  :'health_run_id', 'event.cynhn.calendar', 'health-test', 3600
+) as health_claim \gset
+select is(
+  (select has_stale_running from catalog_api.import_health where source_id = 'event.cynhn.calendar'),
+  false, 'live lease is not stale'
+);
+select public.release_official_import_run_attempt(
+  :'health_run_id', 'event.cynhn.calendar', 'health-test'
+) as health_release \gset
+select is(
+  (select has_stale_running from catalog_api.import_health where source_id = 'event.cynhn.calendar'),
+  true, 'released running attempt is stale'
 );
 
 -- 3. Fixtures for behavioral read & denial assertions.
@@ -385,6 +408,8 @@ select pg_catalog.current_setting('search_path') as saved_search_path \gset
 set local role catalog_api_reader;
 set local search_path = '';
 
+select count(*) as health_sources from catalog_api.import_health \gset
+
 select title as read_event_title, genre_key as read_genre_key
 from catalog_api.events
 where id = :'active_event_id' \gset
@@ -461,6 +486,8 @@ select is(:'m_dt_eff'::text, '2026-12-17'::text, 'datetime milestone effective_t
 select is(:'m_win_prec'::text, 'window'::text, 'window milestone preserves temporal_precision=window');
 select is(:'m_win_eff'::text, '2026-12-20'::text, 'window milestone effective_tokyo_date uses ends_at in Asia/Tokyo');
 select is(:'target_count'::integer, 2, 'catalog_api_reader reads ticket_opportunity_target_occurrences');
+
+select is(:'health_sources'::integer, 14, 'reader sees each registered import source');
 
 -- 5. Verify catalog_api_reader CANNOT read any base public or personal table,
 -- CANNOT write through views or base tables, and CANNOT call app RPCs.

@@ -174,7 +174,7 @@ describe("OfficialImportReviewPage", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "MEME TOKYO.をいま取得",
+        name: "ミームトーキョーをいま取得",
       }),
     ).not.toBeInTheDocument();
     expect(
@@ -262,7 +262,7 @@ describe("OfficialImportReviewPage", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "MEME TOKYO.をいま取得" }),
+      screen.getByRole("button", { name: "ミームトーキョーをいま取得" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
