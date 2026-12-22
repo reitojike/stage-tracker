@@ -27,7 +27,7 @@ import type {
   EventReviewProposal,
   OfficialImportReviewCandidate,
   TicketOpportunityReviewProposal,
-} from "./review-types";
+} from "./official-import-review-types";
 
 const nullableText = z.string().nullable();
 const KABUKI_EVENT_SOURCE_ID = "event.kabuki-bito.schedule";

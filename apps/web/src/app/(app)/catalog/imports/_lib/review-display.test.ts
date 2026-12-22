@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OfficialImportReviewCandidate } from "./review-types";
+import type { OfficialImportReviewCandidate } from "@/lib/data/reads/official-import-review-types";
 import {
   candidateKindDisplay,
   candidateRowMeta,

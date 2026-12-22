@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
-import { loadOfficialImportReviewQueue } from "./review-loader";
+import { loadOfficialImportReviewQueue } from "./official-import-review";
 
 vi.mock("server-only", () => ({}));
 

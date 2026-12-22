@@ -1,7 +1,7 @@
 import type {
   EventReviewProposal,
   OfficialImportReviewCandidate,
-} from "./review-types";
+} from "@/lib/data/reads/official-import-review-types";
 
 /**
  * A pending candidate whose exact catalog identity already matches and whose
