@@ -407,14 +407,58 @@ interface DetailFacts {
   readonly occurrences: readonly DetailOccurrence[];
 }
 
+/** Elements whose start and end break the visible text into lines. */
+const LINE_BREAKING_ELEMENTS = new Set([
+  "address",
+  "article",
+  "aside",
+  "blockquote",
+  "br",
+  "dd",
+  "div",
+  "dl",
+  "dt",
+  "figcaption",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "li",
+  "main",
+  "ol",
+  "p",
+  "pre",
+  "section",
+  "table",
+  "td",
+  "th",
+  "tr",
+  "ul",
+]);
+
+interface BodyText {
+  /** The visible text flattened the way og:description is. */
+  readonly flat: string;
+  /**
+   * The same text with one line per block element (`<p>`, `<div>`, `<br>`,
+   * …), so a value can be kept from running into the next paragraph.
+   */
+  readonly lines: string;
+}
+
 /**
- * The detail page's visible text, flattened the way og:description is.
- * Script and style bodies are not page text, so they are skipped.
+ * The detail page's visible text. Script and style bodies are not page text,
+ * so they are skipped.
  */
-function bodyText(html: string): string {
+function bodyText(html: string): BodyText {
   const document = parseHtml(html);
   const body = descendants(document, (node) => elementName(node) === "body")[0];
-  if (body === undefined) return "";
+  if (body === undefined) return { flat: "", lines: "" };
   const parts: string[] = [];
   const visit = (node: HtmlNode): void => {
     const name = elementName(node);
@@ -423,35 +467,52 @@ function bodyText(html: string): string {
       parts.push(node.value);
       return;
     }
+    const breaksLine = name !== null && LINE_BREAKING_ELEMENTS.has(name);
+    if (breaksLine) parts.push("\n");
     if ("childNodes" in node) {
       for (const child of node.childNodes) visit(child);
     }
+    if (breaksLine) parts.push("\n");
   };
   visit(body);
-  return parts.join(" ").replace(/\s+/gu, " ").trim();
+  const joined = parts.join(" ");
+  return {
+    flat: joined.replace(/\s+/gu, " ").trim(),
+    lines: joined
+      .replace(/[^\S\n]+/gu, " ")
+      .replace(/ *\n[\s]*/gu, "\n")
+      .trim(),
+  };
 }
 
 /**
  * 【会場】 and ■会場 carry the venue without the `label：` shape that
- * `venueOf` reads. The value runs to the next section marker; a postal
- * address in parentheses is not part of the venue name.
+ * `venueOf` reads. Read line by line, the value starts at the marker (or on
+ * the next line when the marker stands alone) and ends at the end of its
+ * line, the next section marker, or the next `label：` (`チケット：…`); a
+ * postal address in parentheses is not part of the venue name.
  */
-function bracketVenue(text: string): string | null {
+function bracketVenue(lines: string): string | null {
   const match =
-    /【会場】\s*([^【■]{1,60})/u.exec(text) ??
-    /■\s*会場\s*[：:]?\s*([^■【]{1,60})/u.exec(text);
-  const venue = match?.[1]?.replace(/\s*[（(]〒.*$/u, "").trim() ?? "";
+    /【会場】\s*([^【■\n]{1,60})/u.exec(lines) ??
+    /■\s*会場\s*[：:]?\s*([^■【\n]{1,60})/u.exec(lines);
+  const venue =
+    match?.[1]
+      ?.replace(/\s[^\s：:]{1,12}[：:].*$/u, "")
+      .replace(/\s*[（(]〒.*$/u, "")
+      .trim() ?? "";
   return venue === "" ? null : venue;
 }
 
 /**
- * Where a bare `日時：` / `日程：` / `開催日時：` section ends: at the next
- * `label：` that is not a doors/start clock label (`会場：`, `時間：`, …).
- * A label never starts with a digit, so a clock such as ` 18:00` does not
- * end the section.
+ * Where a bare `日時：` / `日程：` / `開催日時：` / `時刻：` / `時間：` section
+ * ends: at the next `label：` that is neither a doors/start clock label nor a
+ * part label (`会場：`, `時間：`, `チケット：`, …, but not `開場：` or
+ * `第2部：`). A label never starts with a digit, so a clock such as ` 18:00`
+ * (or a `2部：` part label) does not end the section.
  */
 const NEXT_NON_CLOCK_LABEL =
-  "\\s(?!OPEN|START|開場|開演|午前|午後)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
+  "\\s(?!OPEN|START|開場|開演|午前|午後|第\\s*[12一二]\\s*部|昼の部|夜の部|昼公演|夜公演)[^\\s：:\\d][^\\s：:]{0,11}[：:]";
 
 interface ScheduleBlock {
   readonly text: string;
@@ -461,8 +522,10 @@ interface ScheduleBlock {
 
 /**
  * Labelled schedule sections of the detail body. 【…】 and ■… sections end
- * at the next section marker; the bare `時刻：` / `時間：` labels are capped
- * so trailing prose (ticket schedules, notices) stays out of the section.
+ * at the next section marker; the bare `時刻：` / `時間：` labels end at the
+ * next non-clock label and are capped, so trailing prose (a ticket sale date
+ * such as `チケット：12月1日発売`, notices) stays out of the section and is
+ * never taken for the performance day.
  * The bare `日時：` / `日程：` / `開催日時：` labels are read too, so the day
  * they state is checked against the event's range like a 【日時】 section's;
  * they also end at the next non-clock label. A section read twice (`■ 日時：`)
@@ -482,7 +545,10 @@ function scheduleBlocks(text: string): ScheduleBlock[] {
   ))
     push(match[1], match[2]);
   for (const match of text.matchAll(
-    /(?:^|\s)(時刻|時間)\s*[：:]\s*([^【■]{0,120})/gu,
+    new RegExp(
+      `(?:^|\\s)(時刻|時間)\\s*[：:]\\s*((?:(?!${NEXT_NON_CLOCK_LABEL})[^【■]){0,120})`,
+      "giu",
+    ),
   ))
     push(match[1], match[2]);
   for (const match of text.matchAll(
@@ -715,8 +781,8 @@ function parseDetail(
   endsOn: string,
 ): DetailFacts {
   const description = metaContent(html, "og:description") ?? "";
-  const text = bodyText(html);
-  const venue = bracketVenue(text) ?? venueOf(text) ?? venueOf(description);
+  const { flat: text, lines } = bodyText(html);
+  const venue = bracketVenue(lines) ?? venueOf(text) ?? venueOf(description);
   const fromBody = bodyOccurrences(text, startsOn, endsOn);
   if (fromBody !== null) return { venue, occurrences: fromBody };
   // og:description fallback, unchanged: a single summary time is read for

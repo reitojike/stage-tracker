@@ -1402,6 +1402,106 @@ describe("SKIYAKI detail page body", () => {
       }),
     ]);
   });
+
+  it.each([
+    {
+      name: "a ticket sale date after the time label",
+      body: "<p>会場：Test Hall</p><p>時間：開場18:00 開演19:00 チケット：12月1日発売</p>",
+    },
+    {
+      name: "a ticket sale date in the same paragraph as the time label",
+      body: "<p>会場：Test Hall 時間：開場18:00 / 開演19:00 チケット：12/1(火)より発売</p>",
+    },
+  ])("does not read $name as the performance day", async ({ body }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("134", "tag-live", "Live"))),
+      `<div>${body}</div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T18:00:00+09:00",
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it("keeps a bare time label's later part labels in its section", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("135", "tag-live", "Live"))),
+      `<div><p>会場：Test Hall 時間：第1部：開場13:00 開演14:00 第2部：開場17:00 開演18:00 チケット：12月1日発売</p></div>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Hall",
+        occurrences: [
+          {
+            doorsAt: "2026-12-07T13:00:00+09:00",
+            startsAt: "2026-12-07T14:00:00+09:00",
+            endsAt: null,
+          },
+          {
+            doorsAt: "2026-12-07T17:00:00+09:00",
+            startsAt: "2026-12-07T18:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
+  it.each([
+    {
+      name: "a colon-labelled field in the next paragraph",
+      body: "<p>【会場】Test Hall</p><p>チケット：¥3,000</p>",
+      venue: "Test Hall",
+    },
+    {
+      name: "ordinary text in the next paragraph",
+      body: "<p>【会場】Spotify O-WEST</p><p>皆様のご来場をお待ちしております。</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "a colon-labelled field in the same paragraph",
+      body: "<p>【会場】Spotify O-WEST 料金：¥3,500</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "the value in the paragraph after the marker",
+      body: "<p>【会場】</p><p>Spotify O-WEST</p><p>チケット：¥3,000</p>",
+      venue: "Spotify O-WEST",
+    },
+    {
+      name: "a ■ marker followed by another paragraph",
+      body: "<p>■会場 Test Hall</p><p>チケット：¥3,000</p>",
+      venue: "Test Hall",
+    },
+  ])("ends a bracketed venue before $name", async ({ body, venue }) => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("136", "tag-live", "Live"))),
+      `<html><head><meta property="og:description" content="会場：${venue}"></head><body><div>${body}<p>【時間】開演19:00</p></div></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue,
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
 });
 
 function document(url: string, body: string): OfficialHtmlDocument {
