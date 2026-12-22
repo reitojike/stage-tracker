@@ -8,7 +8,7 @@ import {
   loadLatestTakarazukaHeldPageReport,
   loadLatestShochikuTicketHeldPageReport,
   loadLatestShochikuTicketRun,
-} from "./held-page-loader";
+} from "./official-import-held-pages";
 
 vi.mock("server-only", () => ({}));
 

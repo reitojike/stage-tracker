@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { OfficialImportReviewCandidate } from "../_lib/review-types";
+import type { OfficialImportReviewCandidate } from "@/lib/data/reads/official-import-review-types";
 import { OfficialImportReviewQueue } from "./OfficialImportReviewQueue";
 
 const mockReviewAction = vi.fn();

@@ -21,7 +21,7 @@ import type {
   EventReviewOccurrence,
   OfficialImportReviewCandidate,
   TicketOpportunityReviewProposal,
-} from "../_lib/review-types";
+} from "@/lib/data/reads/official-import-review-types";
 import {
   actionableCandidates,
   candidateKindDisplay,

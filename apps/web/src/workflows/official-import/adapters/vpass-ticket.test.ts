@@ -207,9 +207,11 @@ function detailPage({
   startsOn = "2030-01-10",
   endsOn = "2030-01-31",
   schedule = true,
+  startYearShown = false,
 } = {}) {
+  const startYear = startYearShown ? `${startsOn.slice(0, 4)}/` : "";
   const calendar = `<div id="schedule"><h5>公演スケジュール・開演時間</h5>
-<ul><li><b>公演期間</b></li><li>${shown(startsOn)}～${shown(endsOn)}</li></ul>
+<ul><li><b>公演期間</b></li><li>${startYear}${shown(startsOn)}～${shown(endsOn)}</li></ul>
 <script>var calendar = new FullCalendar.Calendar(el, { initialDate: "${startsOn}", eventSources: [{ events: [{"start":"${startsOn}","title":"13:30"},{"start":"${endsOn}","title":"15:30"}] }] });</script>
 <div id="calArea"><div id="calendar"></div></div></div>`;
   return `<!DOCTYPE html><html lang="ja"><head><title>公演詳細 | Vpassチケット</title></head><body>
@@ -704,6 +706,79 @@ describe("Vpass east archived detail page", () => {
     expect(ARCHIVED_DETAIL).toMatch(/<header[\s>][\s\S]*<footer[\s>]/u);
     expect(readVpassDetail(ARCHIVED_DETAIL, archivedRow)).toEqual(
       archivedPublished,
+    );
+  });
+
+  // The live detail page (observed 2026-12-22) prefixes the start of the
+  // visible period with its year, e.g. " 2027/4/14(水)～4/25(日)". Synthetic
+  // variants of the archived page reproduce that shape.
+  const yearPeriodItem = "<li> 2026/11/22(日)～12/2(水)</li>";
+  it("reads a period whose start shows the year like the live page", () => {
+    const mutated = ARCHIVED_DETAIL.replace(periodItem, yearPeriodItem);
+    expect(mutated).not.toBe(ARCHIVED_DETAIL);
+    expect(readVpassDetail(mutated, archivedRow)).toEqual(archivedPublished);
+  });
+
+  it("turns a detail with a year-prefixed period into one dated draft", async () => {
+    const fetcher = pages(
+      [
+        item(
+          [archivedStatus, "貸切公演"],
+          archivedHeading,
+          ["©宝塚歌劇"],
+          "/270472/",
+        ),
+      ],
+      ARCHIVED_DETAIL.replace(periodItem, yearPeriodItem),
+    );
+    const drafts = await createVpassTicketAdapter(fetcher).acquire(east);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({
+      eventReference: { startsOn: "2026-11-22", endsOn: "2026-12-02" },
+      proposal: {
+        milestones: [
+          { type: "application_close", precision: "date", date: "2026-07-02" },
+        ],
+      },
+    });
+  });
+
+  it("reads a cross-year period whose start shows the year", () => {
+    const html = detailPage({
+      startsOn: "2030-12-15",
+      endsOn: "2031-01-31",
+      startYearShown: true,
+    });
+    expect(html).toContain("<li>2030/12/15(日)～1/31(金)</li>");
+    expect(
+      readVpassDetail(html, {
+        heading: "■東京宝塚劇場 宙組 プラン1 [東京]",
+        status: "エントリー受付中：11月04日まで",
+      }),
+    ).toEqual({
+      title: "宙組",
+      venue: "東京宝塚劇場",
+      startsOn: "2030-12-15",
+      endsOn: "2031-01-31",
+      deadlineYear: 2030,
+    });
+  });
+
+  it.each([
+    // Weekdays are checked against the calendar year, so only the shown year
+    // disagrees here.
+    [
+      "a shown year other than the calendar's",
+      "<li> 2025/11/22(日)～12/2(水)</li>",
+    ],
+    ["a year on the end date only", "<li>11/22(日)～2026/12/2(水)</li>"],
+    ["a two-digit year", "<li>26/11/22(日)～12/2(水)</li>"],
+    ["a year with a stray separator", "<li>2026//11/22(日)～12/2(水)</li>"],
+  ])("rejects the detail page with %s", (_, to) => {
+    const mutated = ARCHIVED_DETAIL.replace(periodItem, to);
+    expect(mutated).not.toBe(ARCHIVED_DETAIL);
+    expect(() => readVpassDetail(mutated, archivedRow)).toThrow(
+      SourceParseFailure,
     );
   });
 

@@ -13,7 +13,7 @@ import {
   type ManualImportSourceId,
   type ResultSourceId,
   type OfficialImportRunResult,
-} from "./run-result-types";
+} from "./official-import-run-result-types";
 
 const runRowSchema = z.object({
   id: z.uuid(),

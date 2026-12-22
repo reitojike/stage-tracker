@@ -4,12 +4,12 @@ import { z } from "zod";
 import { ActionError } from "@/lib/action-error";
 import { isDesignatedCatalogCreator } from "@/lib/data/creator-capability";
 import { authActionClient } from "@/lib/safe-action";
-import { loadLatestOfficialImportRunResult } from "@/app/(app)/catalog/imports/_lib/run-result-loader";
+import { loadLatestOfficialImportRunResult } from "@/lib/data/reads/official-import-run-result";
 import {
   MANUAL_IMPORT_SOURCE_IDS,
   type OfficialImportRunResult,
   type ResultSourceId,
-} from "@/app/(app)/catalog/imports/_lib/run-result-types";
+} from "@/lib/data/reads/official-import-run-result-types";
 
 const runResultInputSchema = z
   .object({ sourceId: z.enum(MANUAL_IMPORT_SOURCE_IDS) })
