@@ -72,25 +72,32 @@ describe("checkOfficialImportRunResultAction", () => {
     expect(mockLoad).toHaveBeenCalledExactlyOnceWith(supabaseStub, sourceId);
   });
 
-  it("keeps trial results creator-only and outside the regular action", async () => {
-    const sourceId = "ticket.vpass.takarazuka-east";
-    const regular: {
-      check(input: {
-        sourceId: string;
-      }): ReturnType<typeof checkOfficialImportRunResultAction>;
-    } = { check: checkOfficialImportRunResultAction };
-    expect((await regular.check({ sourceId }))?.validationErrors).toBeDefined();
-    mockIsCreator.mockResolvedValueOnce(false);
-    expect(
-      (await checkTrialRunResultAction({ sourceId }))?.serverError,
-    ).toMatchObject({ kind: "permission-denied" });
-    expect(mockLoad).not.toHaveBeenCalled();
-    mockLoad.mockResolvedValue({ ok: true, value: null });
-    expect((await checkTrialRunResultAction({ sourceId }))?.data).toEqual({
-      run: null,
-    });
-    expect(mockLoad).toHaveBeenCalledExactlyOnceWith(supabaseStub, sourceId);
-  });
+  it.each([
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
+  ] as const)(
+    "keeps trial results of %s creator-only and outside the regular action",
+    async (sourceId) => {
+      const regular: {
+        check(input: {
+          sourceId: string;
+        }): ReturnType<typeof checkOfficialImportRunResultAction>;
+      } = { check: checkOfficialImportRunResultAction };
+      expect(
+        (await regular.check({ sourceId }))?.validationErrors,
+      ).toBeDefined();
+      mockIsCreator.mockResolvedValueOnce(false);
+      expect(
+        (await checkTrialRunResultAction({ sourceId }))?.serverError,
+      ).toMatchObject({ kind: "permission-denied" });
+      expect(mockLoad).not.toHaveBeenCalled();
+      mockLoad.mockResolvedValue({ ok: true, value: null });
+      expect((await checkTrialRunResultAction({ sourceId }))?.data).toEqual({
+        run: null,
+      });
+      expect(mockLoad).toHaveBeenCalledExactlyOnceWith(supabaseStub, sourceId);
+    },
+  );
   it("does not read runs for a non-creator", async () => {
     mockIsCreator.mockResolvedValue(false);
 

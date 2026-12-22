@@ -314,9 +314,10 @@ describe("OfficialImportReviewPage", () => {
       "event.kyurushite.schedule",
       "event.chumtoto.schedule",
       "ticket.vpass.takarazuka-east",
+      "ticket.vpass.takarazuka-west",
     ]);
     expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(
-      13,
+      14,
     );
   });
 
@@ -349,7 +350,7 @@ describe("OfficialImportReviewPage", () => {
 
     expect(
       screen.getAllByText("新しい候補はありません（変更なし）・保留ページ 0件"),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
     expect(
       screen.getByText("直近の実行結果を読み込めませんでした。"),
     ).toBeInTheDocument();

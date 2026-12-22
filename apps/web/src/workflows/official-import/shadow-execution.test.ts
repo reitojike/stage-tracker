@@ -1413,30 +1413,36 @@ describe("Bitfan manual shadow step", () => {
   });
 });
 
-it("rechecks the trial allowlist before preparing a shadow run and commits through staging", async () => {
-  const sourceId = "ticket.vpass.takarazuka-east";
-  const harness = repositoryHarness();
-  step.metadata.mockReturnValue({ stepId: "vpass-east", attempt: 1 });
-  step.repository.mockReturnValue(harness.repository);
-  step.adapter.mockReturnValue({ acquire: async () => [] });
-  await expect(
-    runTrialShadowSource("ticket.vpass.takarazuka-west"),
-  ).rejects.toThrow();
-  await expect(runOfficialImportShadowSource(sourceId)).rejects.toThrow();
-  expect(harness.prepareRun).not.toHaveBeenCalled();
-  await expect(runTrialShadowSource(sourceId)).resolves.toMatchObject({
-    sourceId,
-    status: "completed",
-    candidateCount: 0,
-  });
-  expect(step.adapter).toHaveBeenCalledWith("ticket_foundation");
-  expect(harness.commitCandidates).toHaveBeenCalledWith(
-    expect.any(String),
-    sourceId,
-    expect.any(String),
-    [],
-  );
-});
+it.each([
+  ["ticket.vpass.takarazuka-east", "vpass-east"],
+  ["ticket.vpass.takarazuka-west", "vpass-west"],
+] as const)(
+  "rechecks the trial allowlist before preparing a shadow run of %s and commits through staging",
+  async (sourceId, stepId) => {
+    const harness = repositoryHarness();
+    step.metadata.mockReturnValue({ stepId, attempt: 1 });
+    step.repository.mockReturnValue(harness.repository);
+    step.adapter.mockReturnValue({ acquire: async () => [] });
+    // A registered source outside the trial allowlist is still refused.
+    await expect(
+      runTrialShadowSource("event.kabuki-bito.schedule"),
+    ).rejects.toThrow();
+    await expect(runOfficialImportShadowSource(sourceId)).rejects.toThrow();
+    expect(harness.prepareRun).not.toHaveBeenCalled();
+    await expect(runTrialShadowSource(sourceId)).resolves.toMatchObject({
+      sourceId,
+      status: "completed",
+      candidateCount: 0,
+    });
+    expect(step.adapter).toHaveBeenCalledWith("ticket_foundation");
+    expect(harness.commitCandidates).toHaveBeenCalledWith(
+      expect.any(String),
+      sourceId,
+      expect.any(String),
+      [],
+    );
+  },
+);
 
 describe("official source checks after a completed run (Issue #1142)", () => {
   const source = requireEnabledShadowSource("event.kabuki-bito.schedule");

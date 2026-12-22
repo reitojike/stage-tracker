@@ -34,7 +34,9 @@ export type OfficialImportRunFailureReason =
   | "unexpected";
 
 export type ResultSourceId =
-  ManualImportSourceId | "ticket.vpass.takarazuka-east";
+  | ManualImportSourceId
+  | "ticket.vpass.takarazuka-east"
+  | "ticket.vpass.takarazuka-west";
 
 interface RunResultBase {
   readonly sourceId: ResultSourceId;

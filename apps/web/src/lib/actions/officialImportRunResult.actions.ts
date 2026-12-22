@@ -16,7 +16,12 @@ const runResultInputSchema = z
   .strict();
 
 const trialInputSchema = z
-  .object({ sourceId: z.literal("ticket.vpass.takarazuka-east") })
+  .object({
+    sourceId: z.enum([
+      "ticket.vpass.takarazuka-east",
+      "ticket.vpass.takarazuka-west",
+    ]),
+  })
   .strict();
 
 async function readResult({

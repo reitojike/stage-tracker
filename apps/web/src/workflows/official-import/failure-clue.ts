@@ -87,7 +87,7 @@ export const FAILURE_URL_SHAPES: Readonly<Record<string, FailureUrlShape>> = {
   },
   "ticket.vpass.takarazuka-west": {
     patterns: [
-      String.raw`^https://www[.]vpassticket[.]jp/category/takarazuka-west/${TAIL}$`,
+      String.raw`^https://www[.]vpassticket[.]jp/(category/takarazuka-west/${TAIL}|[0-9]{1,10}/)$`,
     ],
   },
 };
