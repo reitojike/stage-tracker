@@ -1,0 +1,182 @@
+// 画面側（許可境界の外）からの Supabase テーブル／RPC 直接アクセスを禁止する
+// architecture rule。official-ingestion-boundary.mjs / google-calendar-boundary.mjs
+// と同型の、型情報を使わない構文検査。
+//
+// 許可パス（ルール内で除外）:
+// - src/lib/data/**（共通の読み取り層）
+// - src/lib/actions/**（Server Action の書き込み境界）
+// - src/workflows/official-import/privileged/**（特権の取り込み Workflow）
+//
+// 上記以外の src/** で次の形を拒否する:
+// 1. x.from(...) / x.rpc(...) / x.schema(...) の呼び出し（?. や固定文字列の
+//    ブラケット記法を含む）。Array.from / Buffer.from 等の既知グローバルは除外。
+// 2. client.from.bind(...) のように from / rpc を呼び出さずに取り出すメンバー参照。
+// 3. const { from } = client / const { rpc: f } = client のような分割代入。
+
+const ALLOWED_DIRECTORIES = [
+  "lib/data",
+  "lib/actions",
+  "workflows/official-import/privileged",
+];
+
+const GLOBAL_FROM_RECEIVERS = new Set([
+  "Array",
+  "Buffer",
+  "Uint8Array",
+  "Uint16Array",
+  "Uint32Array",
+  "Int8Array",
+  "Int16Array",
+  "Int32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "Uint8ClampedArray",
+  "Iterator",
+  "Readable",
+  "ReadableStream",
+]);
+
+const CALL_METHOD_NAMES = new Set(["from", "rpc", "schema"]);
+const EXTRACT_METHOD_NAMES = new Set(["from", "rpc"]);
+
+const DIRECT_CALL_MESSAGE =
+  "画面側から Supabase のテーブル／RPC を直接呼ばないでください（`{{name}}`）。読み取りは `src/lib/data`（`@/lib/data`）、書き込みは `src/lib/actions` の境界を通してください。";
+const EXTRACT_METHOD_MESSAGE =
+  "Supabase クライアントの `{{name}}` を取り出して使わないでください。読み取りは `src/lib/data`、書き込みは `src/lib/actions` の境界を通してください。";
+
+function normalize(filename) {
+  return filename.replaceAll("\\", "/");
+}
+
+function isUnder(filename, directory) {
+  const normalized = normalize(filename);
+  return (
+    normalized.startsWith(`src/${directory}/`) ||
+    normalized.includes(`/src/${directory}/`)
+  );
+}
+
+function isAllowedFile(filename) {
+  return ALLOWED_DIRECTORIES.some((directory) => isUnder(filename, directory));
+}
+
+// 文字列 Literal と補間のない TemplateLiteral を固定文字列へ解決する。
+function staticString(node) {
+  if (node === null || node === undefined) return null;
+  if (node.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
+}
+
+function memberName(member) {
+  if (member.type !== "MemberExpression") return null;
+  if (!member.computed && member.property.type === "Identifier") {
+    return member.property.name;
+  }
+  if (member.computed) {
+    return staticString(member.property);
+  }
+  return null;
+}
+
+function isGlobalFromReceiver(member) {
+  return (
+    member.object.type === "Identifier" &&
+    GLOBAL_FROM_RECEIVERS.has(member.object.name)
+  );
+}
+
+function unwrapChain(node) {
+  return node?.type === "ChainExpression" ? node.expression : node;
+}
+
+export const noDirectSupabaseAccess = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow direct Supabase table/RPC access outside allowed data/action/workflow boundaries.",
+    },
+    schema: [],
+    messages: {
+      directCall: DIRECT_CALL_MESSAGE,
+      extractMethod: EXTRACT_METHOD_MESSAGE,
+    },
+  },
+  create(context) {
+    if (isAllowedFile(context.filename)) return {};
+
+    return {
+      CallExpression(node) {
+        const callee = unwrapChain(node.callee);
+        if (callee?.type !== "MemberExpression") return;
+        const name = memberName(callee);
+        if (name === null || !CALL_METHOD_NAMES.has(name)) return;
+        if (name === "from" && isGlobalFromReceiver(callee)) return;
+        context.report({
+          node,
+          messageId: "directCall",
+          data: { name },
+        });
+      },
+      // `client.from.bind(client)` のように from / rpc がさらにメンバーアクセスの
+      // 受け手になる取り出し形を検出する。`range.from` のような単なるプロパティ
+      // 読み取りは誤検出を避けるため対象外。
+      MemberExpression(node) {
+        if (
+          node.parent?.type === "CallExpression" &&
+          node.parent.callee === node
+        ) {
+          return;
+        }
+        if (
+          node.parent?.type === "ChainExpression" &&
+          node.parent.parent?.type === "CallExpression" &&
+          node.parent.parent.callee === node.parent
+        ) {
+          return;
+        }
+        const name = memberName(node);
+        if (name === null || !EXTRACT_METHOD_NAMES.has(name)) return;
+        if (name === "from" && isGlobalFromReceiver(node)) return;
+        if (
+          node.parent?.type === "MemberExpression" &&
+          node.parent.object === node
+        ) {
+          context.report({
+            node,
+            messageId: "extractMethod",
+            data: { name },
+          });
+        }
+      },
+      VariableDeclarator(node) {
+        if (node.id.type !== "ObjectPattern" || node.init === null) return;
+        for (const property of node.id.properties) {
+          if (property.type !== "Property") continue;
+          const key = property.computed
+            ? staticString(property.key)
+            : property.key.type === "Identifier"
+              ? property.key.name
+              : staticString(property.key);
+          if (key === null || !EXTRACT_METHOD_NAMES.has(key)) continue;
+          context.report({
+            node: property,
+            messageId: "extractMethod",
+            data: { name: key },
+          });
+        }
+      },
+    };
+  },
+};
+
+export const supabaseAccessBoundaryPlugin = {
+  rules: { "no-direct-table-access": noDirectSupabaseAccess },
+};
