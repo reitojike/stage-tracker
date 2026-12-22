@@ -323,15 +323,16 @@ const LIVE_SUMMARY =
 const PLACEHOLDER_SUMMARY = /予定/u;
 const PLANNED_LIVE_SUMMARY = /ライブ予定/u;
 const START_CLOCK =
-  /(?<![A-Za-z])(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開演|START|ST)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const DOORS_CLOCK =
-  /(?<![A-Za-z])(?:開場|OPEN)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開場|OPEN|OP)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 /**
- * `OPEN/START 18:00/18:30` (or `開場/開演 …`) pairs the two labels with two
- * clocks in order, so the first clock is the OPEN and the second the START.
+ * `OPEN/START 18:00/18:30` (or `開場/開演 …`, or the abbreviated
+ * `OP/ST …`) pairs the two labels with two clocks in order, so the first
+ * clock is the OPEN and the second the START.
  */
 const PAIRED_CLOCKS =
-  /(?<![A-Za-z])(?:開場|OPEN)\s*[/／]\s*(?:開演|START)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?\s*[/／]\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
+  /(?<![A-Za-z])(?:開場|OPEN|OP)\s*[/／]\s*(?:開演|START|ST)\s*[：:]?\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?\s*[/／]\s*(\d{1,2})\s*[:：]\s*(\d{2})(\s*[（(]?\s*予定)?/giu;
 const PART_PREFIX =
   /^(?:昼[〜~]夕|昼|夜|夕方|夕|朝|深夜|終日)(?:予定)?(?:\s+|$)/u;
 
@@ -343,17 +344,37 @@ function venueKey(value: string): string {
     .toLowerCase();
 }
 
-/** Use the 📍 venue only when the SUMMARY names the same venue. */
+/**
+ * The venue wording the SUMMARY itself carries: bracketed and parenthesised
+ * annotations are not part of the name, and a leading part-of-day or
+ * organiser prefix (`昼`, `主催`) is not part of it either.
+ */
+function summaryVenueCandidate(summary: string): string {
+  let candidate = summary
+    .replace(/【[^】]*】/gu, " ")
+    .replace(/[(（][^)）]*[)）]/gu, " ")
+    .trim();
+  for (let i = 0; i < 2; i += 1) {
+    candidate = candidate
+      .replace(PART_PREFIX, "")
+      .replace(/^主催(?:\s+|$)/u, "")
+      .trim();
+  }
+  return candidate;
+}
+
+/**
+ * Use the 📍 venue only when the SUMMARY names the same venue. A unique
+ * 📍 that names a different venue, or several 📍 lines naming different
+ * venues, is conflicting evidence: it also blocks the SUMMARY-only
+ * adoption below, so the venue stays unset. Only a DESCRIPTION without any
+ * 📍 venue leaves the SUMMARY-only adoption open.
+ */
 function verifiedVenue(
   summary: string,
   lines: readonly string[],
-): string | null {
-  const summaryVenue = summary
-    .normalize("NFKC")
-    .replace(/【[^】]*】/gu, " ")
-    .replace(/[(（][^)）]*[)）]/gu, " ")
-    .trim()
-    .replace(PART_PREFIX, "");
+): { readonly venue: string | null; readonly hasConflictingPin: boolean } {
+  const summaryVenue = summaryVenueCandidate(summary);
   const pins = new Map<string, string>();
   for (const line of lines) {
     const at = line.lastIndexOf("📍");
@@ -361,9 +382,68 @@ function verifiedVenue(
     const venue = cleanLine(line.slice(at + "📍".length));
     if (venue !== "") pins.set(venueKey(venue), venue);
   }
+  if (pins.size === 0) return { venue: null, hasConflictingPin: false };
   const [pin] = pins;
-  if (pins.size !== 1 || pin === undefined) return null;
-  return pin[0] === venueKey(summaryVenue) ? pin[1] : null;
+  if (pins.size > 1 || pin === undefined)
+    return { venue: null, hasConflictingPin: true };
+  return pin[0] === venueKey(summaryVenue)
+    ? { venue: pin[1], hasConflictingPin: false }
+    : { venue: null, hasConflictingPin: true };
+}
+
+/**
+ * Words that make a SUMMARY wording an event description rather than a
+ * venue name. ASCII `LIVE` / `FES` count only as whole words, so a venue
+ * name such as `大阪LiveHouse ANIMA` is not rejected for containing them.
+ */
+const SUMMARY_VENUE_EVENT_WORD =
+  /ライブ|ワンマン|単独|生誕|周年|フェス|サーキット|ツアー|イベント|出演|公演|予定|オフ会|チェキ会|特典会|サイン会|撮影会|配信|トーク|ラジオ|舞台|個展|出展|店長|会談|ソロ|(?<![A-Za-z])LIVE(?![A-Za-z])|(?<![A-Za-z])FES(?![A-Za-z])/iu;
+const SUMMARY_VENUE_PUNCTUATION = /[。、!！?？『』「」<>＜＞]/u;
+/**
+ * Wording anywhere in the SUMMARY (brackets included) that marks the venue
+ * as not yet settled. It is checked before the brackets are stripped, so
+ * `渋谷WOMB（予定）` or `渋谷WOMB（会場調整中）` keeps the venue unset.
+ */
+const SUMMARY_VENUE_UNSETTLED =
+  /予定|調整中|未定|未確定|未発表|後日発表|近日発表|決定次第|(?<![A-Za-z])TB[AD](?![A-Za-z])/iu;
+/** Words that themselves name a kind of venue. */
+const SUMMARY_VENUE_TOKEN =
+  /HALL|CLUB|LOFT|ARENA|THEATER|THEATRE|STADIUM|DOME|ZEPP|WOMB|LIVEHOUSE|LIVE HOUSE|STUDIO|ホール|会館|劇場|公会堂|アリーナ|ドーム|スタジオ|シアター|クラブ/iu;
+/**
+ * The common live-house naming form: a kanji place name followed by a
+ * Latin venue name of at least three letters (`新宿ACE`, `名古屋RAD NINE`).
+ */
+const SUMMARY_VENUE_PLACE_AND_NAME =
+  /^\p{Script=Han}{2,4}[A-Za-z][A-Za-z0-9.'&-]{2,}(?:\s[A-Za-z0-9.'&-]+){0,3}$/u;
+
+/**
+ * Adopt the SUMMARY's own venue wording without a 📍 corroboration only
+ * when the whole remaining wording is venue-shaped and carries positive
+ * venue evidence: a venue word, or the place-name + Latin-name form. A
+ * short name with no event wording, sentence punctuation, or unsettled
+ * marker is not enough on its own (`単独`, `新曲お披露目` stay unset).
+ * Anything else stays venue-less, as before. This never stages an entry
+ * by itself; it only fills the venue of an entry that already has other
+ * live evidence.
+ */
+function summaryVenue(summary: string): string | null {
+  if (SUMMARY_VENUE_UNSETTLED.test(summary.normalize("NFKC"))) return null;
+  const candidate = summaryVenueCandidate(summary);
+  // Shape checks run on the NFKC form (full-width Latin/digits folded);
+  // the adopted venue keeps the SUMMARY's original wording.
+  const normalized = candidate.normalize("NFKC");
+  if (normalized.length < 2 || normalized.length > 30) return null;
+  if ((normalized.match(/\s/gu) ?? []).length > 3) return null;
+  if (SUMMARY_VENUE_EVENT_WORD.test(normalized)) return null;
+  if (SUMMARY_VENUE_PUNCTUATION.test(normalized)) return null;
+  if (!/^[\p{Script=Han}\p{Script=Katakana}A-Za-z0-9]/u.test(normalized))
+    return null;
+  if (
+    !SUMMARY_VENUE_TOKEN.test(normalized) &&
+    !SUMMARY_VENUE_PLACE_AND_NAME.test(normalized)
+  )
+    return null;
+  return candidate;
 }
 
 interface Clock {
@@ -478,7 +558,7 @@ export function classifyCalendarEvent(
   const normalized = title.normalize("NFKC");
   if (NON_LIVE_SUMMARY.test(normalized)) return { live: false };
   const lines = descriptionLines(event.description);
-  const venue = verifiedVenue(title, lines);
+  const { venue, hasConflictingPin } = verifiedVenue(title, lines);
   const text = lines.join("\n");
   const hasLiveWord =
     PLANNED_LIVE_SUMMARY.test(normalized) ||
@@ -488,7 +568,12 @@ export function classifyCalendarEvent(
     performance.starts.length > 0 || performance.doors.length > 0;
   if (!hasLiveWord && !hasPerformanceTime && venue === null)
     return { live: false };
-  return { live: true, title, venue, lines };
+  return {
+    live: true,
+    title,
+    venue: venue ?? (hasConflictingPin ? null : summaryVenue(title)),
+    lines,
+  };
 }
 
 function feedFor(source: OfficialSourceDefinition): CalendarFeedConfig {
