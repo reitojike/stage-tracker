@@ -234,10 +234,12 @@ function childElements(node: HtmlNode) {
 }
 
 const WEEKDAYS = "日月火水木金土";
-// Visible period of the live detail page, e.g. "11/22(日)～12/2(水)". It
-// carries no year.
+// Visible period of the detail page, e.g. "11/22(日)～12/2(水)" (archived
+// 2026-06-12) or "2027/4/14(水)～4/25(日)" (live, 2026-12-22), where only the
+// start may carry a four-digit year. A shown year must equal the calendar
+// year; other forms (a year on the end date, on both dates) are not accepted.
 const VISIBLE_PERIOD =
-  /^(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)～(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)$/u;
+  /^(?:(\d{4})\/)?(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)～(\d{1,2})\/(\d{1,2})\(([日月火水木金土])\)$/u;
 const REGION = /^\[[^[\]]+\]$/u;
 
 /** A visible month/day dated in `year`, checked against its weekday. */
@@ -284,9 +286,10 @@ function tableCell(scope: HtmlNode, label: string) {
  * and one bare text line, the title. One `ul.iconList` holds the same kind
  * of badges as the listing (one reception status). The venue is the `td`
  * beside the single `th` "会場" of the event table. `#schedule` holds the
- * visible period "M/D(曜)～M/D(曜)" in the `li` after "公演期間" and one
- * calendar `script` whose `initialDate` and event `start` dates carry the
- * year; the visible month, day and weekday must agree with those dates.
+ * visible period "M/D(曜)～M/D(曜)" in the `li` after "公演期間" (the live
+ * page of 2026-12-22 prefixes the start with "YYYY/") and one calendar
+ * `script` whose `initialDate` and event `start` dates carry the year; the
+ * visible year (if shown), month, day and weekday must agree with those dates.
  * Performance times in the calendar are not read. Header, navigation and
  * footer are ignored.
  */
@@ -387,8 +390,16 @@ export function readVpassDetail(
     !visible
   )
     throw new SourceParseFailure();
-  const [, startMonth, startDay, startWeekday, endMonth, endDay, endWeekday] =
-    visible;
+  const [
+    ,
+    shownYear,
+    startMonth,
+    startDay,
+    startWeekday,
+    endMonth,
+    endDay,
+    endWeekday,
+  ] = visible;
   if (
     !startMonth ||
     !startDay ||
@@ -398,7 +409,8 @@ export function readVpassDetail(
     !endWeekday
   )
     throw new SourceParseFailure();
-  // The year only appears in the calendar data of the same `#schedule`.
+  // The calendar data of the same `#schedule` always carries the year; a year
+  // shown on the visible start must agree with it.
   const calendar = textContent(
     only(descendants(schedule, (node) => elementName(node) === "script")),
   );
@@ -420,6 +432,8 @@ export function readVpassDetail(
   )
     throw new SourceParseFailure();
   const startYear = Number(initialDate.slice(0, 4));
+  if (shownYear !== undefined && Number(shownYear) !== startYear)
+    throw new SourceParseFailure();
   const startsOn = datedOn(startYear, startMonth, startDay, startWeekday);
   const endsOn = datedOn(
     Number(endMonth) * 100 + Number(endDay) >=
