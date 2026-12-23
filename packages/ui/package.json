@@ -26,8 +26,8 @@
     "lucide-react": "^1.41.0"
   },
   "devDependencies": {
-    "@storybook/nextjs-vite": "11.0.3",
-    "storybook": "11.0.3",
+    "@storybook/nextjs-vite": "11.1.0",
+    "storybook": "11.1.0",
     "tailwindcss": "^4"
   },
   "peerDependencies": {
