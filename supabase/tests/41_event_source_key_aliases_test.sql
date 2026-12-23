@@ -5,7 +5,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(14);
+select plan(17);
 
 -- 1-4. Privilege boundary.
 select ok(
@@ -27,7 +27,8 @@ select ok(
 
 select pg_temp.create_test_user() as creator_id \gset
 select pg_temp.create_test_user() as outsider_id \gset
-insert into public.catalog_creators (user_id) values (:'creator_id');
+select pg_temp.create_test_user() as other_creator_id \gset
+insert into public.catalog_creators (user_id) values (:'creator_id'), (:'other_creator_id');
 
 create function pg_temp.event_candidate(
   p_source_key text,
@@ -133,7 +134,27 @@ select throws_ok(
   '22023', null, 'a canceled Event cannot be a merge target'
 );
 
+-- 13-15. Another designated catalog creator passes the catalog_creators gate
+-- but cannot merge into an active Event owned by someone else. The candidate
+-- is still held, the target is active, does not own the candidate's source
+-- key, and no alias exists yet, so only the owner check rejects the call.
 call pg_temp.auth_as_admin();
+select ok(
+  exists (select 1 from public.catalog_creators where user_id = :'other_creator_id'),
+  'the other reviewer is a designated catalog creator'
+);
+call pg_temp.auth_as_user(:'other_creator_id');
+select throws_ok(
+  format('select public.confirm_official_import_event_merge(%L, %L)', :'second_id', :'target_id'),
+  '22023', 'selected Event is not owned by the reviewer',
+  'a creator cannot merge into an Event owned by another creator'
+);
+call pg_temp.auth_as_admin();
+select is(
+  (select count(*) from public.event_source_key_aliases where source_key = 'skiyaki:arcana:legend'),
+  0::bigint, 'a rejected merge into another creator''s Event records no alias'
+);
+
 select is(
   (select event_id from public.event_source_key_aliases where source_key = 'skiyaki:meme:legend'),
   :'target_id'::uuid, 'alias resolves the merge source key to the target'
