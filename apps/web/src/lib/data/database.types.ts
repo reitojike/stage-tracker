@@ -85,6 +85,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"event_source_key_aliases": {
+                  Row: {
+                    "candidate_id": string | null,"created_at": string,"event_id": string,"reviewer": string | null,"source_id": string | null,"source_key": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "candidate_id"?: string | null,"created_at"?: string,"event_id": string,"reviewer"?: string | null,"source_id"?: string | null,"source_key": string
+                  }
+                  Update: {
+                    "candidate_id"?: string | null,"created_at"?: string,"event_id"?: string,"reviewer"?: string | null,"source_id"?: string | null,"source_key"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_source_key_aliases_event_id_fkey"
+      columns: ["event_id"]
+isOneToOne: false
+      referencedRelation: "events"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"events": {
                   Row: {
                     "canceled_at": string | null,"created_at": string,"ends_on": string,"genre_id": string | null,"id": string,"memo": string | null,"owner_id": string,"source_key": string | null,"source_url": string | null,"starts_on": string,"title": string,"updated_at": string,"venue": string | null
@@ -457,6 +477,21 @@ isOneToOne: false
 "complete_official_import_candidate_apply":
 { Args: { "p_attempt_token": string,"p_candidate_id": string }; Returns: string
                            },
+"confirm_official_import_event_merge":
+{ Args: { "p_candidate_id": string,"p_event_id": string }; Returns: {
+              "candidate_id": string | null,
+"created_at": string,
+"event_id": string,
+"reviewer": string | null,
+"source_id": string | null,
+"source_key": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "event_source_key_aliases"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "create_event":
 { Args: { "p_doors_at"?: string,"p_ends_at"?: string,"p_ends_on": string,"p_memo"?: string,"p_source_url"?: string,"p_starts_at"?: string,"p_starts_on": string,"p_title": string,"p_venue"?: string }; Returns: {
               "canceled_at": string | null,
