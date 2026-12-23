@@ -107,14 +107,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "canceled_at": string | null,"created_at": string,"ends_on": string,"genre_id": string | null,"id": string,"memo": string | null,"owner_id": string,"source_key": string | null,"source_url": string | null,"starts_on": string,"title": string,"updated_at": string,"venue": string | null
+                    "canceled_at": string | null,"created_at": string,"ends_on": string,"genre_id": string | null,"id": string,"memo": string | null,"merged_into_event_id": string | null,"owner_id": string,"source_key": string | null,"source_url": string | null,"starts_on": string,"title": string,"updated_at": string,"venue": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "canceled_at"?: string | null,"created_at"?: string,"ends_on": string,"genre_id"?: string | null,"id"?: string,"memo"?: string | null,"owner_id": string,"source_key"?: string | null,"source_url"?: string | null,"starts_on": string,"title": string,"updated_at"?: string,"venue"?: string | null
+                    "canceled_at"?: string | null,"created_at"?: string,"ends_on": string,"genre_id"?: string | null,"id"?: string,"memo"?: string | null,"merged_into_event_id"?: string | null,"owner_id": string,"source_key"?: string | null,"source_url"?: string | null,"starts_on": string,"title": string,"updated_at"?: string,"venue"?: string | null
                   }
                   Update: {
-                    "canceled_at"?: string | null,"created_at"?: string,"ends_on"?: string,"genre_id"?: string | null,"id"?: string,"memo"?: string | null,"owner_id"?: string,"source_key"?: string | null,"source_url"?: string | null,"starts_on"?: string,"title"?: string,"updated_at"?: string,"venue"?: string | null
+                    "canceled_at"?: string | null,"created_at"?: string,"ends_on"?: string,"genre_id"?: string | null,"id"?: string,"memo"?: string | null,"merged_into_event_id"?: string | null,"owner_id"?: string,"source_key"?: string | null,"source_url"?: string | null,"starts_on"?: string,"title"?: string,"updated_at"?: string,"venue"?: string | null
                   }
                   Relationships: [
                     {
@@ -122,6 +122,12 @@ isOneToOne: false
       columns: ["genre_id"]
 isOneToOne: false
       referencedRelation: "genres"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "events_merged_into_event_id_fkey"
+      columns: ["merged_into_event_id"]
+isOneToOne: false
+      referencedRelation: "events"
       referencedColumns: ["id"]
     }
                   ]
@@ -359,6 +365,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
@@ -384,6 +391,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
@@ -500,6 +508,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
@@ -542,6 +551,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
@@ -564,6 +574,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
@@ -604,6 +615,7 @@ isOneToOne: false
 "genre_id": string | null,
 "id": string,
 "memo": string | null,
+"merged_into_event_id": string | null,
 "owner_id": string,
 "source_key": string | null,
 "source_url": string | null,
