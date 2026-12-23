@@ -317,6 +317,29 @@ insert into public.event_occurrences (event_id, starts_at)
 values (:'canceled_event_id', '2026-12-25T13:00:00+09:00')
 returning id as inherited_canceled_occ_id \gset
 
+-- Issue #1166 (stage 4, U1): a merge source is canceled by the merge and
+-- marked with its target. It keeps its own group association and occurrence,
+-- but catalog_api must not expose it (Spec 005 EV-027: a merge source is not
+-- shown as canceled). The ordinary canceled Event above must stay visible.
+insert into public.events (owner_id, title, source_url, starts_on, ends_on, canceled_at, merged_into_event_id)
+values (
+  :'owner_id',
+  'Catalog API Merged Source Event',
+  'https://example.test/events/merged-source',
+  '2026-12-20',
+  '2026-12-20',
+  '2026-12-14T12:00:00+09:00',
+  :'active_event_id'
+)
+returning id as merged_event_id \gset
+
+insert into public.event_groups (event_id, group_id)
+values (:'merged_event_id', :'group_id');
+
+insert into public.event_occurrences (event_id, starts_at)
+values (:'merged_event_id', '2026-12-20T18:00:00+09:00')
+returning id as merged_occ_id \gset
+
 -- Personal state rows that MUST NOT be readable by catalog_api_reader.
 insert into public.google_calendar_targets (user_id, calendar_id)
 values (:'member_id', 'private@example.test');
@@ -462,6 +485,22 @@ select count(*)::integer as target_count
 from catalog_api.ticket_opportunity_target_occurrences
 where opportunity_id = :'partial_selected_opp_id' \gset
 
+select count(*)::integer as merged_event_rows
+from catalog_api.events
+where id = :'merged_event_id' \gset
+
+select count(*)::integer as merged_group_rows
+from catalog_api.event_groups
+where event_id = :'merged_event_id' \gset
+
+select count(*)::integer as merged_occ_rows
+from catalog_api.occurrences
+where event_id = :'merged_event_id' \gset
+
+select count(*)::integer as canceled_event_rows, bool_and(is_canceled) as canceled_event_is_canceled
+from catalog_api.events
+where id = :'canceled_event_id' \gset
+
 reset role;
 select pg_catalog.set_config('search_path', :'saved_search_path', true);
 
@@ -488,6 +527,31 @@ select is(:'m_win_eff'::text, '2026-12-20'::text, 'window milestone effective_to
 select is(:'target_count'::integer, 2, 'catalog_api_reader reads ticket_opportunity_target_occurrences');
 
 select is(:'health_sources'::integer, 14, 'reader sees each registered import source');
+select is(:'merged_event_rows'::integer, 0, 'merged source Event is excluded from catalog_api.events');
+select is(:'merged_group_rows'::integer, 0, 'merged source Event groups are excluded from catalog_api.event_groups');
+select is(:'merged_occ_rows'::integer, 0, 'merged source Event occurrences are excluded from catalog_api.occurrences');
+select is(:'canceled_event_rows'::integer, 1, 'ordinary canceled Event stays in catalog_api.events');
+select is(:'canceled_event_is_canceled'::boolean, true, 'ordinary canceled Event keeps is_canceled = true');
+
+-- The merge mark is never writable by ordinary clients, including the owner.
+select ok(
+  not has_column_privilege('authenticated', 'public.events', 'merged_into_event_id', 'UPDATE')
+  and not has_column_privilege('authenticated', 'public.events', 'merged_into_event_id', 'INSERT')
+  and not has_column_privilege('anon', 'public.events', 'merged_into_event_id', 'UPDATE')
+  and not has_column_privilege('anon', 'public.events', 'merged_into_event_id', 'INSERT'),
+  'authenticated and anon hold no INSERT/UPDATE privilege on events.merged_into_event_id'
+);
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_constraint
+    where conrelid = 'public.events'::regclass
+      and conname = 'events_merged_into_not_self'
+      and contype = 'c'
+  ),
+  'events.merged_into_event_id cannot point at the Event itself'
+);
 
 -- 5. Verify catalog_api_reader CANNOT read any base public or personal table,
 -- CANNOT write through views or base tables, and CANNOT call app RPCs.
@@ -585,6 +649,29 @@ select throws_ok(
   '42501',
   null,
   'authenticated cannot select from catalog_api.events'
+);
+
+-- The Event's own owner cannot set or clear the merge mark either.
+call pg_temp.auth_as_user(:'owner_id');
+select throws_ok(
+  format(
+    $$ update public.events set merged_into_event_id = %L where id = %L $$,
+    :'active_event_id',
+    :'canceled_event_id'
+  ),
+  '42501',
+  null,
+  'event owner cannot set events.merged_into_event_id'
+);
+
+select throws_ok(
+  format(
+    $$ update public.events set merged_into_event_id = null where id = %L $$,
+    :'merged_event_id'
+  ),
+  '42501',
+  null,
+  'event owner cannot clear events.merged_into_event_id'
 );
 
 call pg_temp.auth_as_admin();
