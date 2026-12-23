@@ -19,7 +19,7 @@ const RETRYABLE_APPLY_FAILURES = new Set([
   "unexpected",
 ]);
 
-const KABUKI_EVENT_SOURCE_ID = "event.kabuki-bito.schedule";
+export const KABUKI_EVENT_SOURCE_ID = "event.kabuki-bito.schedule";
 
 // Values transcribed from the design mock (html/08-import-candidate-sheet.html).
 const PRIMARY_ACTION_CLASS =
@@ -27,13 +27,13 @@ const PRIMARY_ACTION_CLASS =
 const SECONDARY_ACTION_CLASS =
   "min-h-[48px] rounded-[4px] border border-input bg-card px-[18px] text-[14px] text-foreground hover:bg-muted active:bg-surface-active disabled:opacity-(--opacity-disabled) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-function displayTitle(candidate: OfficialImportReviewCandidate): string {
+export function displayTitle(candidate: OfficialImportReviewCandidate): string {
   return candidate.proposal.kind === "event"
     ? candidate.proposal.title
     : candidate.proposal.displayName;
 }
 
-function applyFailureMessage(
+export function applyFailureMessage(
   candidate: OfficialImportReviewCandidate,
 ): string | null {
   const failure = candidate.applyFailureClassification;
@@ -53,7 +53,7 @@ function applyFailureMessage(
   return "反映処理に失敗しました。カタログへの不完全な変更は候補の完了として扱われていません。";
 }
 
-function startedWorkflowRunId(data: unknown): string | null {
+export function startedWorkflowRunId(data: unknown): string | null {
   return typeof data === "object" &&
     data !== null &&
     "workflowRunId" in data &&
@@ -70,7 +70,7 @@ interface ActionResult {
 }
 
 /** The message of a failed action result, or `null` when it succeeded. */
-function actionFailure(result: ActionResult | undefined): string | null {
+export function actionFailure(result: ActionResult | undefined): string | null {
   if (result?.serverError) return result.serverError.message;
   if (result?.validationErrors || !result?.data) {
     return "入力内容を確認してください。";

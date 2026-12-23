@@ -10,6 +10,9 @@ export interface OfficialImportReviewQueueProps {
   /** Confirms the merge target of an identity-held Event candidate. */
   readonly mergeAction?: OfficialImportBindAction | undefined;
   readonly lookupEventAction?: OfficialImportEventLookupAction | undefined;
+  readonly applyStatusAction?: (input: {
+    candidateId: string;
+  }) => ReturnType<OfficialImportApplyResultAction>;
   readonly applyResultAction?: OfficialImportApplyResultAction | undefined;
 }
 

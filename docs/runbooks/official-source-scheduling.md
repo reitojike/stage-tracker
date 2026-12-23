@@ -144,6 +144,12 @@ candidate queueと最新held-page reportの両方を確認してください。�
 MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の行は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで
 shadow routeは開始を拒否し、行には「取得を開始できませんでした」と表示されます。行の追加はsourceの有効化や定期取得の許可を意味しません。
 
+確認待ち一覧では取り込み元・実行・状態を絞り、差分と元ページを照合してから同じ実行の候補を1件ずつ選びます。
+**選択して承認して反映**で件数と対象を確認します。絞り込み変更・詳細を開く操作で選択は解除されます。
+終演時刻を含む提案、注記・確認指示、復旧時の再確認、同一性が未解決のものは個別確認します。
+宝塚の時刻は保存時に★の区別が残らないため、公演回を含む宝塚公演も個別確認します。
+反映開始後は画面を更新し、反映処理中の**反映結果を確認**で状態を照会します。失敗は各行で確認します。
+
 Event identityがblockedされたTicketOpportunityについて、sourceがその情報を提供する場合、`/catalog/imports`は同じvenue・yearの候補Eventを最大5件
 表示します。これはsuggestionであり、自動matchではありません。選択前にofficial pageのtitleと期間をEventと比較します。適切な候補がなければ、既存の
 catalog Event URLまたはUUIDを貼り付け、previewを確認してから**このEventに紐づけて承認**を選びます。これは同じticket source identityの後続scanに

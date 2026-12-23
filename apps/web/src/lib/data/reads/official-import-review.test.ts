@@ -60,6 +60,7 @@ function candidateRow(index: number, currentEvent: object | null = null) {
     review_status: "pending",
     apply_status: "not_started",
     failure_classification: null,
+    run_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     active_apply_lease_expires_at: null,
     official_import_runs: { status: "completed" },
     current_event: currentEvent,
@@ -108,6 +109,7 @@ function ticketCandidateRow() {
     review_status: "pending",
     apply_status: "not_started",
     failure_classification: null,
+    run_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     active_apply_lease_expires_at: null,
     official_import_runs: { status: "completed" },
     current_event: null,
@@ -362,6 +364,42 @@ describe("loadOfficialImportReviewQueue", () => {
     }
   });
 
+  it("ranks up to five same-venue events using a nested performance year outside Shochiku", async () => {
+    const ticket = {
+      ...ticketCandidateRow(),
+      source_id: "ticket.takarazuka.friends",
+      official_external_id: "takarazuka:tomonokai:2027:snow:tokyo:first",
+      evidence_locator: { sectionLabel: "東京宝塚劇場 / 雪組公演" },
+      review_status: "blocked_for_identity_review",
+      resolved_ticket_opportunity_id: null,
+      current_ticket_opportunity: null,
+    };
+    server.use(
+      http.get(`${REST_URL}/official_import_candidates`, () =>
+        HttpResponse.json([ticket], { headers: { "content-range": "0-0/1" } }),
+      ),
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        expect(new URL(request.url).searchParams.getAll("starts_on")).toEqual([
+          "gte.2027-01-01",
+          "lte.2027-12-31",
+        ]);
+        return HttpResponse.json(
+          Array.from({ length: 7 }, (_, index) => ({
+            id: String(index),
+            title: index === 6 ? "雪組公演" : "別公演",
+            venue: "東京宝塚劇場",
+            starts_on: "2027-02-01",
+            ends_on: "2027-03-01",
+          })),
+        );
+      }),
+    );
+    const result = await loadOfficialImportReviewQueue(createTestClient());
+    expect(result.ok && result.value[0]?.runId).toBe(ticket.run_id);
+    expect(
+      result.ok && result.value[0]?.suggestedEvents?.map((item) => item.id),
+    ).toEqual(["6", "0", "1", "2", "3"]);
+  });
   it("blocks legacy pending Jev-dependent Event and Ticket candidates in the review UI", async () => {
     const matchedEvent = {
       ...candidateRow(1),

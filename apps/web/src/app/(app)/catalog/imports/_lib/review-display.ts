@@ -187,3 +187,48 @@ export function distinctStartTimes(
     ...new Set(occurrences.map((occurrence) => startTime(occurrence.startsAt))),
   ].sort();
 }
+
+export function canBulkApprove(
+  candidate: OfficialImportReviewCandidate,
+): boolean {
+  const { proposal, match, currentEvent } = candidate;
+  if (
+    candidate.reviewStatus !== "pending" ||
+    candidate.applyStatus !== "not_started" ||
+    candidate.blockedReason !== null ||
+    candidate.recoveryReviewRequired ||
+    !candidate.plan.hasChanges ||
+    match.semanticStatus !== "not_used" ||
+    match.jev !== null ||
+    /★|確認|注記|終演|要注意/u.test(
+      [
+        proposal.kind === "event" ? proposal.title : proposal.displayName,
+        proposal.memo,
+        ...Object.values(candidate.evidence),
+        ...candidate.plan.changes,
+      ].join(" "),
+    )
+  )
+    return false;
+
+  if (proposal.kind === "ticket_opportunity")
+    return (
+      match.deterministicStatus === "matched" &&
+      currentEvent !== null &&
+      currentEvent.sourceKey === proposal.eventSourceKey &&
+      (candidate.currentTicketOpportunity === null ||
+        candidate.currentTicketOpportunity.eventId === currentEvent.id)
+    );
+
+  // The Takarazuka parser strips stars before saving occurrence times.
+  if (
+    candidate.sourceId === "event.takarazuka.revue" &&
+    proposal.occurrences.length > 0
+  )
+    return false;
+  if (proposal.occurrences.some((item) => item.endsAt !== null)) return false;
+  return match.deterministicStatus === "unmatched"
+    ? candidate.plan.action === "create" && currentEvent === null
+    : match.deterministicStatus === "matched" &&
+        currentEvent?.sourceKey === proposal.sourceKey;
+}

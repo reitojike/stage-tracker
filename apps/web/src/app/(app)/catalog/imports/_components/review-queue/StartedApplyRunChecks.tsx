@@ -44,12 +44,12 @@ function applyResultMessage(outcome: string): ApplyResultMessage {
 
 // A manual, single read of one started run. It never starts another run.
 // Rendered by the queue so the check survives the candidate row leaving it.
-function StartedApplyRunCheck({
-  run,
-  applyResultAction,
+export function StartedApplyRunCheck({
+  title,
+  read,
 }: {
-  run: StartedApplyRun;
-  applyResultAction: OfficialImportApplyResultAction;
+  title: string;
+  read: () => ReturnType<OfficialImportApplyResultAction>;
 }) {
   const [isPending, startTransition] = useTransition();
   const [resultMessage, setResultMessage] = useState<ApplyResultMessage | null>(
@@ -61,10 +61,7 @@ function StartedApplyRunCheck({
     startTransition(async () => {
       let result: Awaited<ReturnType<OfficialImportApplyResultAction>>;
       try {
-        result = await applyResultAction({
-          candidateId: run.candidateId,
-          workflowRunId: run.workflowRunId,
-        });
+        result = await read();
       } catch {
         // Fixed clue only; the rejected request's detail is not surfaced.
         console.warn("[official import apply result] check request failed");
@@ -82,7 +79,7 @@ function StartedApplyRunCheck({
 
   return (
     <li className="flex flex-col gap-2xs">
-      <p className="text-body-sm">{run.title}</p>
+      <p className="text-body-sm">{title}</p>
       <div>
         <Button
           type="button"
@@ -120,14 +117,19 @@ export function StartedApplyRunChecks({
     <section className="flex flex-col gap-xs" aria-label="開始した反映処理">
       <h2 className="font-semibold">開始した反映処理</h2>
       <p className="text-body-sm text-muted-foreground">
-        この画面を開いている間だけ結果を確認できます。
+        再読み込み後は、一覧で反映処理中の候補を確認できます。
       </p>
       <ul className="flex flex-col gap-sm">
         {runs.map((run) => (
           <StartedApplyRunCheck
             key={run.workflowRunId}
-            run={run}
-            applyResultAction={applyResultAction}
+            title={run.title}
+            read={() =>
+              applyResultAction({
+                candidateId: run.candidateId,
+                workflowRunId: run.workflowRunId,
+              })
+            }
           />
         ))}
       </ul>

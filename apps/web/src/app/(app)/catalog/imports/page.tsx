@@ -16,6 +16,7 @@ import {
 } from "@/lib/actions/officialImportReview.actions";
 import {
   checkOfficialImportApplyResultAction,
+  readOfficialImportApplyStatusAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
 import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
@@ -191,6 +192,7 @@ export default async function OfficialImportReviewPage() {
             mergeAction={confirmOfficialImportEventMergeAction}
             lookupEventAction={lookupOfficialImportBindingEventAction}
             applyResultAction={checkOfficialImportApplyResultAction}
+            applyStatusAction={readOfficialImportApplyStatusAction}
           />
         }
         sourcesPanel={

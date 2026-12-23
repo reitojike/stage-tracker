@@ -37,6 +37,7 @@ const pendingCandidate: OfficialImportReviewCandidate = {
   reviewStatus: "pending",
   applyStatus: "not_started",
   applyFailureClassification: null,
+  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   applyLeaseExpiresAt: null,
   proposal: {
     kind: "event",
