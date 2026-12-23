@@ -99,6 +99,43 @@ export const bindOfficialImportTicketCandidateAction = authActionClient
     return { reviewStatus: "approved" as const };
   });
 
+// Issue #1166: records the reviewed merge target of an identity-held Event
+// candidate as a source-key alias. It neither approves nor applies the
+// candidate; the next import run plans against the target through the alias.
+export const confirmOfficialImportEventMergeAction = authActionClient
+  .inputSchema(bindTicketInputSchema)
+  .action(async ({ parsedInput, ctx }) => {
+    const { data, error } = await ctx.supabase.rpc(
+      "confirm_official_import_event_merge",
+      {
+        p_candidate_id: parsedInput.candidateId,
+        p_event_id: parsedInput.eventId,
+      },
+    );
+    if (error !== null || data?.event_id !== parsedInput.eventId) {
+      if (error?.code === "42501")
+        throw new ActionError(
+          "permission-denied",
+          "公式情報を確認する権限がありません。",
+        );
+      if (error?.code === "22023")
+        throw new ActionError(
+          "validation",
+          "この候補またはイベントは統合先に指定できません。画面を再読み込みしてください。",
+        );
+      console.error("[official import event merge] RPC failed", {
+        code: error?.code,
+        message: error?.message,
+      });
+      throw new ActionError(
+        "failure",
+        "統合先を保存できませんでした。しばらくして再試行してください。",
+      );
+    }
+    revalidateReadSurfaces(affectedReadSurfaces.officialImportReview());
+    return { mergedIntoEventId: data.event_id };
+  });
+
 export const lookupOfficialImportBindingEventAction = authActionClient
   .inputSchema(z.object({ eventId: z.uuid() }).strict())
   .action(async ({ parsedInput, ctx }) => {

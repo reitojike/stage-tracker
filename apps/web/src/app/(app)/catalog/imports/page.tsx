@@ -10,6 +10,7 @@ import { isDesignatedCatalogCreator } from "@/lib/data/creator-capability";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   bindOfficialImportTicketCandidateAction,
+  confirmOfficialImportEventMergeAction,
   dismissFailedOfficialImportCandidateAction,
   lookupOfficialImportBindingEventAction,
   reviewOfficialImportCandidateAction,
@@ -177,6 +178,7 @@ export default async function OfficialImportReviewPage() {
             applyAction={startOfficialImportApplyAction}
             dismissAction={dismissFailedOfficialImportCandidateAction}
             bindAction={bindOfficialImportTicketCandidateAction}
+            mergeAction={confirmOfficialImportEventMergeAction}
             lookupEventAction={lookupOfficialImportBindingEventAction}
             applyResultAction={checkOfficialImportApplyResultAction}
           />

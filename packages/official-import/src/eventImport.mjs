@@ -368,7 +368,8 @@ export async function resolveEventPlans(
   const canonicalGroupByKey = new Map(canonicalGroups.map((group) => [group.key, group]));
   const plans = [];
 
-  for (const entry of entries) {
+  for (const requestedEntry of entries) {
+    let entry = requestedEntry;
     const expectedProposedGroups = (entry.classification.groups ?? []).map((group) => ({
       key: group.key,
       displayName: canonicalGroupByKey.get(group.key)?.display_name ?? null,
@@ -408,6 +409,11 @@ export async function resolveEventPlans(
       });
       continue;
     }
+    // Issue #1166: a reviewed target from another official route keeps its
+    // own source URL and memo. Only the target's representative source is
+    // retained; the merged route's identity stays resolvable via its alias.
+    if (existing.source_key !== entry.sourceKey)
+      entry = { ...entry, sourceUrl: existing.source_url, memo: existing.memo };
     if (existing.owner_id !== owner.id)
       return {
         ok: false,

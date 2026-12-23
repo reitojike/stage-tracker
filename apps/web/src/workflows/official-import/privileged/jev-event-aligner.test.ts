@@ -87,4 +87,74 @@ describe("Jev Event aligner", () => {
     ).align(draft, [candidate]);
     expect(result.status).toBe("low_confidence");
   });
+
+  it("passes the core title, venue key and groups and treats missing facts as no information (Issue #1166)", async () => {
+    let observedBody: BodyInit | null | undefined;
+    const fetcher = vi.fn(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        observedBody = init?.body;
+        return Response.json({
+          code: 0,
+          data: {
+            answers: {
+              event_alignment: { choice: "event-bitfan", confidence: 0.9 },
+            },
+          },
+        });
+      },
+    );
+    const legendDraft: EventAcquisitionDraft = {
+      ...draft,
+      proposal: {
+        sourceKey: "skiyaki:memetokyo.jp:legend",
+        title: "12/29(火)『良イ音シヲ！LEGEND SONGS 2026』 出演決定！",
+        venue: null,
+        startsOn: "2026-12-29",
+        endsOn: "2026-12-29",
+        occurrences: [{ startsAt: "2026-12-29T15:00:00+09:00" }],
+        groups: [{ key: "meme-tokyo", displayName: "ミームトーキョー" }],
+      },
+    };
+    const bitfan: CatalogEventMatch = {
+      ...candidate,
+      id: "event-bitfan",
+      sourceKey: "bitfan:sayostay:legend",
+      title: "良イ音シヲ！LEGEND SONGS 2026",
+      venue: "KANDA SQUARE HALL",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [],
+      groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
+    };
+    const result = await createJevEventAligner("jev_test", fetcher).align(
+      legendDraft,
+      [bitfan],
+    );
+    expect(result.status).toBe("matched");
+    const body: unknown = JSON.parse(String(observedBody));
+    expect(body).toMatchObject({
+      state: {
+        proposed: {
+          coreTitle: "良イ音シヲlegendsongs2026",
+          venue: null,
+          venueKey: "",
+          groups: ["ミームトーキョー"],
+        },
+        candidates: [
+          {
+            id: "event-bitfan",
+            coreTitle: "良イ音シヲlegendsongs2026",
+            venueKey: "kandasquarehall",
+            occurrenceStartsAt: [],
+            groups: ["さよならステイチューン"],
+          },
+        ],
+      },
+    });
+    // The JSON request carries the instruction text verbatim.
+    expect(String(observedBody)).toContain(
+      "A missing venue or missing start times is absence of information, not a mismatch",
+    );
+    expect(String(observedBody)).toContain("never infer the missing values");
+  });
 });

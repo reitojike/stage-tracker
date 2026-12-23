@@ -10,6 +10,12 @@ import type {
   OfficialImportCandidatePlanner,
 } from "./acquisition";
 import {
+  coreTitleKey,
+  normalizeMatchText,
+  routeClassOf,
+  venueRelation,
+} from "./event-match-key";
+import {
   assertAllowedSourceUrl,
   type OfficialSourceDefinition,
 } from "./source-registry";
@@ -66,12 +72,7 @@ export interface EventSemanticAligner {
   ): Promise<EventAlignmentResult>;
 }
 
-function normalize(value: string | null): string {
-  return (value ?? "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s\p{P}]+/gu, "");
-}
+const normalize = normalizeMatchText;
 
 function isDraft(
   value: EventAcquisitionDraft | CatalogEventMatch,
@@ -102,13 +103,47 @@ function hasSharedInstant(
   return [...instants(draft)].some((instant) => existing.has(instant));
 }
 
+/**
+ * Both sides publish start times and none of them is shared, e.g. 13:00 vs
+ * 18:00. Such a pair is treated as distinct performances (matinee / soirée),
+ * not as a merge candidate.
+ */
+function hasConflictingInstants(
+  draft: EventAcquisitionDraft,
+  candidate: CatalogEventMatch,
+): boolean {
+  return (
+    draft.proposal.occurrences.length > 0 &&
+    candidate.occurrences.length > 0 &&
+    !hasSharedInstant(draft, candidate)
+  );
+}
+
+/**
+ * The core performance name matches on the same start date, the venues are
+ * not known to differ, and the published times do not conflict. A missing
+ * venue or a missing time is "no information", not a mismatch (K3 base).
+ */
+function isCoreTitleSameDay(
+  draft: EventAcquisitionDraft,
+  candidate: CatalogEventMatch,
+): boolean {
+  const core = coreTitleKey(draft.proposal.title);
+  return (
+    core !== "" &&
+    core === coreTitleKey(candidate.title) &&
+    draft.proposal.startsOn === candidate.startsOn &&
+    venueRelation(draft.proposal.venue, candidate.venue) !== "different" &&
+    !hasConflictingInstants(draft, candidate)
+  );
+}
+
 function isPlausible(
   draft: EventAcquisitionDraft,
   candidate: CatalogEventMatch,
 ): boolean {
   const sameVenue =
-    normalize(draft.proposal.venue ?? null) !== "" &&
-    normalize(draft.proposal.venue ?? null) === normalize(candidate.venue);
+    venueRelation(draft.proposal.venue, candidate.venue) === "same";
   const sameTitle =
     normalize(draft.proposal.title) === normalize(candidate.title);
   const overlappingRange =
@@ -118,8 +153,101 @@ function isPlausible(
     overlappingRange &&
     ((sameVenue && hasSharedInstant(draft, candidate)) ||
       (sameVenue && sameTitle) ||
-      (sameTitle && hasSharedInstant(draft, candidate)))
+      (sameTitle && hasSharedInstant(draft, candidate)) ||
+      isCoreTitleSameDay(draft, candidate))
   );
+}
+
+/**
+ * K2: core title + same start date + same venue (both present), unique.
+ * K2 only proposes a merge target for human review; it never auto-resolves.
+ */
+function coreTitleVenueCandidate(
+  draft: EventAcquisitionDraft,
+  candidates: readonly CatalogEventMatch[],
+): CatalogEventMatch | null {
+  const matches = candidates.filter(
+    (candidate) =>
+      candidate.sourceKey !== null &&
+      isCoreTitleSameDay(draft, candidate) &&
+      venueRelation(draft.proposal.venue, candidate.venue) === "same",
+  );
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}
+
+function unionGroups(
+  current: CatalogEventMatch["groups"],
+  proposed: NonNullable<EventProposalInput["groups"]>,
+): NonNullable<EventProposalInput["groups"]> {
+  const proposedByKey = new Map(proposed.map((group) => [group.key, group]));
+  const currentKeys = new Set(current.map((group) => group.key));
+  return [
+    ...current.map((group) => ({
+      key: group.key,
+      displayName:
+        proposedByKey.get(group.key)?.displayName ?? group.displayName,
+    })),
+    ...proposed.filter((group) => !currentKeys.has(group.key)),
+  ];
+}
+
+function isCrossRoute(
+  draft: EventAcquisitionDraft,
+  target: CatalogEventMatch,
+): boolean {
+  return target.sourceKey !== draft.proposal.sourceKey;
+}
+
+/**
+ * Field priority when a proposal from another route is applied to an existing
+ * Event (Issue #1166):
+ * - title: a schedule route's title (the performance name itself) replaces a
+ *   notice route's (skiyaki) announcement title; otherwise the target keeps its
+ *   title.
+ * - venue: the non-null side; when both are present the target's is kept.
+ * - Event range: the union of both ranges. Occurrences are added by exact
+ *   start instant and existing ones are kept (union).
+ * - genre: the target's is kept.
+ * - groups: the union; a group already on the target is never removed.
+ * - source URL / memo: the target's are kept (applied in the shared import
+ *   core and {@link planFor}).
+ * The function is idempotent so a re-plan of a stored merged proposal yields
+ * the same proposal and fingerprint.
+ */
+function mergeCrossRouteProposal(
+  proposal: EventProposalInput,
+  target: CatalogEventMatch,
+): EventProposalInput {
+  const title =
+    routeClassOf(proposal.sourceKey) === "schedule" &&
+    routeClassOf(target.sourceKey) === "notice"
+      ? proposal.title
+      : target.title;
+  // genre is omitted so the target keeps its own genre.
+  const { sourceKey, sourceUrl, memo, occurrences, groups } = proposal;
+  return {
+    sourceKey,
+    ...(sourceUrl === undefined ? {} : { sourceUrl }),
+    ...(memo === undefined ? {} : { memo }),
+    occurrences,
+    title,
+    venue: target.venue ?? proposal.venue ?? null,
+    startsOn:
+      target.startsOn < proposal.startsOn ? target.startsOn : proposal.startsOn,
+    endsOn: target.endsOn > proposal.endsOn ? target.endsOn : proposal.endsOn,
+    ...(groups === undefined
+      ? {}
+      : { groups: unionGroups(target.groups, groups) }),
+  };
+}
+
+function mergedDraftFor(
+  draft: EventAcquisitionDraft,
+  target: CatalogEventMatch,
+): EventAcquisitionDraft {
+  return isCrossRoute(draft, target)
+    ? { ...draft, proposal: mergeCrossRouteProposal(draft.proposal, target) }
+    : draft;
 }
 
 function deterministicCrossSourceMatch(
@@ -203,11 +331,15 @@ function planFor(
   const keptOccurrences = current.occurrences.filter(
     (occurrence) => !proposedInstants.has(Date.parse(occurrence.startsAt)),
   ).length;
+  // A cross-route merge keeps the target's source URL and memo; the shared
+  // import core applies the same rule at write time.
+  const keepsTargetSource = isCrossRoute(draft, current);
   const detailsChanged =
     current.title !== draft.proposal.title ||
     current.venue !== (draft.proposal.venue ?? null) ||
-    current.sourceUrl !== (draft.proposal.sourceUrl ?? null) ||
-    current.memo !== (draft.proposal.memo ?? null);
+    (!keepsTargetSource &&
+      (current.sourceUrl !== (draft.proposal.sourceUrl ?? null) ||
+        current.memo !== (draft.proposal.memo ?? null)));
   const rangeChanged =
     current.startsOn !== draft.proposal.startsOn ||
     current.endsOn !== draft.proposal.endsOn;
@@ -325,7 +457,7 @@ export function createEventCandidatePlanner(
       );
       if (exact !== null) {
         const plannedDraft =
-          source.id === "event.takarazuka.revue"
+          source.id === "event.takarazuka.revue" && !isCrossRoute(draft, exact)
             ? {
                 ...draft,
                 proposal: preserveTakarazukaDetails(
@@ -334,7 +466,8 @@ export function createEventCandidatePlanner(
                   exact,
                 ),
               }
-            : draft;
+            : // An alias resolves a reviewed merge source key to its target.
+              mergedDraftFor(draft, exact);
         const planned = result(
           source,
           plannedDraft,
@@ -377,10 +510,12 @@ export function createEventCandidatePlanner(
       );
       const deterministic = deterministicCrossSourceMatch(draft, plausible);
       if (!manualPossibleDuplicate && deterministic !== null) {
-        return result(
+        // K4 (venue + shared start instant): the current automatic rule.
+        const merged = mergedDraftFor(draft, deterministic);
+        const planned = result(
           source,
-          draft,
-          planFor(draft, deterministic),
+          merged,
+          planFor(merged, deterministic),
           {
             deterministicMatchStatus: "matched",
             semanticMatchStatus: "not_used",
@@ -388,7 +523,38 @@ export function createEventCandidatePlanner(
           },
           deterministic,
         );
+        return merged === draft
+          ? planned
+          : { ...planned, proposal: merged.proposal };
       }
+
+      // K2, K3 and semantic matches only propose a merge target. The
+      // candidate stays in identity review (semantic status is not
+      // `not_used`) and a reviewer confirms the target before any write.
+      const suggestMergeTarget = (
+        target: CatalogEventMatch,
+        semanticMatchStatus: NonNullable<
+          EventPlanningResult["semanticMatchStatus"]
+        >,
+        jevDecisionEvidence: JevDecisionEvidenceInput | null,
+      ): EventPlanningResult => {
+        const merged = mergedDraftFor(draft, target);
+        const planned = result(
+          source,
+          merged,
+          planFor(merged, target),
+          {
+            deterministicMatchStatus: "unresolved",
+            semanticMatchStatus,
+            resolvedEventId: target.id,
+            jevDecisionEvidence,
+          },
+          target,
+        );
+        return merged === draft
+          ? planned
+          : { ...planned, proposal: merged.proposal };
+      };
 
       const alignment = await aligner.align(draft, plausible);
       if (manualPossibleDuplicate) {
@@ -414,18 +580,7 @@ export function createEventCandidatePlanner(
           (candidate) => candidate.id === alignment.eventId,
         );
         if (matched !== undefined && alignment.confidence >= 0.85) {
-          return result(
-            source,
-            draft,
-            planFor(draft, matched),
-            {
-              deterministicMatchStatus: "unresolved",
-              semanticMatchStatus: "matched",
-              resolvedEventId: matched.id,
-              jevDecisionEvidence: alignment.evidence,
-            },
-            matched,
-          );
+          return suggestMergeTarget(matched, "matched", alignment.evidence);
         }
       }
       if (alignment.status === "unmatched") {
@@ -442,14 +597,23 @@ export function createEventCandidatePlanner(
           null,
         );
       }
+      const semanticUndecided =
+        alignment.status === "ambiguous" ? "ambiguous" : "low_confidence";
+      const coreTitleVenue = coreTitleVenueCandidate(draft, plausible);
+      if (coreTitleVenue !== null) {
+        return suggestMergeTarget(
+          coreTitleVenue,
+          semanticUndecided,
+          alignment.status === "unavailable" ? null : alignment.evidence,
+        );
+      }
       return result(
         source,
         draft,
         planFor(draft, null),
         {
           deterministicMatchStatus: "unresolved",
-          semanticMatchStatus:
-            alignment.status === "ambiguous" ? "ambiguous" : "low_confidence",
+          semanticMatchStatus: semanticUndecided,
           resolvedEventId: null,
           jevDecisionEvidence:
             alignment.status === "unavailable" ? null : alignment.evidence,

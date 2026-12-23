@@ -427,3 +427,416 @@ describe("Event candidate planning", () => {
     expect(result.jevDecisionEvidence).toEqual(evidence);
   });
 });
+
+describe("cross-route merge of one multi-group performance (Issue #1166)", () => {
+  const memeSource = getOfficialSource("event.meme-tokyo.calendar");
+  const bitfanSource = getOfficialSource("event.sayostay.schedule");
+  if (memeSource === null || bitfanSource === null)
+    throw new Error("test merge sources missing");
+
+  const LEGEND_TITLE = "良イ音シヲ！LEGEND SONGS 2026";
+  const KSH = "KANDA SQUARE HALL";
+  const AT_1500 = "2026-12-29T15:00:00+09:00";
+
+  function legendDraft(
+    proposal: EventAcquisitionDraft["proposal"],
+  ): EventAcquisitionDraft {
+    return { ...draft(), canonicalUrl: proposal.sourceUrl ?? "", proposal };
+  }
+
+  // 設計メモ §1 の確定実例（2026-12-29、4経路）。
+  const routes = {
+    meme: legendDraft({
+      sourceKey: "skiyaki:memetokyo.jp:legend",
+      title: "12/29(火)『良イ音シヲ！LEGEND SONGS 2026』 出演決定！",
+      venue: null,
+      sourceUrl: "https://memetokyo.jp/contents/legend",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [{ startsAt: AT_1500 }],
+      groups: [{ key: "meme-tokyo", displayName: "ミームトーキョー" }],
+    }),
+    arcana: legendDraft({
+      sourceKey: "skiyaki:arcana-project.jp:legend",
+      title:
+        "12/29(火)『良イ音シヲ！LEGEND SONGS 2026』天野ひかる・吉乃 桜出演決定！",
+      venue: null,
+      sourceUrl: "https://arcana-project.jp/contents/legend",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [{ startsAt: AT_1500 }],
+      groups: [{ key: "arcana-project", displayName: "ARCANA PROJECT" }],
+    }),
+    cynhn: legendDraft({
+      sourceKey: "skiyaki:cynhn.com:legend",
+      title:
+        "2026.12.29(火)『良イ音シヲ！LEGEND SONGS 2026』＠KANDA SQUARE HALLに出演いたします。",
+      venue: KSH,
+      sourceUrl: "https://cynhn.com/contents/legend",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [{ startsAt: AT_1500 }],
+      groups: [{ key: "cynhn", displayName: "CYNHN" }],
+    }),
+    bitfan: legendDraft({
+      sourceKey: "bitfan:sayostay:legend",
+      title: LEGEND_TITLE,
+      venue: KSH,
+      sourceUrl: "https://sayonarastaytune.example/schedules/legend",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [],
+      groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
+    }),
+  } as const;
+
+  const bitfanEvent = event({
+    id: "event-bitfan",
+    sourceKey: "bitfan:sayostay:legend",
+    title: LEGEND_TITLE,
+    venue: KSH,
+    sourceUrl: "https://sayonarastaytune.example/schedules/legend",
+    memo: "bitfan memo",
+    genreKey: "idol",
+    startsOn: "2026-12-29",
+    endsOn: "2026-12-29",
+    occurrences: [],
+    groups: [{ key: "sayostay", displayName: "さよならステイチューン" }],
+  });
+
+  function reviewStatus(result: {
+    deterministicMatchStatus?:
+      "unresolved" | "matched" | "unmatched" | "ambiguous";
+    semanticMatchStatus?:
+      "not_used" | "matched" | "unmatched" | "ambiguous" | "low_confidence";
+  }) {
+    return deriveOfficialImportCandidateReviewStatus({
+      deterministicMatchStatus: result.deterministicMatchStatus ?? "unresolved",
+      semanticMatchStatus: result.semanticMatchStatus ?? "not_used",
+    });
+  }
+
+  function startsAtOf(occurrences: readonly unknown[] | undefined): string[] {
+    return (occurrences ?? []).flatMap((occurrence) =>
+      typeof occurrence === "object" &&
+      occurrence !== null &&
+      "startsAt" in occurrence &&
+      typeof occurrence.startsAt === "string"
+        ? [occurrence.startsAt]
+        : [],
+    );
+  }
+
+  const jevEvidence = {
+    decisionKind: "event_alignment",
+    version: "v1",
+    provider: "jev",
+    model: "test",
+    choice: "event-bitfan",
+    confidence: 0.93,
+    referencedCandidateIds: ["event-bitfan"],
+    inputFingerprint: "e".repeat(64),
+  };
+
+  it("K3: a notice without venue reaches semantic matching against an Event without occurrences", async () => {
+    const { planner, align } = setup(null, [bitfanEvent]);
+    const result = await planner.planEvent(memeSource, routes.meme);
+    expect(align).toHaveBeenCalledOnce();
+    expect(result.deterministicMatchStatus).toBe("unresolved");
+    expect(result.semanticMatchStatus).toBe("low_confidence");
+    expect(result.resolvedEventId).toBeNull();
+    expect(reviewStatus(result)).toBe("blocked_for_identity_review");
+  });
+
+  it("K3: arcana's notice with performer names after the core is also a candidate", async () => {
+    const { planner, align } = setup(null, [bitfanEvent]);
+    await planner.planEvent(memeSource, routes.arcana);
+    expect(align).toHaveBeenCalledWith(routes.arcana, [bitfanEvent]);
+  });
+
+  it("LLM matched only proposes the merge target and previews the merged result", async () => {
+    const { planner } = setup(null, [bitfanEvent], {
+      status: "matched",
+      eventId: "event-bitfan",
+      confidence: 0.93,
+      evidence: jevEvidence,
+    });
+    const result = await planner.planEvent(memeSource, routes.meme);
+    expect(result.semanticMatchStatus).toBe("matched");
+    expect(result.deterministicMatchStatus).toBe("unresolved");
+    expect(result.resolvedEventId).toBe("event-bitfan");
+    expect(result.jevDecisionEvidence).toEqual(jevEvidence);
+    expect(reviewStatus(result)).toBe("blocked_for_identity_review");
+    expect(result.proposal).toMatchObject({
+      sourceKey: "skiyaki:memetokyo.jp:legend",
+      title: LEGEND_TITLE,
+      venue: KSH,
+      groups: [
+        { key: "sayostay", displayName: "さよならステイチューン" },
+        { key: "meme-tokyo", displayName: "ミームトーキョー" },
+      ],
+    });
+  });
+
+  it("K2: core title + same day + same venue proposes the target but never auto-resolves", async () => {
+    const { planner, align } = setup(null, [bitfanEvent]);
+    const result = await planner.planEvent(memeSource, routes.cynhn);
+    expect(align).toHaveBeenCalledOnce();
+    expect(result.deterministicMatchStatus).toBe("unresolved");
+    expect(result.semanticMatchStatus).toBe("low_confidence");
+    expect(result.resolvedEventId).toBe("event-bitfan");
+    expect(reviewStatus(result)).toBe("blocked_for_identity_review");
+  });
+
+  it("K2: a non-unique core title + venue match proposes no target", async () => {
+    const { planner } = setup(null, [
+      bitfanEvent,
+      event({ ...bitfanEvent, id: "event-other", sourceKey: "tribe:x:1" }),
+    ]);
+    const result = await planner.planEvent(memeSource, routes.cynhn);
+    expect(result.resolvedEventId).toBeNull();
+    expect(reviewStatus(result)).toBe("blocked_for_identity_review");
+  });
+
+  it("K2 does not override an explicit semantic no_match", async () => {
+    const { planner } = setup(null, [bitfanEvent], {
+      status: "unmatched",
+      evidence: { ...jevEvidence, choice: "no_match" },
+    });
+    const result = await planner.planEvent(memeSource, routes.cynhn);
+    expect(result.semanticMatchStatus).toBe("unmatched");
+    expect(result.resolvedEventId).toBeNull();
+  });
+
+  it("K4 stays automatic and applies the merge field rules", async () => {
+    const cynhnEvent = event({
+      id: "event-cynhn",
+      sourceKey: "skiyaki:cynhn.com:legend",
+      title: routes.cynhn.proposal.title,
+      venue: KSH,
+      sourceUrl: "https://cynhn.com/contents/legend",
+      memo: "cynhn memo",
+      genreKey: "idol",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [{ startsAt: AT_1500, doorsAt: null, endsAt: null }],
+      groups: [{ key: "cynhn", displayName: "CYNHN" }],
+    });
+    const bitfanWithTime = legendDraft({
+      ...routes.bitfan.proposal,
+      occurrences: [{ startsAt: AT_1500 }],
+      genre: "music",
+    });
+    const { planner, align } = setup(null, [cynhnEvent]);
+    const result = await planner.planEvent(bitfanSource, bitfanWithTime);
+    expect(align).not.toHaveBeenCalled();
+    expect(result.deterministicMatchStatus).toBe("matched");
+    expect(result.resolvedEventId).toBe("event-cynhn");
+    expect(reviewStatus(result)).toBe("pending");
+    // Schedule-route title replaces the notice title; groups are a union;
+    // the target's genre, source URL and memo are kept.
+    expect(result.proposal?.title).toBe(LEGEND_TITLE);
+    expect(result.proposal?.groups).toEqual([
+      { key: "cynhn", displayName: "CYNHN" },
+      { key: "sayostay", displayName: "さよならステイチューン" },
+    ]);
+    expect(result.proposal).not.toHaveProperty("genre");
+    expect(result.plan).toMatchObject({
+      action: "update",
+      detailsChanged: true,
+      genrePlan: { changed: false },
+      groupsPlan: { changed: true },
+    });
+  });
+
+  it("alias (K1): a confirmed merge resolves deterministically to the target", async () => {
+    const { planner, align } = setup(bitfanEvent, []);
+    const result = await planner.planEvent(memeSource, routes.meme);
+    expect(align).not.toHaveBeenCalled();
+    expect(result.deterministicMatchStatus).toBe("matched");
+    expect(result.semanticMatchStatus).toBe("not_used");
+    expect(result.resolvedEventId).toBe("event-bitfan");
+    expect(reviewStatus(result)).toBe("pending");
+    expect(result.proposal).toMatchObject({
+      sourceKey: "skiyaki:memetokyo.jp:legend",
+      // The notice title is not adopted; the target keeps its title.
+      title: LEGEND_TITLE,
+      // The target's venue fills the notice's missing venue.
+      venue: KSH,
+      // Source URL stays the route's own (allow-listed); the import core keeps
+      // the target's source URL and memo at write time.
+      sourceUrl: "https://memetokyo.jp/contents/legend",
+      groups: [
+        { key: "sayostay", displayName: "さよならステイチューン" },
+        { key: "meme-tokyo", displayName: "ミームトーキョー" },
+      ],
+    });
+    expect(result.plan).toMatchObject({
+      action: "update",
+      detailsChanged: false,
+      rangeChanged: false,
+      newOccurrences: [{ startsAt: AT_1500 }],
+      genrePlan: { changed: false },
+      groupsPlan: { changed: true },
+    });
+  });
+
+  it("alias (K1): re-planning the stored merged proposal is stable", async () => {
+    const { planner } = setup(bitfanEvent, []);
+    const first = await planner.planEvent(memeSource, routes.meme);
+    const replanned = await planner.planEvent(memeSource, {
+      ...routes.meme,
+      proposal: first.proposal ?? routes.meme.proposal,
+    });
+    expect(replanned.proposal).toEqual(first.proposal);
+    expect(replanned.planFingerprint).toBe(first.planFingerprint);
+  });
+
+  it("all four routes end on one Event with every group (sequential union)", async () => {
+    let target = bitfanEvent;
+    for (const route of [routes.meme, routes.arcana, routes.cynhn]) {
+      const { planner } = setup(target, []);
+      const result = await planner.planEvent(memeSource, route);
+      expect(result.resolvedEventId).toBe("event-bitfan");
+      target = {
+        ...target,
+        title: result.proposal?.title ?? target.title,
+        venue: result.proposal?.venue ?? target.venue,
+        occurrences: [
+          ...target.occurrences,
+          ...startsAtOf(result.plan.newOccurrences).map((startsAt) => ({
+            startsAt,
+            doorsAt: null,
+            endsAt: null,
+          })),
+        ],
+        groups: (result.proposal?.groups ?? []).map((group) => ({
+          key: group.key,
+          displayName: group.displayName,
+        })),
+      };
+    }
+    expect(target.title).toBe(LEGEND_TITLE);
+    expect(target.venue).toBe(KSH);
+    expect(target.occurrences.map((occurrence) => occurrence.startsAt)).toEqual(
+      [AT_1500],
+    );
+    expect(target.groups.map((group) => group.displayName)).toEqual([
+      "さよならステイチューン",
+      "ミームトーキョー",
+      "ARCANA PROJECT",
+      "CYNHN",
+    ]);
+  });
+
+  it("title priority: a schedule route replaces a notice title, an equal route keeps the target", async () => {
+    const noticeTarget = event({
+      ...bitfanEvent,
+      id: "event-meme",
+      sourceKey: "skiyaki:memetokyo.jp:legend",
+      title: routes.meme.proposal.title,
+    });
+    const fromSchedule = await setup(noticeTarget, []).planner.planEvent(
+      bitfanSource,
+      routes.bitfan,
+    );
+    expect(fromSchedule.proposal?.title).toBe(LEGEND_TITLE);
+
+    const scheduleTarget = event({
+      ...bitfanEvent,
+      id: "event-tribe",
+      sourceKey: "tribe:chumtoto.example:9",
+      title: "LEGEND SONGS 2026（tribe表記）",
+    });
+    const fromEqual = await setup(scheduleTarget, []).planner.planEvent(
+      bitfanSource,
+      routes.bitfan,
+    );
+    expect(fromEqual.proposal?.title).toBe("LEGEND SONGS 2026（tribe表記）");
+  });
+
+  it("merge keeps the union of Event ranges", async () => {
+    const longer = event({
+      ...bitfanEvent,
+      startsOn: "2026-12-28",
+      endsOn: "2026-12-30",
+    });
+    const result = await setup(longer, []).planner.planEvent(
+      memeSource,
+      routes.meme,
+    );
+    expect(result.proposal).toMatchObject({
+      startsOn: "2026-12-28",
+      endsOn: "2026-12-30",
+    });
+    expect(result.plan.rangeChanged).toBe(false);
+  });
+
+  it("same-route updates still replace groups (current semantics)", async () => {
+    const sameRoute = event({
+      ...bitfanEvent,
+      groups: [
+        { key: "sayostay", displayName: "さよならステイチューン" },
+        { key: "old-guest", displayName: "Old Guest" },
+      ],
+    });
+    const result = await setup(sameRoute, []).planner.planEvent(
+      bitfanSource,
+      routes.bitfan,
+    );
+    expect(result.proposal).toBeUndefined();
+    expect(result.plan.groupsPlan).toEqual({ changed: true });
+  });
+
+  it("clearly different start times on the same day are not merge candidates", async () => {
+    const evening = event({
+      ...bitfanEvent,
+      occurrences: [
+        {
+          startsAt: "2026-12-29T18:00:00+09:00",
+          doorsAt: null,
+          endsAt: null,
+        },
+      ],
+      venue: null,
+    });
+    const { planner, align } = setup(null, [evening]);
+    const result = await planner.planEvent(memeSource, routes.meme);
+    expect(align).not.toHaveBeenCalled();
+    expect(result.deterministicMatchStatus).toBe("unmatched");
+  });
+
+  it("explicitly different venues are not merge candidates", async () => {
+    const elsewhere = event({ ...bitfanEvent, venue: "Zepp Shinjuku" });
+    const { planner, align } = setup(null, [elsewhere]);
+    const result = await planner.planEvent(memeSource, routes.cynhn);
+    expect(align).not.toHaveBeenCalled();
+    expect(result.deterministicMatchStatus).toBe("unmatched");
+  });
+
+  it("a different start date is not a core-title candidate", async () => {
+    const nextDay = event({
+      ...bitfanEvent,
+      startsOn: "2026-12-30",
+      endsOn: "2026-12-30",
+    });
+    const { planner, align } = setup(null, [nextDay]);
+    const result = await planner.planEvent(memeSource, routes.meme);
+    expect(align).not.toHaveBeenCalled();
+    expect(result.deterministicMatchStatus).toBe("unmatched");
+  });
+
+  it("a manual Event with the same core title keeps the manual-duplicate guard", async () => {
+    const manual = event({ ...bitfanEvent, id: "manual", sourceKey: null });
+    const { planner } = setup(null, [manual], {
+      status: "matched",
+      eventId: "manual",
+      confidence: 0.99,
+      evidence: { ...jevEvidence, choice: "manual" },
+    });
+    const result = await planner.planEvent(memeSource, routes.cynhn);
+    expect(result.deterministicMatchStatus).toBe("ambiguous");
+    expect(result.resolvedEventId).toBeNull();
+    expect(reviewStatus(result)).toBe("blocked_for_identity_review");
+  });
+});

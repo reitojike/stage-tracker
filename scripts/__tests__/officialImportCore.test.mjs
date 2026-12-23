@@ -268,6 +268,97 @@ void test('Event core can plan a deterministic cross-source match by explicit Ev
   assert.equal(resolved.plans[0].event.id, 'matched-event-1');
 });
 
+void test('Event core keeps the target source URL and memo for a cross-route merge (Issue #1166)', async () => {
+  const target = {
+    id: 'legend-target',
+    source_key: 'bitfan:sayostay:legend',
+    owner_id: owner.id,
+    title: '良イ音シヲ！LEGEND SONGS 2026',
+    venue: 'KANDA SQUARE HALL',
+    source_url: 'https://sayonarastaytune.example/schedules/legend',
+    memo: 'bitfan memo',
+    starts_on: '2026-12-29',
+    ends_on: '2026-12-29',
+    genre_id: null,
+    canceled_at: null,
+    occurrences: [],
+  };
+  const admin = fakeAdmin({
+    event: target,
+    groups: [
+      { key: 'sayostay', display_name: 'さよならステイチューン' },
+      { key: 'meme-tokyo', display_name: 'ミームトーキョー' },
+    ],
+    eventGroups: [{ groups: { key: 'sayostay', display_name: 'さよならステイチューン' } }],
+  });
+  const validated = validateEventEntries([
+    {
+      raw: validEvent({
+        sourceKey: 'skiyaki:memetokyo.jp:legend',
+        title: '良イ音シヲ！LEGEND SONGS 2026',
+        venue: 'KANDA SQUARE HALL',
+        memo: 'skiyaki announcement body',
+        sourceUrl: 'https://memetokyo.example/news/legend',
+        startsOn: '2026-12-29',
+        endsOn: '2026-12-29',
+        occurrences: [{ startsAt: '2026-12-29T15:00:00+09:00', doorsAt: null, endsAt: null }],
+        // The planner sends the union of the target's and the proposal's groups.
+        groups: [
+          { key: 'sayostay', displayName: 'さよならステイチューン' },
+          { key: 'meme-tokyo', displayName: 'ミームトーキョー' },
+        ],
+      }),
+      where: 'candidate',
+    },
+  ]);
+  assert.equal(validated.ok, true);
+  const resolved = await resolveEventPlans(admin, validated.entries, {
+    owner,
+    targetEventIdsBySourceKey: new Map([['skiyaki:memetokyo.jp:legend', 'legend-target']]),
+  });
+  assert.equal(resolved.ok, true);
+  const [plan] = resolved.plans;
+  assert.equal(plan.detailsChanged, false);
+  assert.equal(plan.action, 'update');
+  assert.equal(plan.newOccurrences.length, 1);
+  assert.deepEqual(plan.groupsPlan.removed, []);
+  assert.deepEqual(
+    plan.groupsPlan.added.map((group) => group.key),
+    ['meme-tokyo'],
+  );
+
+  await applyEventPlans(admin, resolved.plans, { ownerId: owner.id, reviewed: true });
+  const call = admin.rpcCalls.find((entry) => entry.name === 'apply_reviewed_import_event_plan');
+  assert.equal(call.args.p_event_id, 'legend-target');
+  assert.equal(call.args.p_source_key, 'skiyaki:memetokyo.jp:legend');
+  assert.equal(call.args.p_source_url, 'https://sayonarastaytune.example/schedules/legend');
+  assert.equal(call.args.p_memo, 'bitfan memo');
+});
+
+void test('Event core keeps the proposal source URL for a same-route update', async () => {
+  const admin = fakeAdmin({
+    event: {
+      id: 'same-route-1',
+      source_key: 'official:example:event',
+      owner_id: owner.id,
+      title: 'Example Event',
+      venue: 'Example Hall',
+      source_url: 'https://example.test/old',
+      memo: null,
+      starts_on: '2026-07-11',
+      ends_on: '2026-07-11',
+      genre_id: null,
+      canceled_at: null,
+      occurrences: [],
+    },
+  });
+  const validated = validateEventEntries([{ raw: validEvent(), where: 'seed.json[0]' }]);
+  const resolved = await resolveEventPlans(admin, validated.entries, { owner });
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.plans[0].detailsChanged, true);
+  assert.equal(resolved.plans[0].entry.sourceUrl, 'https://example.test/event');
+});
+
 void test('reviewed Event apply sends its read snapshot and surfaces a stale catalog', async () => {
   const admin = fakeAdmin({
     event: {
