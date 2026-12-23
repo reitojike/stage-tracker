@@ -12,7 +12,7 @@ import { env } from "@/env";
  * の外からの import と、privileged の外からの当該変数の参照を拒否する。
  *
  * ここでは資格情報のパースと fail-closed な取得だけを行う。Google Calendar API
- * の呼び出し（予定の登録）は後続の実装 Issue の範囲。
+ * の呼び出し（予定の登録）は同じディレクトリの insert.ts が担う。
  */
 export type GoogleCalendarServiceAccountCredentials = Readonly<{
   clientEmail: string;

@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   listTicketOpportunitiesByEventId: vi.fn<(...args: unknown[]) => unknown>(),
 }));
 
+vi.mock("@/lib/actions/registerCalendar", () => ({
+  registerCalendar: vi.fn(),
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
     auth: { getUser: mocks.getUser },
@@ -445,6 +448,7 @@ describe("EventDetailPage summary: classification, period, and ticket opportunit
     render(ui);
 
     // Event and occurrences remain visible
+    expect(screen.getByRole("button", { name: "参加する" })).toBeEnabled();
     expect(
       screen.getByRole("heading", { level: 1, name: "月組大劇場公演" }),
     ).toBeInTheDocument();
