@@ -138,6 +138,9 @@ function mapEventWithOccurrencesRow(
  * The generated Database query result remains authoritative; the hand-written
  * row shape is only the lower-bound shape consumed by the existing mappers.
  * Chronological occurrence ordering is part of this shared read contract.
+ * An Event merged into another Event (`merged_into_event_id` set, Issue #1166)
+ * reads as not found, so its URL shows the existing not-found state instead of
+ * a 「中止」 Event (Spec 005 EV-027). Ordinary canceled Events still read.
  */
 export async function getEventWithOccurrences(
   client: SupabaseClient<Database>,
@@ -149,7 +152,8 @@ export async function getEventWithOccurrences(
       .select(
         `*, event_occurrences(*), event_freshness(${CATALOG_FRESHNESS_COLUMNS}), genres(*), event_groups(groups(*))`,
       )
-      .eq("id", eventId),
+      .eq("id", eventId)
+      .is("merged_into_event_id", null),
   );
   if (!rowsResult.ok) {
     return rowsResult;

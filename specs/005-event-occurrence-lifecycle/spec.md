@@ -210,6 +210,13 @@ TicketOpportunityを含むEvent lifecycleのcross-domain consequenceはSpec 008�
     保つ。
   - 同じ経路の更新では、groupは新しい内容で置き換える（経路をまたいだ統合のときだけ
     和集合とする）。
+  - 既存のEvent同士を統合した場合、統合元は統合先を示す印（`merged_into_event_id`）
+    を持つ。統合元は公演の中止ではないため、利用者に「中止」として見せない。印の
+    あるEventは、カタログの一覧・グループや会場の絞り込みの選択肢・詳細・
+    `catalog_api` のいずれにも出さず、詳細URLに直接来た場合は「見つからない」表示
+    とする。印のない通常の取消Eventは、従来どおり「中止」として表示する。印は
+    運用者専用の手段だけが設定し、利用者（Eventのownerを含む）は設定も解除も
+    できない。
 
 ## Cross-domain Boundary
 

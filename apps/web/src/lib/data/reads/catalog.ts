@@ -176,7 +176,11 @@ export interface TokyoCalendarDateRange {
  * `events`/`event_occurrences`/`genres`/`event_groups` はいずれも
  * `using (true)` の shared catalog（current schema/RLS contract）
  * なので、authenticated である限り0件は常に「本当に0件」——unavailable が
- * empty へ化ける余地はない。
+ * empty へ化ける余地はない。 *
+ * 統合済みの Event（`merged_into_event_id` が設定された統合元、Issue #1166）は
+ * 利用者に「中止」として見せないため（Spec 005 EV-027）、この一覧を含む
+ * catalog の利用者向け read（一覧・グループ／会場の option・詳細）はすべて
+ * `merged_into_event_id is null` に絞る。通常の取消 Event は従来どおり含める。
  */
 export async function listEventCatalogInRange(
   client: SupabaseClient<Database>,
@@ -185,6 +189,7 @@ export async function listEventCatalogInRange(
   const query = client
     .from("events")
     .select("*, event_occurrences(*), genres(*), event_groups(group_id)")
+    .is("merged_into_event_id", null)
     .lte("starts_on", range.endsOn)
     .gte("ends_on", range.startsOn);
 
@@ -214,6 +219,7 @@ export async function listUpcomingEventCatalog(
     client
       .from("events")
       .select("*, genres(*), event_groups(group_id)", { count: "exact" })
+      .is("merged_into_event_id", null)
       .gte("ends_on", today)
       .order("starts_on", { ascending: true })
       .order("ends_on", { ascending: true })
@@ -275,6 +281,7 @@ export async function listCatalogGroups(
         .from("event_groups")
         .select("groups(*), events!inner(genre_id)", { count: "exact" })
         .eq("events.genre_id", genreId)
+        .is("events.merged_into_event_id", null)
         .order("event_id", { ascending: true })
         .order("group_id", { ascending: true })
         .range(from, to),
@@ -368,6 +375,7 @@ export async function listCatalogVenues(
       .from("events")
       .select("venue", { count: "exact" })
       .eq("genre_id", genreId)
+      .is("merged_into_event_id", null)
       .not("venue", "is", null)
       .order("id", { ascending: true })
       .range(from, to),
