@@ -1417,7 +1417,7 @@ it.each([
   ["ticket.vpass.takarazuka-east", "vpass-east"],
   ["ticket.vpass.takarazuka-west", "vpass-west"],
 ] as const)(
-  "rechecks the trial allowlist before preparing a shadow run of %s and commits through staging",
+  "refuses the trial path for the enabled %s before preparing a run and commits its standard shadow run through staging",
   async (sourceId, stepId) => {
     const harness = repositoryHarness();
     step.metadata.mockReturnValue({ stepId, attempt: 1 });
@@ -1427,9 +1427,13 @@ it.each([
     await expect(
       runTrialShadowSource("event.kabuki-bito.schedule"),
     ).rejects.toThrow();
-    await expect(runOfficialImportShadowSource(sourceId)).rejects.toThrow();
+    // Vpass cleared its policy gate (2026-12-24), so the trial allowlist,
+    // which admits only held sources, now refuses it as well.
+    await expect(runTrialShadowSource(sourceId)).rejects.toThrow();
     expect(harness.prepareRun).not.toHaveBeenCalled();
-    await expect(runTrialShadowSource(sourceId)).resolves.toMatchObject({
+    await expect(
+      runOfficialImportShadowSource(sourceId),
+    ).resolves.toMatchObject({
       sourceId,
       status: "completed",
       candidateCount: 0,

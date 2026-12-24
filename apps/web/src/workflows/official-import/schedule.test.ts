@@ -67,6 +67,8 @@ describe("official source schedule slots", () => {
           "event.pupa.schedule",
           "ticket.shochiku.schedule",
           "ticket.takarazuka-friends.schedule-pdf",
+          "ticket.vpass.takarazuka-east",
+          "ticket.vpass.takarazuka-west",
         ].map((sourceId) => ({ sourceId, tokyoDate })),
       );
     },
@@ -96,10 +98,10 @@ describe("official source schedule slots", () => {
         deriveOfficialImportScheduledRunId(source.id, tokyoDate),
       );
     const first = runIds("2026-10-16T22:00:00.000Z");
-    expect(first).toHaveLength(11);
-    expect(new Set(first).size).toBe(11);
+    expect(first).toHaveLength(13);
+    expect(new Set(first).size).toBe(13);
     expect(runIds("2026-10-16T22:10:00.000Z")).toEqual(first);
-    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(11);
+    expect(runIds("2026-10-23T22:00:00.000Z")).toHaveLength(13);
     for (const next of runIds("2026-10-23T22:00:00.000Z")) {
       expect(first).not.toContain(next);
     }
@@ -111,7 +113,7 @@ describe("official source schedule slots", () => {
     ).toThrow();
   });
 
-  it("includes Takarazuka, CYNHN, MEME TOKYO, Kyurushite, ChumToto, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Ticket in the shared Saturday slot", () => {
+  it("includes Takarazuka, CYNHN, MEME TOKYO, Kyurushite, ChumToto, Sayonara Stay Tune, ARCANA PROJECT, and ピューパ!! Events before Tickets, including Vpass east/west, in the shared Saturday slot", () => {
     expect(
       dueScheduledSourceSlots(
         listScheduledShadowSources(),
@@ -132,6 +134,8 @@ describe("official source schedule slots", () => {
         sourceId: "ticket.takarazuka-friends.schedule-pdf",
         tokyoDate: "2026-10-17",
       },
+      { sourceId: "ticket.vpass.takarazuka-east", tokyoDate: "2026-10-17" },
+      { sourceId: "ticket.vpass.takarazuka-west", tokyoDate: "2026-10-17" },
     ]);
   });
 });

@@ -19,6 +19,8 @@ import {
   TakarazukaEventManualShadowRun,
   TakarazukaTicketManualShadowRun,
   TakarazukaFriendsManualShadowRun,
+  VpassEastManualShadowRun,
+  VpassWestManualShadowRun,
   type OfficialImportRunResultAction,
 } from "./KabukiManualShadowRun";
 
@@ -204,6 +206,16 @@ describe("Takarazuka manual shadow runs", () => {
       TakarazukaFriendsManualShadowRun,
       "宝塚友の会 公演スケジュールPDFをいま取得",
       "ticket.takarazuka-friends.schedule-pdf",
+    ],
+    [
+      VpassEastManualShadowRun,
+      "Vpass 宝塚（東）をいま取得",
+      "ticket.vpass.takarazuka-east",
+    ],
+    [
+      VpassWestManualShadowRun,
+      "Vpass 宝塚（西）をいま取得",
+      "ticket.vpass.takarazuka-west",
     ],
   ])("starts only its own source", async (Component, label, sourceId) => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });

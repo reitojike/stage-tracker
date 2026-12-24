@@ -14,7 +14,7 @@ import {
   type OfficialSourceDefinition,
 } from "./source-registry";
 const kabuki = requireEnabledShadowSource("event.kabuki-bito.schedule");
-// Vpass sources are on hold (not enabled), but still need a failure shape.
+// Looks up any registered source, whether or not it resolves for shadow runs.
 const sourceById = (id: string): OfficialSourceDefinition => {
   const source = getOfficialSource(id);
   if (source === null) throw new Error(`unknown source ${id}`);

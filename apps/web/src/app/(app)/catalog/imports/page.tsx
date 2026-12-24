@@ -1,5 +1,3 @@
-import { VpassEastTrial } from "./_components/VpassEastTrial";
-import { VpassWestTrial } from "./_components/VpassWestTrial";
 import { userIdSchema } from "@stage-tracker/domain";
 import { BackLink, PageHeading, StatePanel } from "@stage-tracker/ui";
 import {
@@ -19,10 +17,7 @@ import {
   checkOfficialImportApplyResultAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
-import {
-  checkTrialRunResultAction,
-  checkOfficialImportRunResultAction,
-} from "@/lib/actions/officialImportRunResult.actions";
+import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
 import { ImportTabs } from "./_components/ImportTabs";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
@@ -43,6 +38,8 @@ import {
   TakarazukaEventManualShadowRun,
   TakarazukaTicketManualShadowRun,
   TakarazukaFriendsManualShadowRun,
+  VpassEastManualShadowRun,
+  VpassWestManualShadowRun,
 } from "./_components/KabukiManualShadowRun";
 import {
   loadLatestKabukiHeldPageReport,
@@ -120,8 +117,8 @@ export default async function OfficialImportReviewPage() {
     pupaRunResult,
     kyurushiteRunResult,
     chumtotoRunResult,
-    trialResult,
-    westTrialResult,
+    vpassEastRunResult,
+    vpassWestRunResult,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
@@ -157,8 +154,8 @@ export default async function OfficialImportReviewPage() {
     pupaRunResult,
     kyurushiteRunResult,
     chumtotoRunResult,
-    trialResult,
-    westTrialResult,
+    vpassEastRunResult,
+    vpassWestRunResult,
   ];
   return (
     <div className="flex flex-col gap-compact">
@@ -209,13 +206,13 @@ export default async function OfficialImportReviewPage() {
               runResultAction={checkOfficialImportRunResultAction}
             />
             {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
-            <VpassEastTrial
-              initialResult={trialResult}
-              runResultAction={checkTrialRunResultAction}
+            <VpassEastManualShadowRun
+              initialResult={vpassEastRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
             />
-            <VpassWestTrial
-              initialResult={westTrialResult}
-              runResultAction={checkTrialRunResultAction}
+            <VpassWestManualShadowRun
+              initialResult={vpassWestRunResult}
+              runResultAction={checkOfficialImportRunResultAction}
             />
             <KabukiManualShadowRun
               initialResult={kabukiRunResult}

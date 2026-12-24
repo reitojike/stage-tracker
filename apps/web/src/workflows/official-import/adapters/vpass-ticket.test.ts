@@ -1068,14 +1068,20 @@ describe("Vpass west", () => {
     "/280002/",
   );
 
-  it("keeps the west source on hold with the east detail-page scope", () => {
+  it("enables the west source together with east, with the east detail-page scope", () => {
     expect(west).toMatchObject({
       canonicalUrl: "https://www.vpassticket.jp/category/takarazuka-west/",
       allowedPathPrefixes: ["/category/takarazuka-west/"],
-      enabled: false,
-      scheduledEnabled: false,
+      enabled: true,
+      scheduledEnabled: true,
       shadow: true,
-      policyState: "hold",
+      policyState: "approved",
+    });
+    expect(east).toMatchObject({
+      enabled: true,
+      scheduledEnabled: true,
+      shadow: true,
+      policyState: "approved",
     });
     expect(west.allowedPathPatterns?.map(String)).toEqual(
       east.allowedPathPatterns?.map(String),
