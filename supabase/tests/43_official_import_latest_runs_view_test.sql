@@ -7,6 +7,22 @@ create extension if not exists pgtap with schema extensions;
 
 select plan(19);
 
+-- Helper to capture SQLSTATE without aborting the outer pgTAP transaction.
+-- Defined as `postgres` (default SECURITY INVOKER) so `execute p_sql` runs
+-- under the caller's active role (`authenticated`, etc.).
+create or replace function pg_temp.capture_sqlstate(p_sql text)
+returns text
+language plpgsql
+as $$
+begin
+  execute p_sql;
+  return 'OK';
+exception
+  when others then
+    return sqlstate;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 1-4. View existence, security_invoker=true reloption, and column projection.
 -- ---------------------------------------------------------------------------
@@ -341,6 +357,7 @@ select results_eq(
 -- ---------------------------------------------------------------------------
 -- 13-15. Designated catalog creator (authenticated) reads latest runs only.
 -- ---------------------------------------------------------------------------
+reset role;
 call pg_temp.auth_as_user(:'creator_id');
 
 select results_eq(
@@ -381,10 +398,11 @@ select is(
   'designated catalog creator sees 1 row per source rather than all 6 base rows'
 );
 
-select throws_ok(
-  $$ delete from public.official_import_latest_runs $$,
-  '42501',
-  null,
+-- PostgreSQL rejects DELETE on a DISTINCT ON view during query rewrite with
+-- SQLSTATE 55000 (object_not_in_prerequisite_state) before executor permission
+-- checks (42501); accept either denial code, matching 35_catalog_api_read_only_boundary_test.sql.
+select ok(
+  pg_temp.capture_sqlstate('delete from public.official_import_latest_runs') in ('42501', '55000'),
   'designated catalog creator cannot delete through official_import_latest_runs'
 );
 
@@ -425,6 +443,8 @@ select is(
   0::bigint,
   'former catalog creator sees 0 rows through official_import_latest_runs once removed from catalog_creators'
 );
+
+call pg_temp.auth_as_admin();
 
 select * from finish();
 rollback;
