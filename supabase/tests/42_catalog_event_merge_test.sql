@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(70);
+select plan(75);
 
 -- ---------------------------------------------------------------------------
 -- 1-8. Privilege boundary and function shape.
@@ -622,6 +622,61 @@ set local role service_role;
 select is(
   public.apply_catalog_event_merge(:'rt', array[:'rs3a', :'rs3b']::uuid[], :'range_expected', :'actor_id') ->> 'status',
   'already_merged', 'the widened merge is idempotent with its original expectation');
+
+-- ---------------------------------------------------------------------------
+-- 71-75. Occurrence row locks (atomicity, design 3.3). delete_event_occurrence
+-- and the cancel path lock only the occurrence row, so apply must lock every
+-- occurrence of the cluster before it plans and keep the locks until the copy
+-- has run; otherwise a source occurrence deleted in between is skipped by the
+-- copy while the merge still succeeds. A second session cannot run inside this
+-- single test transaction, so the lock itself is pinned instead: a row this
+-- transaction locked FOR UPDATE (and did not modify) carries its xid in xmax.
+-- The cluster is fresh so no failed (rolled back) apply touched its rows.
+call pg_temp.auth_as_admin();
+select pg_temp.new_event(:'owner_id', 'skiyaki:lock:t', 'T lock', '2026-12-29', '2026-12-29',
+  array['merge-a'], array['2026-12-29T19:00:00+09:00']::timestamptz[]) as lt \gset
+select pg_temp.new_event(:'owner_id', 'bitfan:lock:s', 'S lock', '2026-12-30', '2026-12-31',
+  array['merge-a'], array['2026-12-30T19:00:00+09:00']::timestamptz[]) as ls \gset
+-- Inserted already canceled: an UPDATE here would itself leave this
+-- transaction's xid in the row's xmax and blur the check below.
+insert into public.event_occurrences (event_id, starts_at, canceled_at)
+values (:'ls', '2026-12-31T19:00:00+09:00', now());
+select array_agg(id order by id)::text as lock_occurrences
+from public.event_occurrences where event_id in (:'lt', :'ls') \gset
+select pg_temp.expected(:'lt', array[:'ls']::uuid[])::text as lock_expected \gset
+
+create function pg_temp.lock_held(p_ids uuid[]) returns bigint
+language sql
+as $$
+  select count(*) from public.event_occurrences
+  where id = any(p_ids) and xmax = xid(pg_current_xact_id())
+$$;
+
+select is(pg_temp.lock_held(:'lock_occurrences'::uuid[]), 0::bigint,
+  'no occurrence of the lock cluster is locked before plan or apply');
+
+set local role service_role;
+select public.plan_catalog_event_merge(:'lt', array[:'ls']::uuid[], :'lock_expected')::text
+  as lock_plan \gset
+call pg_temp.auth_as_admin();
+select is(pg_temp.lock_held(:'lock_occurrences'::uuid[]), 0::bigint,
+  'plan stays a read: it locks no occurrence');
+
+set local role service_role;
+select public.apply_catalog_event_merge(:'lt', array[:'ls']::uuid[], :'lock_expected', :'actor_id')::text
+  as lock_apply \gset
+call pg_temp.auth_as_admin();
+select is(pg_temp.lock_held(:'lock_occurrences'::uuid[]), 3::bigint,
+  'apply locks every target and source occurrence, active and canceled, until commit');
+select is(
+  jsonb_array_length(:'lock_apply'::jsonb -> 'addedOccurrenceIds'),
+  jsonb_array_length(:'lock_plan'::jsonb -> 'addedOccurrences'),
+  'apply copies exactly the occurrences the plan reported');
+select is(
+  (select array[count(*), (:'lock_apply'::jsonb ->> 'occurrenceCount')::bigint]
+   from public.event_occurrences where event_id = :'lt' and canceled_at is null),
+  array[2, 2]::bigint[],
+  'the reported occurrence count matches the target active occurrences');
 
 select * from finish();
 rollback;

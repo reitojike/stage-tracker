@@ -9,8 +9,8 @@
 --
 -- - plan_catalog_event_merge (stable, read-only) runs every check and returns
 --   the plan without writing.
--- - apply_catalog_event_merge locks the Events, re-runs the same checks with
---   the same code (private.catalog_event_merge_plan) in the same transaction,
+-- - apply_catalog_event_merge locks the Events and their occurrences, re-runs
+--   the same checks with the same code (private.catalog_event_merge_plan) in the same transaction,
 --   applies the plan, and returns the result together with a rollback record.
 --
 -- Merge shape (Spec 005 EV-027, EV-011, EV-015):
@@ -615,6 +615,21 @@ begin
   from public.events as event
   where event.id = p_target or event.id = any(p_sources)
   order by event.id
+  for update;
+
+  -- 2. Lock every occurrence of those Events in id order as well, before the
+  -- plan is computed, and hold the locks until the copy below has run.
+  -- delete_event_occurrence / cancel paths lock only the occurrence row, so the
+  -- Event locks alone would not stop an owner from deleting or canceling a
+  -- source occurrence between the checks and the copy (the copy would then
+  -- silently skip it). Event rows first, then occurrences, is the order
+  -- delete_event already uses. Canceled rows are locked too: the
+  -- canceled-target collision check reads them. New occurrences cannot appear
+  -- meanwhile: their FK check needs a key-share lock on the locked Event row.
+  perform 1
+  from public.event_occurrences as occurrence
+  where occurrence.event_id = p_target or occurrence.event_id = any(p_sources)
+  order by occurrence.id
   for update;
 
   v_plan := private.catalog_event_merge_plan(p_target, p_sources, p_expected);
