@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { userIdSchema } from "@stage-tracker/domain";
 import { BackLink, PageHeading, StatePanel } from "@stage-tracker/ui";
 import {
@@ -17,7 +18,15 @@ import {
   checkOfficialImportApplyResultAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
-import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
+import {
+  checkTrialRunResultAction,
+  checkOfficialImportRunResultAction,
+} from "@/lib/actions/officialImportRunResult.actions";
+import {
+  listManualRunSources,
+  type OfficialSourceDefinition,
+  type SourceHeldReportKind,
+} from "@/workflows/official-import/source-registry";
 import { ImportTabs } from "./_components/ImportTabs";
 import { OfficialImportReviewQueue } from "./_components/OfficialImportReviewQueue";
 import {
@@ -25,22 +34,7 @@ import {
   TakarazukaHeldPageReport,
   ShochikuTicketHeldPageReport,
 } from "./_components/KabukiHeldPageReport";
-import {
-  ArcanaProjectManualShadowRun,
-  CynhnManualShadowRun,
-  KabukiManualShadowRun,
-  MemeTokyoManualShadowRun,
-  PupaManualShadowRun,
-  KyurushiteManualShadowRun,
-  ChumTotoManualShadowRun,
-  SayonaraStayTuneManualShadowRun,
-  ShochikuTicketManualShadowRun,
-  TakarazukaEventManualShadowRun,
-  TakarazukaTicketManualShadowRun,
-  TakarazukaFriendsManualShadowRun,
-  VpassEastManualShadowRun,
-  VpassWestManualShadowRun,
-} from "./_components/KabukiManualShadowRun";
+import { ManualShadowRun } from "./_components/ManualShadowRun";
 import {
   loadLatestKabukiHeldPageReport,
   loadLatestTakarazukaHeldPageReport,
@@ -49,28 +43,70 @@ import {
 } from "@/lib/data/reads/official-import-held-pages";
 import { loadOfficialImportReviewQueue } from "@/lib/data/reads/official-import-review";
 import { actionableCandidates } from "./_lib/review-display";
-import { loadLatestOfficialImportRunResult } from "@/lib/data/reads/official-import-run-result";
-import type {
-  ResultSourceId,
-  OfficialImportRunResultState,
+import { loadLatestOfficialImportRunResults } from "@/lib/data/reads/official-import-run-result";
+import {
+  isManualImportSourceId,
+  isTrialResultSourceId,
+  type ResultSourceId,
+  type OfficialImportRunResultState,
 } from "@/lib/data/reads/official-import-run-result-types";
 
 function countFailedRuns(
-  states: readonly OfficialImportRunResultState[],
+  states: Iterable<OfficialImportRunResultState>,
 ): number {
-  return states.filter(
+  return [...states].filter(
     (state) => state.kind === "loaded" && state.run?.status === "failed",
   ).length;
 }
 
-async function loadRunResultState(
-  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
-  sourceId: ResultSourceId,
-): Promise<OfficialImportRunResultState> {
-  const result = await loadLatestOfficialImportRunResult(supabase, sourceId);
-  return result.ok
-    ? { kind: "loaded", run: result.value }
-    : { kind: "unavailable" };
+function resultSourceId(source: OfficialSourceDefinition): ResultSourceId {
+  if (isManualImportSourceId(source.id) || isTrialResultSourceId(source.id)) {
+    return source.id;
+  }
+  // The registry test keeps every manual-run row readable; a source added
+  // to the registry without its result id must not render a dead row.
+  throw new Error(`Source has no run-result id: ${source.id}`);
+}
+
+function ManualRunRow({
+  source,
+  initialResult,
+  heldReport,
+}: {
+  readonly source: OfficialSourceDefinition;
+  readonly initialResult: OfficialImportRunResultState;
+  readonly heldReport: ReactNode;
+}) {
+  const { id, screen } = source;
+  if (screen.manualRun === "shadow" && isManualImportSourceId(id)) {
+    return (
+      <ManualShadowRun
+        kind="shadow"
+        sourceId={id}
+        name={screen.name}
+        note={screen.note}
+        initialResult={initialResult}
+        runResultAction={checkOfficialImportRunResultAction}
+      >
+        {heldReport}
+      </ManualShadowRun>
+    );
+  }
+  if (screen.manualRun === "trial" && isTrialResultSourceId(id)) {
+    return (
+      <ManualShadowRun
+        kind="trial"
+        sourceId={id}
+        name={screen.name}
+        note={screen.note}
+        initialResult={initialResult}
+        runResultAction={checkTrialRunResultAction}
+      >
+        {heldReport}
+      </ManualShadowRun>
+    );
+  }
+  throw new Error(`Source row cannot start its manual fetch: ${id}`);
 }
 
 export default async function OfficialImportReviewPage() {
@@ -99,64 +135,58 @@ export default async function OfficialImportReviewPage() {
       />
     );
   }
+  const sources = listManualRunSources();
+  const sourceIds = sources.map(resultSourceId);
   const [
     queue,
     heldPages,
     takarazukaHeldPages,
     ticketHeldPages,
     latestTicketRun,
-    kabukiRunResult,
-    shochikuTicketRunResult,
-    takarazukaEventRunResult,
-    takarazukaTicketRunResult,
-    takarazukaFriendsRunResult,
-    memeTokyoRunResult,
-    arcanaProjectRunResult,
-    sayonaraStayTuneRunResult,
-    cynhnRunResult,
-    pupaRunResult,
-    kyurushiteRunResult,
-    chumtotoRunResult,
-    vpassEastRunResult,
-    vpassWestRunResult,
+    runResults,
   ] = await Promise.all([
     loadOfficialImportReviewQueue(supabase),
     loadLatestKabukiHeldPageReport(supabase),
     loadLatestTakarazukaHeldPageReport(supabase),
     loadLatestShochikuTicketHeldPageReport(supabase),
     loadLatestShochikuTicketRun(supabase),
-    loadRunResultState(supabase, "event.kabuki-bito.schedule"),
-    loadRunResultState(supabase, "ticket.shochiku.schedule"),
-    loadRunResultState(supabase, "event.takarazuka.revue"),
-    loadRunResultState(supabase, "ticket.takarazuka.revue-general-sale"),
-    loadRunResultState(supabase, "ticket.takarazuka-friends.schedule-pdf"),
-    loadRunResultState(supabase, "event.meme-tokyo.calendar"),
-    loadRunResultState(supabase, "event.arcana-project.calendar"),
-    loadRunResultState(supabase, "event.sayostay.schedule"),
-    loadRunResultState(supabase, "event.cynhn.calendar"),
-    loadRunResultState(supabase, "event.pupa.schedule"),
-    loadRunResultState(supabase, "event.kyurushite.schedule"),
-    loadRunResultState(supabase, "event.chumtoto.schedule"),
-    loadRunResultState(supabase, "ticket.vpass.takarazuka-east"),
-    loadRunResultState(supabase, "ticket.vpass.takarazuka-west"),
+    loadLatestOfficialImportRunResults(supabase, sourceIds),
   ]);
   const queueState = classifyListReadResult(queue);
-  const runResults = [
-    kabukiRunResult,
-    shochikuTicketRunResult,
-    takarazukaEventRunResult,
-    takarazukaTicketRunResult,
-    takarazukaFriendsRunResult,
-    memeTokyoRunResult,
-    arcanaProjectRunResult,
-    sayonaraStayTuneRunResult,
-    cynhnRunResult,
-    pupaRunResult,
-    kyurushiteRunResult,
-    chumtotoRunResult,
-    vpassEastRunResult,
-    vpassWestRunResult,
-  ];
+  const heldReports: Record<SourceHeldReportKind, ReactNode> = {
+    takarazuka_event: (
+      <TakarazukaHeldPageReport
+        state={classifyReadResult(
+          takarazukaHeldPages,
+          (report) => report,
+          (report) => report === null,
+        )}
+      />
+    ),
+    kabuki_event: (
+      <KabukiHeldPageReport
+        state={classifyReadResult(
+          heldPages,
+          (report) => report,
+          (report) => report === null,
+        )}
+      />
+    ),
+    shochiku_ticket: (
+      <ShochikuTicketHeldPageReport
+        state={classifyReadResult(
+          ticketHeldPages,
+          (report) => report,
+          (report) => report === null,
+        )}
+        latestRun={classifyReadResult(
+          latestTicketRun,
+          (run) => run,
+          (run) => run === null,
+        )}
+      />
+    ),
+  };
   return (
     <div className="flex flex-col gap-compact">
       <BackLink href="/mypage">マイページ</BackLink>
@@ -167,7 +197,7 @@ export default async function OfficialImportReviewPage() {
             ? actionableCandidates(queueState.data).length
             : null
         }
-        failedSourceCount={countFailedRuns(runResults)}
+        failedSourceCount={countFailedRuns(runResults.values())}
         reviewPanel={
           <OfficialImportReviewQueue
             state={queueState}
@@ -185,92 +215,23 @@ export default async function OfficialImportReviewPage() {
             <p className="m-0 mb-2xs text-[13px] text-muted-foreground">
               取得した内容は確認待ちの候補になります。自動で承認・反映はしません。
             </p>
-            <TakarazukaEventManualShadowRun
-              initialResult={takarazukaEventRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            >
-              <TakarazukaHeldPageReport
-                state={classifyReadResult(
-                  takarazukaHeldPages,
-                  (report) => report,
-                  (report) => report === null,
-                )}
-              />
-            </TakarazukaEventManualShadowRun>
-            <TakarazukaTicketManualShadowRun
-              initialResult={takarazukaTicketRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <TakarazukaFriendsManualShadowRun
-              initialResult={takarazukaFriendsRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
             {/* 要確認ページは取得元の行の中に置く（置き場所は Issue #1061 で未決）。 */}
-            <VpassEastManualShadowRun
-              initialResult={vpassEastRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <VpassWestManualShadowRun
-              initialResult={vpassWestRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <KabukiManualShadowRun
-              initialResult={kabukiRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            >
-              <KabukiHeldPageReport
-                state={classifyReadResult(
-                  heldPages,
-                  (report) => report,
-                  (report) => report === null,
-                )}
+            {sources.map((source) => (
+              <ManualRunRow
+                key={source.id}
+                source={source}
+                initialResult={
+                  runResults.get(resultSourceId(source)) ?? {
+                    kind: "unavailable",
+                  }
+                }
+                heldReport={
+                  source.screen.heldReport === null
+                    ? null
+                    : heldReports[source.screen.heldReport]
+                }
               />
-            </KabukiManualShadowRun>
-            <ShochikuTicketManualShadowRun
-              initialResult={shochikuTicketRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            >
-              <ShochikuTicketHeldPageReport
-                state={classifyReadResult(
-                  ticketHeldPages,
-                  (report) => report,
-                  (report) => report === null,
-                )}
-                latestRun={classifyReadResult(
-                  latestTicketRun,
-                  (run) => run,
-                  (run) => run === null,
-                )}
-              />
-            </ShochikuTicketManualShadowRun>
-            <MemeTokyoManualShadowRun
-              initialResult={memeTokyoRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <ArcanaProjectManualShadowRun
-              initialResult={arcanaProjectRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <SayonaraStayTuneManualShadowRun
-              initialResult={sayonaraStayTuneRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <CynhnManualShadowRun
-              initialResult={cynhnRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <PupaManualShadowRun
-              initialResult={pupaRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <KyurushiteManualShadowRun
-              initialResult={kyurushiteRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
-            <ChumTotoManualShadowRun
-              initialResult={chumtotoRunResult}
-              runResultAction={checkOfficialImportRunResultAction}
-            />
+            ))}
           </>
         }
       />

@@ -7,7 +7,10 @@ import {
   deriveOfficialImportScheduledRetryRunId,
   deriveOfficialImportScheduledRunId,
 } from "@/workflows/official-import/run-identity";
-import { loadLatestOfficialImportRunResult } from "./official-import-run-result";
+import {
+  loadLatestOfficialImportRunResult,
+  loadLatestOfficialImportRunResults,
+} from "./official-import-run-result";
 
 vi.mock("server-only", () => ({}));
 
@@ -358,5 +361,31 @@ describe("latest official import run result", () => {
       ok: false,
       error: { kind: "failure" },
     });
+  });
+});
+
+describe("latest official import run results of the import screen", () => {
+  it("keeps each source's state, so one unreadable source hides no other", async () => {
+    server.use(
+      http.get(`${REST_URL}/official_import_runs`, ({ request }) =>
+        new URL(request.url).searchParams.get("source_id") ===
+        "eq.ticket.shochiku.schedule"
+          ? HttpResponse.json(
+              { code: "42501", message: "private database detail" },
+              { status: 403 },
+            )
+          : HttpResponse.json([]),
+      ),
+    );
+    const states = await loadLatestOfficialImportRunResults(client(), [
+      "event.kabuki-bito.schedule",
+      "ticket.shochiku.schedule",
+      "ticket.vpass.takarazuka-east",
+    ]);
+    expect([...states]).toEqual([
+      ["event.kabuki-bito.schedule", { kind: "loaded", run: null }],
+      ["ticket.shochiku.schedule", { kind: "unavailable" }],
+      ["ticket.vpass.takarazuka-east", { kind: "loaded", run: null }],
+    ]);
   });
 });
