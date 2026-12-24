@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { dueScheduledSourceSlots } from "./schedule";
-import { deriveOfficialImportScheduledRunId } from "./run-identity";
+import {
+  dueScheduledSourceSlots,
+  weeklyRetryLookup,
+  type SaturdayRunOutcome,
+} from "./schedule";
+import {
+  deriveOfficialImportScheduledRetryRunId,
+  deriveOfficialImportScheduledRunId,
+} from "./run-identity";
 import {
   getOfficialSource,
   listScheduledShadowSources,
@@ -133,5 +140,136 @@ describe("official source schedule slots", () => {
         tokyoDate: "2026-10-17",
       },
     ]);
+  });
+});
+
+describe("weekly next-day retry (Issue #1136)", () => {
+  const weeklyTicket = { ...ticket, fetchCadenceHint: "weekly" as const };
+  // Friday 22:00 UTC = Saturday 07:00 JST; Saturday 22:00 UTC = Sunday 07:00 JST.
+  const SATURDAY_SLOT = new Date("2026-10-16T22:00:00.000Z");
+  const SUNDAY_SLOT = new Date("2026-10-17T22:00:00.000Z");
+  const MONDAY_SLOT = new Date("2026-10-18T22:00:00.000Z");
+  const failed = (
+    failureClassification: SaturdayRunOutcome["failureClassification"],
+  ): SaturdayRunOutcome => ({ status: "failed", failureClassification });
+
+  it("asks for the Saturday outcome of weekly sources only on the Tokyo Sunday slot", () => {
+    expect(weeklyRetryLookup([daily, weekly], SUNDAY_SLOT)).toEqual({
+      saturdayTokyoDate: "2026-10-17",
+      sourceIds: [weekly.id],
+    });
+    expect(weeklyRetryLookup([daily, weekly], SATURDAY_SLOT)).toBeNull();
+    expect(weeklyRetryLookup([daily, weekly], MONDAY_SLOT)).toBeNull();
+    expect(weeklyRetryLookup([daily], SUNDAY_SLOT)).toBeNull();
+    expect(() => weeklyRetryLookup([weekly], new Date("invalid"))).toThrow();
+  });
+
+  it.each(["source_fetch", "provider_unavailable"] as const)(
+    "retries a weekly source once on Sunday after a transient %s failure",
+    (classification) => {
+      expect(
+        dueScheduledSourceSlots(
+          [daily, weekly],
+          SUNDAY_SLOT,
+          new Map([[weekly.id, failed(classification)]]),
+        ),
+      ).toEqual([
+        { source: daily, tokyoDate: "2026-10-18" },
+        { source: weekly, tokyoDate: "2026-10-18", retry: true },
+      ]);
+    },
+  );
+
+  it.each(["source_parse", "validation", "unexpected"] as const)(
+    "does not retry a structural or unexpected %s failure",
+    (classification) => {
+      expect(
+        dueScheduledSourceSlots(
+          [weekly],
+          SUNDAY_SLOT,
+          new Map([[weekly.id, failed(classification)]]),
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it("does not retry a completed, still running, or missing Saturday run", () => {
+    expect(
+      dueScheduledSourceSlots(
+        [weekly, weeklyTicket],
+        SUNDAY_SLOT,
+        new Map<string, SaturdayRunOutcome>([
+          [weekly.id, { status: "completed", failureClassification: null }],
+          [weeklyTicket.id, { status: "running", failureClassification: null }],
+        ]),
+      ),
+    ).toEqual([]);
+    expect(dueScheduledSourceSlots([weekly], SUNDAY_SLOT)).toEqual([]);
+  });
+
+  it("never extends the retry to a daily source", () => {
+    expect(
+      dueScheduledSourceSlots(
+        [daily],
+        SUNDAY_SLOT,
+        new Map([[daily.id, failed("source_fetch")]]),
+      ),
+    ).toEqual([{ source: daily, tokyoDate: "2026-10-18" }]);
+  });
+
+  it("retries only on Sunday, so a failed retry is not retried on Monday or later", () => {
+    const outcomes = new Map([[weekly.id, failed("source_fetch")]]);
+    for (const clock of [
+      MONDAY_SLOT,
+      new Date("2026-10-19T22:00:00.000Z"),
+      new Date("2026-10-22T22:00:00.000Z"),
+    ]) {
+      expect(dueScheduledSourceSlots([weekly], clock, outcomes)).toEqual([]);
+    }
+    // Saturday itself is the normal slot, never a retry.
+    expect(dueScheduledSourceSlots([weekly], SATURDAY_SLOT, outcomes)).toEqual([
+      { source: weekly, tokyoDate: "2026-10-17" },
+    ]);
+  });
+
+  it("keeps Event retries before Ticket retries and normal Ticket slots", () => {
+    expect(
+      dueScheduledSourceSlots(
+        [
+          weeklyTicket,
+          { ...ticket, id: "ticket.daily", fetchCadenceHint: "daily" as const },
+          weekly,
+        ],
+        SUNDAY_SLOT,
+        new Map([
+          [weekly.id, failed("source_fetch")],
+          [weeklyTicket.id, failed("provider_unavailable")],
+        ]),
+      ).map(({ source, retry }) => ({ sourceId: source.id, retry })),
+    ).toEqual([
+      { sourceId: weekly.id, retry: true },
+      { sourceId: weeklyTicket.id, retry: true },
+      { sourceId: "ticket.daily", retry: undefined },
+    ]);
+  });
+
+  it("gives the retry its own identity, stable across duplicate Sunday deliveries", () => {
+    const retryIds = (clock: string) =>
+      dueScheduledSourceSlots(
+        [weekly],
+        new Date(clock),
+        new Map([[weekly.id, failed("source_fetch")]]),
+      ).map(({ source, tokyoDate }) =>
+        deriveOfficialImportScheduledRetryRunId(source.id, tokyoDate),
+      );
+    const first = retryIds("2026-10-17T22:00:00.000Z");
+    expect(first).toHaveLength(1);
+    expect(retryIds("2026-10-17T22:10:00.000Z")).toEqual(first);
+    expect(first).not.toContain(
+      deriveOfficialImportScheduledRunId(weekly.id, "2026-10-17"),
+    );
+    expect(first).not.toContain(
+      deriveOfficialImportScheduledRunId(weekly.id, "2026-10-18"),
+    );
   });
 });
