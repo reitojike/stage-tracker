@@ -1,0 +1,813 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import {
+  applyCatalogEventMerges,
+  assertRecordPathAvailable,
+  buildMergeResultRecord,
+  buildMergeRpcPayload,
+  executeCatalogEventMerge,
+  formatMergeReport,
+  loadMergeDefinitionFile,
+  parseMergeCatalogEventsArgs,
+  validateMergeDefinition,
+  writeMergeResultRecord,
+} from './catalogEventMerge.mjs';
+
+const TARGET_1 = '11111111-1111-4111-8111-111111111111';
+const SOURCE_1A = '22222222-2222-4222-8222-222222222221';
+const SOURCE_1B = '22222222-2222-4222-8222-222222222222';
+const TARGET_2 = '33333333-3333-4333-8333-333333333333';
+const SOURCE_2A = '44444444-4444-4444-8444-444444444441';
+const TARGET_3 = '55555555-5555-4555-8555-555555555555';
+const SOURCE_3A = '66666666-6666-4666-8666-666666666661';
+const ACTOR_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+function makeEvent(overrides = {}) {
+  return {
+    eventId: TARGET_1,
+    sourceKey: 'bitfan:sayostay:2026-12-29',
+    title: '良イ音シヲ！LEGEND SONGS 2026',
+    startsOn: '2026-12-29',
+    endsOn: '2026-12-29',
+    groups: ['sayostay'],
+    occurrenceStarts: ['2026-12-29T15:00:00+09:00'],
+    ...overrides,
+  };
+}
+
+function makeValidDefinition() {
+  return {
+    clusters: [
+      {
+        label: '2026-12-29 良イ音シヲ！LEGEND SONGS 2026',
+        target: makeEvent({
+          eventId: TARGET_1,
+          sourceKey: 'bitfan:sayostay:legend-2026',
+          title: '良イ音シヲ！LEGEND SONGS 2026',
+          groups: ['sayostay'],
+          occurrenceStarts: ['2026-12-29T15:00:00+09:00'],
+        }),
+        sources: [
+          makeEvent({
+            eventId: SOURCE_1A,
+            sourceKey: 'skiyaki:memetokyo:legend-2026',
+            title: '12/29(火)『良イ音シヲ！LEGEND SONGS 2026』出演決定！',
+            groups: ['memetokyo'],
+            occurrenceStarts: ['2026-12-29T15:00:00+09:00'],
+          }),
+          makeEvent({
+            eventId: SOURCE_1B,
+            sourceKey: 'skiyaki:cynhn:legend-2026',
+            title: '2026.12.29(火)『良イ音シヲ！LEGEND SONGS 2026』',
+            startsOn: '2026-12-29',
+            endsOn: '2026-12-30',
+            groups: ['cynhn'],
+            occurrenceStarts: ['2026-12-30T15:00:00+09:00'],
+          }),
+        ],
+      },
+      {
+        label: '2027-01-10 別公演',
+        target: makeEvent({
+          eventId: TARGET_2,
+          sourceKey: 'bitfan:sayostay:other-2027',
+          title: '別公演',
+          startsOn: '2027-01-10',
+          endsOn: '2027-01-10',
+          groups: ['sayostay'],
+          occurrenceStarts: [],
+        }),
+        sources: [
+          makeEvent({
+            eventId: SOURCE_2A,
+            sourceKey: 'skiyaki:arcana:other-2027',
+            title: '別公演 出演決定',
+            startsOn: '2027-01-10',
+            endsOn: '2027-01-10',
+            groups: ['arcana-project'],
+            occurrenceStarts: [],
+          }),
+        ],
+      },
+    ],
+  };
+}
+
+function makePlanResponse(targetId, sourceIds, overrides = {}) {
+  return {
+    status: 'planned',
+    targetId,
+    sourceIds,
+    cancelEvents: sourceIds,
+    addedOccurrences: [
+      {
+        fromOccurrenceId: '77777777-7777-4777-8777-777777777777',
+        fromEventId: sourceIds[0],
+        startsAt: '2026-12-30T15:00:00+09:00',
+        endsAt: null,
+        doorsAt: null,
+      },
+    ],
+    addedGroups: ['cynhn', 'memetokyo'],
+    resultGroups: ['cynhn', 'memetokyo', 'sayostay'],
+    range: {
+      before: { startsOn: '2026-12-29', endsOn: '2026-12-29' },
+      after: { startsOn: '2026-12-29', endsOn: '2026-12-30' },
+    },
+    aliases: sourceIds.map((id, i) => ({
+      sourceKey: `skiyaki:src:${i}`,
+      fromEventId: id,
+      action: 'insert',
+    })),
+    repointedAliases: [],
+    repointedMergedEvents: [],
+    occurrenceCount: 2,
+    ...overrides,
+  };
+}
+
+function makeApplyResponse(targetId, sourceIds, overrides = {}) {
+  const plan = makePlanResponse(targetId, sourceIds);
+  return {
+    ...plan,
+    status: 'applied',
+    appliedAt: '2026-12-24T09:40:00.000Z',
+    actor: ACTOR_ID,
+    addedOccurrenceIds: ['88888888-8888-4888-8888-888888888888'],
+    insertedAliases: ['skiyaki:src:0'],
+    rollback: {
+      sources: sourceIds.map((eventId) => ({
+        eventId,
+        canceledAt: null,
+        mergedIntoEventId: null,
+      })),
+      targetRange: { startsOn: '2026-12-29', endsOn: '2026-12-29' },
+      deleteOccurrenceIds: ['88888888-8888-4888-8888-888888888888'],
+      deleteTargetGroups: ['cynhn', 'memetokyo'],
+      deleteAliases: ['skiyaki:src:0'],
+      restoreAliases: [],
+      restoreMergedEvents: [],
+    },
+    ...overrides,
+  };
+}
+
+describe('parseMergeCatalogEventsArgs', () => {
+  test('defaults to dry-run and local target when only a definition path is given', () => {
+    assert.deepEqual(parseMergeCatalogEventsArgs(['./merge.json']), {
+      ok: true,
+      definitionPath: './merge.json',
+      apply: false,
+      remote: false,
+      actorEmail: null,
+      recordPath: null,
+    });
+  });
+
+  test('accepts the pnpm run `--` separator and --remote / --record / --actor', () => {
+    assert.deepEqual(
+      parseMergeCatalogEventsArgs([
+        '--',
+        './merge.json',
+        '--apply',
+        '--remote',
+        '--actor',
+        'creator@example.com',
+        '--record',
+        './out/result.json',
+      ]),
+      {
+        ok: true,
+        definitionPath: './merge.json',
+        apply: true,
+        remote: true,
+        actorEmail: 'creator@example.com',
+        recordPath: './out/result.json',
+      },
+    );
+  });
+
+  test('accepts --actor=<email> and --record=<path> forms', () => {
+    assert.deepEqual(
+      parseMergeCatalogEventsArgs([
+        './merge.json',
+        '--apply',
+        '--actor=creator@example.com',
+        '--record=./out/result.json',
+      ]),
+      {
+        ok: true,
+        definitionPath: './merge.json',
+        apply: true,
+        remote: false,
+        actorEmail: 'creator@example.com',
+        recordPath: './out/result.json',
+      },
+    );
+  });
+
+  test('requires --actor and --record when --apply is specified', () => {
+    const missingActor = parseMergeCatalogEventsArgs([
+      './merge.json',
+      '--apply',
+      '--record',
+      './r.json',
+    ]);
+    assert.equal(missingActor.ok, false);
+    assert.match(missingActor.message, /--actor/);
+
+    const missingRecord = parseMergeCatalogEventsArgs([
+      './merge.json',
+      '--apply',
+      '--actor',
+      'creator@example.com',
+    ]);
+    assert.equal(missingRecord.ok, false);
+    assert.match(missingRecord.message, /--record/);
+  });
+
+  test('rejects unknown flags and missing or extra positional arguments', () => {
+    for (const argv of [
+      [],
+      ['--'],
+      ['./a.json', './b.json'],
+      ['./a.json', '--force'],
+      ['./a.json', '--actor'],
+      ['./a.json', '--record', '--apply'],
+    ]) {
+      assert.equal(parseMergeCatalogEventsArgs(argv).ok, false, argv.join(' '));
+    }
+  });
+});
+
+describe('validateMergeDefinition & buildMergeRpcPayload', () => {
+  test('accepts a valid multi-cluster definition and builds exact U2 RPC payloads', () => {
+    const result = validateMergeDefinition(makeValidDefinition());
+    assert.equal(result.ok, true);
+    assert.equal(result.definition.clusters.length, 2);
+
+    const payload = buildMergeRpcPayload(result.definition.clusters[0]);
+    assert.equal(payload.p_target, TARGET_1);
+    assert.deepEqual(payload.p_sources, [SOURCE_1A, SOURCE_1B]);
+    assert.deepEqual(Object.keys(payload.p_expected).sort(), ['sources', 'target']);
+    // p_expected.target must NOT include eventId (U2 RPC rejects unknown keys).
+    assert.deepEqual(Object.keys(payload.p_expected.target).sort(), [
+      'endsOn',
+      'groups',
+      'occurrenceStarts',
+      'sourceKey',
+      'startsOn',
+      'title',
+    ]);
+    // p_expected.sources elements MUST include eventId plus the 6 expectation fields.
+    for (const source of payload.p_expected.sources) {
+      assert.deepEqual(Object.keys(source).sort(), [
+        'endsOn',
+        'eventId',
+        'groups',
+        'occurrenceStarts',
+        'sourceKey',
+        'startsOn',
+        'title',
+      ]);
+    }
+  });
+
+  test('rejects unknown keys at root, cluster, target, and source levels', () => {
+    const def = makeValidDefinition();
+    def.extraRoot = true;
+    def.clusters[0].extraCluster = 'nope';
+    def.clusters[0].target.extraTarget = 123;
+    def.clusters[0].sources[0].extraSource = 'bad';
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('root: unknown key "extraRoot"')));
+    assert.ok(result.problems.some((p) => p.includes('clusters[0]: unknown key "extraCluster"')));
+    assert.ok(
+      result.problems.some((p) => p.includes('clusters[0].target: unknown key "extraTarget"')),
+    );
+    assert.ok(
+      result.problems.some((p) => p.includes('clusters[0].sources[0]: unknown key "extraSource"')),
+    );
+  });
+
+  test('rejects invalid UUID format', () => {
+    const def = makeValidDefinition();
+    def.clusters[0].target.eventId = 'not-a-uuid';
+    def.clusters[0].sources[0].eventId = '12345';
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('clusters[0].target.eventId')));
+    assert.ok(result.problems.some((p) => p.includes('clusters[0].sources[0].eventId')));
+  });
+
+  test('rejects target appearing in sources (case-insensitive UUID match)', () => {
+    const def = makeValidDefinition();
+    def.clusters[0].sources[0].eventId = TARGET_1.toUpperCase();
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('must not be included in sources')));
+  });
+
+  test('rejects duplicate source IDs within the same cluster', () => {
+    const def = makeValidDefinition();
+    def.clusters[0].sources[1].eventId = SOURCE_1A.toUpperCase();
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('duplicate source eventId')));
+  });
+
+  test('rejects overlapping event IDs across clusters (target/target, source/target, source/source)', () => {
+    const defTargetTarget = makeValidDefinition();
+    defTargetTarget.clusters[1].target.eventId = TARGET_1.toUpperCase();
+    const res1 = validateMergeDefinition(defTargetTarget);
+    assert.equal(res1.ok, false);
+    assert.ok(res1.problems.some((p) => p.includes('across clusters')));
+
+    const defSourceTarget = makeValidDefinition();
+    defSourceTarget.clusters[1].target.eventId = SOURCE_1A;
+    const res2 = validateMergeDefinition(defSourceTarget);
+    assert.equal(res2.ok, false);
+    assert.ok(res2.problems.some((p) => p.includes('across clusters')));
+
+    const defSourceSource = makeValidDefinition();
+    defSourceSource.clusters[1].sources[0].eventId = SOURCE_1B;
+    const res3 = validateMergeDefinition(defSourceSource);
+    assert.equal(res3.ok, false);
+    assert.ok(res3.problems.some((p) => p.includes('across clusters')));
+  });
+
+  test('rejects occurrenceStarts without explicit timezone offset or with impossible dates', () => {
+    const def = makeValidDefinition();
+    def.clusters[0].target.occurrenceStarts = ['2026-12-29T15:00:00'];
+    def.clusters[0].sources[0].startsOn = '2026-02-30';
+    def.clusters[0].sources[0].endsOn = '2026-02-30';
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('explicit timezone offset')));
+    assert.ok(result.problems.some((p) => p.includes('YYYY-MM-DD calendar date')));
+  });
+
+  test('rejects missing required expectation fields and reversed date ranges', () => {
+    const def = makeValidDefinition();
+    delete def.clusters[0].target.title;
+    def.clusters[0].sources[0].startsOn = '2026-12-30';
+    def.clusters[0].sources[0].endsOn = '2026-12-29';
+
+    const result = validateMergeDefinition(def);
+    assert.equal(result.ok, false);
+    assert.ok(result.problems.some((p) => p.includes('missing required key "title"')));
+    assert.ok(result.problems.some((p) => p.includes('must not be after endsOn')));
+  });
+
+  test('rejects duplicate groups, duplicate occurrenceStarts instants, and empty clusters', () => {
+    const def = makeValidDefinition();
+    def.clusters[0].target.groups = ['sayostay', 'sayostay'];
+    def.clusters[0].target.occurrenceStarts = ['2026-12-29T15:00:00+09:00', '2026-12-29T06:00:00Z'];
+
+    const res1 = validateMergeDefinition(def);
+    assert.equal(res1.ok, false);
+    assert.ok(res1.problems.some((p) => p.includes('duplicate group key')));
+    assert.ok(res1.problems.some((p) => p.includes('duplicate occurrence start instant')));
+
+    assert.equal(validateMergeDefinition({ clusters: [] }).ok, false);
+    assert.equal(validateMergeDefinition([]).ok, false);
+  });
+
+  test('loadMergeDefinitionFile reports invalid JSON cleanly', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-invalid-'));
+    try {
+      const file = path.join(dir, 'bad.json');
+      fs.writeFileSync(file, '{ not json', 'utf8');
+      const loaded = loadMergeDefinitionFile(file);
+      assert.equal(loaded.ok, false);
+      assert.ok(loaded.problems.some((p) => p.includes('not valid JSON')));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('dry-run default and --apply isolation', () => {
+  test('defaults to dry-run and never calls apply_catalog_event_merge without apply: true', async () => {
+    const validated = validateMergeDefinition(makeValidDefinition());
+    assert.equal(validated.ok, true);
+
+    const calls = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        calls.push({ fn, params });
+        if (fn === 'plan_catalog_event_merge') {
+          return {
+            data: makePlanResponse(params.p_target, params.p_sources),
+            error: null,
+          };
+        }
+        throw new Error(`unexpected RPC call: ${fn}`);
+      },
+    };
+
+    // Calling without options -> dry-run default.
+    const defaultRun = await executeCatalogEventMerge(fakeAdmin, validated.definition);
+    assert.equal(defaultRun.ok, true);
+    assert.equal(defaultRun.mode, 'dry-run');
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((c) => c.fn === 'plan_catalog_event_merge'));
+    assert.ok(!calls.some((c) => c.fn === 'apply_catalog_event_merge'));
+
+    // Calling explicitly with apply: false -> still only plan RPC.
+    calls.length = 0;
+    const explicitDryRun = await executeCatalogEventMerge(fakeAdmin, validated.definition, {
+      apply: false,
+      actorId: ACTOR_ID,
+    });
+    assert.equal(explicitDryRun.ok, true);
+    assert.equal(explicitDryRun.mode, 'dry-run');
+    assert.equal(calls.length, 2);
+    assert.ok(!calls.some((c) => c.fn === 'apply_catalog_event_merge'));
+  });
+
+  test('calls apply_catalog_event_merge with p_actor only when apply: true', async () => {
+    const validated = validateMergeDefinition(makeValidDefinition());
+    assert.equal(validated.ok, true);
+
+    const calls = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        calls.push({ fn, params });
+        if (fn === 'apply_catalog_event_merge') {
+          return {
+            data: makeApplyResponse(params.p_target, params.p_sources),
+            error: null,
+          };
+        }
+        throw new Error(`unexpected RPC call: ${fn}`);
+      },
+    };
+
+    const applied = await executeCatalogEventMerge(fakeAdmin, validated.definition, {
+      apply: true,
+      actorId: ACTOR_ID,
+    });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.mode, 'apply');
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((c) => c.fn === 'apply_catalog_event_merge'));
+    assert.ok(calls.every((c) => c.params.p_actor === ACTOR_ID));
+  });
+});
+
+describe('applyCatalogEventMerges sequential stop-on-first-failure', () => {
+  test('stops immediately at the first failed cluster and skips remaining clusters', async () => {
+    const def = makeValidDefinition();
+    def.clusters.push({
+      label: '2027-02-01 第3クラスタ',
+      target: makeEvent({
+        eventId: TARGET_3,
+        sourceKey: 'bitfan:sayostay:third-2027',
+        title: '第3公演',
+        startsOn: '2027-02-01',
+        endsOn: '2027-02-01',
+        groups: ['sayostay'],
+        occurrenceStarts: [],
+      }),
+      sources: [
+        makeEvent({
+          eventId: SOURCE_3A,
+          sourceKey: 'skiyaki:memetokyo:third-2027',
+          title: '第3公演 出演',
+          startsOn: '2027-02-01',
+          endsOn: '2027-02-01',
+          groups: ['memetokyo'],
+          occurrenceStarts: [],
+        }),
+      ],
+    });
+    const validated = validateMergeDefinition(def);
+    assert.equal(validated.ok, true);
+
+    const rpcTargets = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        assert.equal(fn, 'apply_catalog_event_merge');
+        rpcTargets.push(params.p_target);
+        if (params.p_target === TARGET_1) {
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        }
+        if (params.p_target === TARGET_2) {
+          return {
+            data: null,
+            error: {
+              message: 'catalog Event merge expectation does not match the current Event',
+              details: `event ${TARGET_2}, field title`,
+              code: '22023',
+            },
+          };
+        }
+        throw new Error('third cluster must not be called after cluster #2 failed');
+      },
+    };
+
+    const result = await applyCatalogEventMerges(fakeAdmin, validated.definition.clusters, {
+      actorId: ACTOR_ID,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.stoppedAtIndex, 1);
+    assert.deepEqual(rpcTargets, [TARGET_1, TARGET_2]);
+    assert.equal(result.results.length, 3);
+    assert.equal(result.results[0].status, 'applied');
+    assert.ok(result.results[0].response.rollback);
+    assert.equal(result.results[1].status, 'error');
+    assert.match(result.results[1].error, /field title/);
+    assert.equal(result.results[2].status, 'skipped');
+    assert.equal(result.results[2].response, null);
+  });
+
+  test('continues past an already_merged cluster and applies subsequent clusters', async () => {
+    const validated = validateMergeDefinition(makeValidDefinition());
+    assert.equal(validated.ok, true);
+
+    const rpcTargets = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        assert.equal(fn, 'apply_catalog_event_merge');
+        rpcTargets.push(params.p_target);
+        if (params.p_target === TARGET_1) {
+          return {
+            data: {
+              status: 'already_merged',
+              targetId: TARGET_1,
+              sourceIds: [SOURCE_1A, SOURCE_1B],
+              resultGroups: ['cynhn', 'memetokyo', 'sayostay'],
+              occurrenceCount: 2,
+            },
+            error: null,
+          };
+        }
+        return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+      },
+    };
+
+    const result = await applyCatalogEventMerges(fakeAdmin, validated.definition.clusters, {
+      actorId: ACTOR_ID,
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(rpcTargets, [TARGET_1, TARGET_2]);
+    assert.equal(result.results[0].status, 'already_merged');
+    assert.equal(result.results[1].status, 'applied');
+  });
+
+  test('records plan RPC errors in dry-run without throwing or calling apply', async () => {
+    const validated = validateMergeDefinition(makeValidDefinition());
+    assert.equal(validated.ok, true);
+
+    const calls = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        calls.push(fn);
+        if (params.p_target === TARGET_1) {
+          return {
+            data: null,
+            error: {
+              message: 'merge source has downstream references',
+              details: 'ticket_opportunities',
+            },
+          };
+        }
+        return { data: makePlanResponse(params.p_target, params.p_sources), error: null };
+      },
+    };
+
+    const result = await executeCatalogEventMerge(fakeAdmin, validated.definition);
+    assert.equal(result.ok, false);
+    assert.equal(result.mode, 'dry-run');
+    assert.deepEqual(calls, ['plan_catalog_event_merge', 'plan_catalog_event_merge']);
+    assert.equal(result.results[0].status, 'error');
+    assert.match(result.results[0].error, /ticket_opportunities/);
+    assert.equal(result.results[1].status, 'planned');
+  });
+});
+
+describe('formatMergeReport', () => {
+  test('renders a structured table for dry-run plan output', () => {
+    const execution = {
+      ok: true,
+      mode: 'dry-run',
+      stoppedAtIndex: null,
+      error: null,
+      results: [
+        {
+          index: 0,
+          label: '2026-12-29 良イ音シヲ！LEGEND SONGS 2026',
+          targetId: TARGET_1,
+          sourceIds: [SOURCE_1A, SOURCE_1B],
+          status: 'planned',
+          error: null,
+          response: makePlanResponse(TARGET_1, [SOURCE_1A, SOURCE_1B], {
+            repointedAliases: [{ sourceKey: 'tribe:old:1', fromEventId: SOURCE_1B }],
+          }),
+        },
+        {
+          index: 1,
+          label: '2027-01-10 別公演',
+          targetId: TARGET_2,
+          sourceIds: [SOURCE_2A],
+          status: 'already_merged',
+          error: null,
+          response: {
+            status: 'already_merged',
+            targetId: TARGET_2,
+            sourceIds: [SOURCE_2A],
+            resultGroups: ['arcana-project', 'sayostay'],
+            occurrenceCount: 0,
+          },
+        },
+      ],
+    };
+
+    const output = formatMergeReport(execution, {
+      remote: false,
+      definitionPath: './merge.json',
+    });
+    assert.match(output, /DRY RUN/);
+    assert.match(
+      output,
+      /# \| Status\s+\| Target\s+\| Sources \| \+Occ \| \+Groups\s+\| Range\s+\| Aliases\s+\| Cluster/,
+    );
+    assert.match(output, new RegExp(TARGET_1));
+    assert.match(output, /planned/);
+    assert.match(output, /already_merged/);
+    assert.match(output, /cynhn, memetokyo/);
+    assert.match(output, /2026-12-29\.\.2026-12-29 -> 2026-12-29\.\.2026-12-30/);
+    assert.match(output, /2 \(\+1 repointed\)/);
+    assert.match(output, /良イ音シヲ！LEGEND SONGS 2026/);
+    assert.match(output, /No changes were written/);
+  });
+
+  test('renders error details and stop notice on failed apply', () => {
+    const execution = {
+      ok: false,
+      mode: 'apply',
+      stoppedAtIndex: 0,
+      error: 'cluster #1: merge source has downstream references',
+      results: [
+        {
+          index: 0,
+          label: '失敗クラスタ',
+          targetId: TARGET_1,
+          sourceIds: [SOURCE_1A],
+          status: 'error',
+          error: 'merge source has downstream references | detail: ticket_opportunities',
+          response: null,
+        },
+        {
+          index: 1,
+          label: '後続クラスタ',
+          targetId: TARGET_2,
+          sourceIds: [SOURCE_2A],
+          status: 'skipped',
+          error: null,
+          response: null,
+        },
+      ],
+    };
+
+    const output = formatMergeReport(execution, {
+      remote: true,
+      actorEmail: 'creator@example.com',
+      definitionPath: './merge.json',
+    });
+    assert.match(output, /APPLY/);
+    assert.match(output, /Target environment: remote/);
+    assert.match(output, /Errors:/);
+    assert.match(output, /ticket_opportunities/);
+    assert.match(output, /skipped/);
+    assert.match(output, /Apply stopped at cluster #1/);
+  });
+});
+
+describe('writeMergeResultRecord & buildMergeResultRecord', () => {
+  test('writes result JSON including rollback records and refuses to overwrite an existing file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-record-'));
+    try {
+      const recordPath = path.join(dir, 'nested', 'merge-result.json');
+      const execution = {
+        ok: false,
+        mode: 'apply',
+        stoppedAtIndex: 1,
+        error: 'cluster #2 failed',
+        results: [
+          {
+            index: 0,
+            label: 'クラスタ1',
+            targetId: TARGET_1,
+            sourceIds: [SOURCE_1A],
+            status: 'applied',
+            error: null,
+            response: makeApplyResponse(TARGET_1, [SOURCE_1A]),
+          },
+          {
+            index: 1,
+            label: 'クラスタ2',
+            targetId: TARGET_2,
+            sourceIds: [SOURCE_2A],
+            status: 'error',
+            error: 'merge source has downstream references',
+            response: null,
+          },
+        ],
+      };
+
+      const record = buildMergeResultRecord(execution, {
+        recordedAt: '2026-12-24T09:45:00.000Z',
+        remote: false,
+        definitionPath: './merge.json',
+        actorEmail: 'creator@example.com',
+        actorId: ACTOR_ID,
+      });
+
+      assertRecordPathAvailable(recordPath);
+      const writtenPath = writeMergeResultRecord(recordPath, record);
+      assert.equal(writtenPath, path.resolve(recordPath));
+
+      const parsed = JSON.parse(fs.readFileSync(writtenPath, 'utf8'));
+      assert.equal(parsed.mode, 'apply');
+      assert.equal(parsed.ok, false);
+      assert.equal(parsed.stoppedAtIndex, 1);
+      assert.deepEqual(parsed.summary, {
+        total: 2,
+        planned: 0,
+        applied: 1,
+        alreadyMerged: 0,
+        error: 1,
+        skipped: 0,
+      });
+      assert.deepEqual(parsed.clusters[0].response.rollback.deleteOccurrenceIds, [
+        '88888888-8888-4888-8888-888888888888',
+      ]);
+
+      // Refuses to overwrite so a prior rollback record cannot be clobbered.
+      assert.throws(() => assertRecordPathAvailable(recordPath), /already exists/);
+      assert.throws(() => writeMergeResultRecord(recordPath, record));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('CLI --remote safety guard', () => {
+  test('exits non-zero when --remote is passed without remote Supabase env vars', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-cli-'));
+    try {
+      const defPath = path.join(dir, 'merge.json');
+      fs.writeFileSync(defPath, JSON.stringify(makeValidDefinition()), 'utf8');
+
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SUPABASE_URL;
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY;
+
+      const scriptPath = path.resolve(import.meta.dirname, '..', 'merge-catalog-events.mjs');
+      const run = spawnSync(process.execPath, [scriptPath, defPath, '--remote'], {
+        encoding: 'utf8',
+        env: cleanEnv,
+      });
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /STAGE_TRACKER_REMOTE_SUPABASE_URL/);
+      assert.match(run.stderr, /STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails on invalid definition before checking remote environment variables', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-cli-invalid-'));
+    try {
+      const defPath = path.join(dir, 'invalid.json');
+      fs.writeFileSync(defPath, JSON.stringify({ clusters: [], extra: 1 }), 'utf8');
+
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SUPABASE_URL;
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY;
+
+      const scriptPath = path.resolve(import.meta.dirname, '..', 'merge-catalog-events.mjs');
+      const run = spawnSync(process.execPath, [scriptPath, defPath, '--remote'], {
+        encoding: 'utf8',
+        env: cleanEnv,
+      });
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /Invalid merge definition/);
+      assert.doesNotMatch(run.stderr, /STAGE_TRACKER_REMOTE_SUPABASE_URL/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
