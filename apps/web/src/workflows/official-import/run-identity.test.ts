@@ -3,6 +3,7 @@ import {
   deriveOfficialImportApplyAttemptToken,
   deriveOfficialImportAttemptToken,
   deriveOfficialImportRunId,
+  deriveOfficialImportScheduledRetryRunId,
   deriveOfficialImportScheduledRunId,
 } from "./run-identity";
 
@@ -52,6 +53,42 @@ describe("deriveOfficialImportRunId", () => {
     ).toThrow();
     expect(() =>
       deriveOfficialImportScheduledRunId("event.cynhn.calendar", "2026-02-30"),
+    ).toThrow();
+  });
+
+  it("keeps the next-day retry identity stable and distinct from every normal slot run", () => {
+    const retry = deriveOfficialImportScheduledRetryRunId(
+      "event.kabuki-bito.schedule",
+      "2026-10-18",
+    );
+    expect(retry).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+    );
+    expect(
+      deriveOfficialImportScheduledRetryRunId(
+        "event.kabuki-bito.schedule",
+        "2026-10-18",
+      ),
+    ).toBe(retry);
+    for (const date of ["2026-10-17", "2026-10-18"]) {
+      expect(
+        deriveOfficialImportScheduledRunId("event.kabuki-bito.schedule", date),
+      ).not.toBe(retry);
+    }
+    expect(
+      deriveOfficialImportScheduledRetryRunId(
+        "ticket.shochiku.schedule",
+        "2026-10-18",
+      ),
+    ).not.toBe(retry);
+    expect(() =>
+      deriveOfficialImportScheduledRetryRunId("", "2026-10-18"),
+    ).toThrow();
+    expect(() =>
+      deriveOfficialImportScheduledRetryRunId(
+        "event.kabuki-bito.schedule",
+        "2026-02-30",
+      ),
     ).toThrow();
   });
 

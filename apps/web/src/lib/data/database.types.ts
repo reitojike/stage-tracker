@@ -357,7 +357,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "apply_import_event_plan":
+            "apply_catalog_event_merge":
+{ Args: { "p_actor": string,"p_expected": Json,"p_sources": (string)[],"p_target": string }; Returns: Json
+                           },
+"apply_import_event_plan":
 { Args: { "p_action": string,"p_ends_on": string,"p_event_id": string,"p_genre_key": string,"p_groups": Json,"p_memo": string,"p_occurrence_fixes": Json,"p_occurrences": Json,"p_owner_id": string,"p_set_genre": boolean,"p_set_groups": boolean,"p_source_key": string,"p_source_url": string,"p_starts_on": string,"p_title": string,"p_venue": string }; Returns: {
               "canceled_at": string | null,
 "created_at": string,
@@ -630,6 +633,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"plan_catalog_event_merge":
+{ Args: { "p_expected": Json,"p_sources": (string)[],"p_target": string }; Returns: Json
+                           },
 "record_official_import_source_checks":
 { Args: { "p_checks": Json,"p_run_id": string,"p_source_id": string }; Returns: number
                            },

@@ -8,6 +8,7 @@ import { readError } from "@/lib/data/read-error";
 import type { ReadResult } from "@/lib/data/read-result";
 import { classifyPostgrestError } from "@/lib/data/supabase-select";
 import { runSupabaseSelect } from "@/lib/data/supabase-select";
+import { deriveOfficialImportScheduledRetryRunId } from "@/workflows/official-import/run-identity";
 import {
   MANUAL_IMPORT_SOURCE_IDS,
   type ManualImportSourceId,
@@ -65,6 +66,30 @@ async function countRows(
   return ok(response.count);
 }
 
+const TOKYO_OFFSET_MS = 9 * 60 * 60 * 1_000;
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * A weekly retry run has a code-owned identity derived from its slot date
+ * (Issue #1136). The run row starts on that Tokyo date, or the next one when
+ * the delivery was late, so both are checked; no column records the kind.
+ */
+function retryMark(
+  sourceId: ResultSourceId,
+  runId: string,
+  startedAt: string,
+): { readonly retry?: true } {
+  const tokyo = Date.parse(startedAt) + TOKYO_OFFSET_MS;
+  const isRetry = [0, 1].some(
+    (daysBefore) =>
+      deriveOfficialImportScheduledRetryRunId(
+        sourceId,
+        new Date(tokyo - daysBefore * DAY_MS).toISOString().slice(0, 10),
+      ) === runId,
+  );
+  return isRetry ? { retry: true } : {};
+}
+
 export function isManualImportSourceId(
   value: string,
 ): value is ManualImportSourceId {
@@ -95,12 +120,14 @@ export async function loadLatestOfficialImportRunResult(
   const parsed = runRowSchema.safeParse(runs.value[0]);
   if (!parsed.success) return err(readError("failure"));
   const run = parsed.data;
+  const retry = retryMark(sourceId, run.id, run.started_at);
 
   if (run.status === "running") {
     return ok({
       sourceId,
       runId: run.id,
       startedAt: run.started_at,
+      ...retry,
       finishedAt: null,
       status: "running",
     });
@@ -113,6 +140,7 @@ export async function loadLatestOfficialImportRunResult(
       sourceId,
       runId: run.id,
       startedAt: run.started_at,
+      ...retry,
       finishedAt: run.finished_at,
       status: "failed",
       failureClassification: run.failure_classification,
@@ -141,6 +169,7 @@ export async function loadLatestOfficialImportRunResult(
     sourceId,
     runId: run.id,
     startedAt: run.started_at,
+    ...retry,
     finishedAt: run.finished_at,
     status: "completed",
     candidateCount: candidates.value,

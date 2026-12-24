@@ -19,8 +19,8 @@ export function deriveOfficialImportRunId(stepId: string): string {
   return uuidFromDigest(digest);
 }
 
-/** Same official source and Tokyo schedule date share one durable run ID. */
-export function deriveOfficialImportScheduledRunId(
+function scheduledDigest(
+  namespace: "official-import-scheduled" | "official-import-scheduled-retry",
   sourceId: string,
   tokyoDate: string,
 ): string {
@@ -32,10 +32,33 @@ export function deriveOfficialImportScheduledRunId(
     new Date(`${tokyoDate}T00:00:00Z`).toISOString().slice(0, 10) !== tokyoDate
   )
     throw new Error("Tokyo schedule date is invalid");
-  const digest = createHash("sha256")
-    .update(`official-import-scheduled:${sourceId}:${tokyoDate}`)
+  return createHash("sha256")
+    .update(`${namespace}:${sourceId}:${tokyoDate}`)
     .digest("hex");
-  return uuidFromDigest(digest);
+}
+
+/** Same official source and Tokyo schedule date share one durable run ID. */
+export function deriveOfficialImportScheduledRunId(
+  sourceId: string,
+  tokyoDate: string,
+): string {
+  return uuidFromDigest(
+    scheduledDigest("official-import-scheduled", sourceId, tokyoDate),
+  );
+}
+
+/**
+ * The one next-day retry of a weekly source (Issue #1136). `tokyoDate` is the
+ * retry slot's date. A separate namespace keeps it distinct from the normal
+ * slot run of any date, and duplicate deliveries of that slot reuse it.
+ */
+export function deriveOfficialImportScheduledRetryRunId(
+  sourceId: string,
+  tokyoDate: string,
+): string {
+  return uuidFromDigest(
+    scheduledDigest("official-import-scheduled-retry", sourceId, tokyoDate),
+  );
 }
 
 /** Retry-specific token; unlike the run ID, this changes for every attempt. */
