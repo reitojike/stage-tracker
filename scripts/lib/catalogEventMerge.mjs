@@ -545,11 +545,35 @@ export async function planCatalogEventMerges(admin, clusters) {
   };
 }
 
+function skipRemainingClusters(results, clusters, fromIndex) {
+  for (let j = fromIndex; j < clusters.length; j += 1) {
+    results.push({
+      ...buildClusterBaseResult(clusters[j]),
+      status: 'skipped',
+      error: null,
+      response: null,
+    });
+  }
+}
+
 /**
  * Calls apply_catalog_event_merge sequentially for each cluster.
  * Stops immediately on the first failure without applying subsequent clusters.
+ *
+ * `onClusterSettled(progress)` (optional) is called synchronously after each
+ * successful cluster and before the next RPC, with an in-progress execution
+ * snapshot (`inProgress: true`, only the clusters processed so far). It is
+ * used to persist each cluster's response (including its rollback record) so
+ * an interrupted run (SIGINT / SIGTERM while a later RPC is pending) does not
+ * lose rollback records of already committed clusters. If the callback throws,
+ * no further RPC is called: the remaining clusters are skipped and the
+ * execution stops at that cluster.
  */
-export async function applyCatalogEventMerges(admin, clusters, { actorId }) {
+export async function applyCatalogEventMerges(
+  admin,
+  clusters,
+  { actorId, onClusterSettled = null },
+) {
   if (!isValidUuid(actorId)) {
     throw new Error('applyCatalogEventMerges requires a valid UUID actorId');
   }
@@ -579,14 +603,7 @@ export async function applyCatalogEventMerges(admin, clusters, { actorId }) {
 
     if (failedMessage !== null) {
       results.push({ ...base, status: 'error', error: failedMessage, response: payloadData });
-      for (let j = i + 1; j < clusters.length; j += 1) {
-        results.push({
-          ...buildClusterBaseResult(clusters[j]),
-          status: 'skipped',
-          error: null,
-          response: null,
-        });
-      }
+      skipRemainingClusters(results, clusters, i + 1);
       return {
         ok: false,
         mode: 'apply',
@@ -597,6 +614,29 @@ export async function applyCatalogEventMerges(admin, clusters, { actorId }) {
     }
 
     results.push({ ...base, status: payloadData.status, error: null, response: payloadData });
+
+    if (typeof onClusterSettled === 'function') {
+      try {
+        onClusterSettled({
+          ok: false,
+          inProgress: true,
+          mode: 'apply',
+          stoppedAtIndex: null,
+          error: null,
+          results: [...results],
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        skipRemainingClusters(results, clusters, i + 1);
+        return {
+          ok: false,
+          mode: 'apply',
+          stoppedAtIndex: i,
+          error: `cluster #${i + 1} (${cluster.label}) returned ${payloadData.status}, but saving its result record failed, so no further clusters were applied: ${message}`,
+          results,
+        };
+      }
+    }
   }
 
   return {
@@ -613,11 +653,11 @@ export async function applyCatalogEventMerges(admin, clusters, { actorId }) {
  * Without `apply: true`, apply_catalog_event_merge is never called.
  */
 export async function executeCatalogEventMerge(admin, definition, options = {}) {
-  const { apply = false, actorId = null } = options;
+  const { apply = false, actorId = null, onClusterSettled = null } = options;
   if (!apply) {
     return planCatalogEventMerges(admin, definition.clusters);
   }
-  return applyCatalogEventMerges(admin, definition.clusters, { actorId });
+  return applyCatalogEventMerges(admin, definition.clusters, { actorId, onClusterSettled });
 }
 
 function formatRangeCell(response) {
@@ -750,6 +790,10 @@ export function formatMergeReport(execution, options = {}) {
 /**
  * Builds the JSON-serializable result record (including every RPC response and
  * rollback record returned by apply_catalog_event_merge).
+ *
+ * `inProgress: true` marks an intermediate record persisted after each applied
+ * cluster; it lists only the clusters processed so far. If a run is
+ * interrupted, the file keeps the last such record.
  */
 export function buildMergeResultRecord(execution, metadata = {}) {
   const {
@@ -784,6 +828,7 @@ export function buildMergeResultRecord(execution, metadata = {}) {
     actorEmail,
     actorId,
     ok: execution.ok,
+    inProgress: execution.inProgress === true,
     stoppedAtIndex: execution.stoppedAtIndex,
     error: execution.error,
     summary,
@@ -868,13 +913,88 @@ export function reserveRecordPath(recordPath) {
   }
 
   const reservation = Object.freeze({ path: resolved });
-  RECORD_RESERVATIONS.set(reservation, { path: resolved, fd, used: false });
+  RECORD_RESERVATIONS.set(reservation, { path: resolved, fd, used: false, persisted: false });
   return reservation;
+}
+
+let replaceSequence = 0;
+
+/**
+ * Atomically replaces the reserved record file's content: writes a sibling
+ * temp file (created exclusively), fsyncs it, then renames it over the
+ * reserved path. A process killed at any point leaves either the previous
+ * complete record or the new complete record at the reserved path.
+ */
+function replaceReservedRecordContent(state, content) {
+  replaceSequence += 1;
+  const tmpPath = path.join(
+    path.dirname(state.path),
+    `.${path.basename(state.path)}.${process.pid}.${replaceSequence}.tmp`,
+  );
+  let tmpFd = null;
+  try {
+    tmpFd = fs.openSync(tmpPath, 'wx');
+    fs.writeFileSync(tmpFd, content, { encoding: 'utf8' });
+    fs.fsyncSync(tmpFd);
+    fs.closeSync(tmpFd);
+    tmpFd = null;
+    fs.renameSync(tmpPath, state.path);
+  } catch (error) {
+    if (tmpFd !== null) {
+      try {
+        fs.closeSync(tmpFd);
+      } catch {
+        // Ignore close errors during cleanup.
+      }
+    }
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore: the temp file may not exist.
+    }
+    throw error;
+  }
+}
+
+function serializeRecord(record) {
+  return `${JSON.stringify(record, null, 2)}\n`;
+}
+
+/**
+ * Persists an intermediate (in-progress) result record to the reserved file
+ * without finalizing the reservation. Called after each applied cluster so the
+ * rollback records of committed clusters survive an interrupted run.
+ * Throws if the reservation is unknown, already finalized, or the write fails.
+ */
+export function persistReservedRecordProgress(reservation, record) {
+  const state = RECORD_RESERVATIONS.get(reservation);
+  if (state === undefined) {
+    throw new Error('Unknown result record reservation');
+  }
+  if (state.used) {
+    throw new Error(
+      `Result record reservation has already been written or released: ${state.path}`,
+    );
+  }
+  replaceReservedRecordContent(state, serializeRecord(record));
+  if (!state.persisted) {
+    state.persisted = true;
+    // The reserved inode has been replaced; its descriptor is no longer used.
+    try {
+      fs.closeSync(state.fd);
+    } catch {
+      // Ignore close errors: the record has already been persisted.
+    }
+    state.fd = null;
+  }
+  return state.path;
 }
 
 /**
  * Closes and removes an unused reserved result record file (e.g., if an
- * unexpected error occurs before writing the record).
+ * unexpected error occurs before writing the record). If an in-progress record
+ * has already been persisted, the file is kept so committed rollback records
+ * are never deleted.
  */
 export function releaseReservedRecordPath(reservation) {
   const state = RECORD_RESERVATIONS.get(reservation);
@@ -882,6 +1002,9 @@ export function releaseReservedRecordPath(reservation) {
     return;
   }
   state.used = true;
+  if (state.persisted) {
+    return;
+  }
   try {
     fs.closeSync(state.fd);
   } catch {
@@ -913,8 +1036,13 @@ export function writeMergeResultRecord(recordPathOrReservation, record) {
       );
     }
     state.used = true;
+    const content = serializeRecord(record);
+    if (state.persisted) {
+      // In-progress records were already saved; replace them atomically.
+      replaceReservedRecordContent(state, content);
+      return state.path;
+    }
     try {
-      const content = `${JSON.stringify(record, null, 2)}\n`;
       fs.writeFileSync(state.fd, content, { encoding: 'utf8' });
     } finally {
       fs.closeSync(state.fd);
@@ -937,6 +1065,10 @@ export function writeMergeResultRecord(recordPathOrReservation, record) {
  * result record to the reserved file.
  *
  * If the result record path cannot be created/reserved, no RPC is called.
+ * In apply mode, an in-progress record is saved to the reserved file after
+ * every applied cluster, before the next RPC; if that save fails, no further
+ * RPC is called and this function throws after reporting the execution.
+ * Dry-run never writes in-progress records.
  */
 export async function executeCatalogEventMergeWithRecord(admin, definition, options = {}) {
   const {
@@ -951,10 +1083,34 @@ export async function executeCatalogEventMergeWithRecord(admin, definition, opti
   } = options;
 
   const reservation = recordPath !== null ? reserveRecordPath(recordPath) : null;
+  const recordMetadata = { recordedAt, remote, definitionPath, actorEmail, actorId };
+
+  // Persist each applied cluster's response (with its rollback record) before
+  // the next RPC, so an interrupted multi-cluster apply keeps the rollback
+  // records of the clusters that were already committed.
+  let progressError = null;
+  const onClusterSettled =
+    reservation !== null && apply
+      ? (progress) => {
+          try {
+            persistReservedRecordProgress(
+              reservation,
+              buildMergeResultRecord(progress, recordMetadata),
+            );
+          } catch (error) {
+            progressError = error;
+            throw error;
+          }
+        }
+      : null;
 
   let execution;
   try {
-    execution = await executeCatalogEventMerge(admin, definition, { apply, actorId });
+    execution = await executeCatalogEventMerge(admin, definition, {
+      apply,
+      actorId,
+      onClusterSettled,
+    });
   } catch (error) {
     if (reservation !== null) {
       releaseReservedRecordPath(reservation);
@@ -965,13 +1121,7 @@ export async function executeCatalogEventMergeWithRecord(admin, definition, opti
   let writtenRecordPath = null;
   let writeError = null;
   if (reservation !== null) {
-    const record = buildMergeResultRecord(execution, {
-      recordedAt,
-      remote,
-      definitionPath,
-      actorEmail,
-      actorId,
-    });
+    const record = buildMergeResultRecord(execution, recordMetadata);
     try {
       writtenRecordPath = writeMergeResultRecord(reservation, record);
     } catch (error) {
@@ -980,6 +1130,14 @@ export async function executeCatalogEventMergeWithRecord(admin, definition, opti
         { cause: error },
       );
     }
+  }
+  if (progressError !== null) {
+    // Even if the final write happened to succeed, the run was stopped early
+    // because a per-cluster save failed; surface that as a failure.
+    writeError = new Error(
+      `Failed to save the result record after an applied cluster; no further clusters were applied: ${progressError instanceof Error ? progressError.message : String(progressError)}${writeError !== null ? ` (final write also failed: ${writeError.message})` : ''}`,
+      { cause: progressError },
+    );
   }
 
   if (typeof onExecution === 'function') {

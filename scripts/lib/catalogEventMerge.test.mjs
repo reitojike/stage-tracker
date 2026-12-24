@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +14,8 @@ import {
   formatMergeReport,
   loadMergeDefinitionFile,
   parseMergeCatalogEventsArgs,
+  persistReservedRecordProgress,
+  releaseReservedRecordPath,
   reserveRecordPath,
   validateMergeDefinition,
   writeMergeResultRecord,
@@ -938,6 +940,266 @@ describe('writeMergeResultRecord & buildMergeResultRecord', () => {
       assert.deepEqual(saved.clusters[0].response.rollback.deleteOccurrenceIds, [
         '88888888-8888-4888-8888-888888888888',
       ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('persists each applied cluster (with rollback) to the reserved record before the next RPC', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-progress-'));
+    try {
+      const recordPath = path.join(dir, 'out', 'apply-record.json');
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const snapshotsSeenByRpc = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          snapshotsSeenByRpc.push(fs.readFileSync(recordPath, 'utf8'));
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      const { execution, writtenRecordPath } = await executeCatalogEventMergeWithRecord(
+        fakeAdmin,
+        validated.definition,
+        {
+          apply: true,
+          actorId: ACTOR_ID,
+          recordPath,
+          actorEmail: 'creator@example.com',
+          definitionPath: './merge.json',
+          recordedAt: '2026-12-24T12:00:00.000Z',
+        },
+      );
+
+      assert.equal(execution.ok, true);
+      assert.equal(snapshotsSeenByRpc.length, 2);
+      // Before cluster #1's RPC the reserved file is still empty.
+      assert.equal(snapshotsSeenByRpc[0], '');
+      // Before cluster #2's RPC, cluster #1's response and rollback are on disk.
+      const progress = JSON.parse(snapshotsSeenByRpc[1]);
+      assert.equal(progress.mode, 'apply');
+      assert.equal(progress.inProgress, true);
+      assert.equal(progress.ok, false);
+      assert.equal(progress.actorId, ACTOR_ID);
+      assert.equal(progress.clusters.length, 1);
+      assert.equal(progress.clusters[0].targetId, TARGET_1);
+      assert.equal(progress.clusters[0].status, 'applied');
+      assert.deepEqual(progress.clusters[0].response.rollback.deleteOccurrenceIds, [
+        '88888888-8888-4888-8888-888888888888',
+      ]);
+
+      const saved = JSON.parse(fs.readFileSync(writtenRecordPath, 'utf8'));
+      assert.equal(saved.inProgress, false);
+      assert.equal(saved.ok, true);
+      assert.equal(saved.clusters.length, 2);
+      assert.equal(saved.summary.applied, 2);
+      // No temp files are left behind next to the record.
+      assert.deepEqual(fs.readdirSync(path.dirname(writtenRecordPath)), ['apply-record.json']);
+      // The finalized record still refuses overwrite.
+      assert.throws(() => reserveRecordPath(recordPath), /already exists/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps the committed cluster rollback record when the process is killed by SIGINT during a later RPC', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-sigint-'));
+    try {
+      const recordPath = path.join(dir, 'out', 'apply-record.json');
+      const definitionPath = path.join(dir, 'definition.json');
+      fs.writeFileSync(definitionPath, JSON.stringify(makeValidDefinition()), 'utf8');
+      const libUrl = new URL('./catalogEventMerge.mjs', import.meta.url).href;
+      const childPath = path.join(dir, 'child.mjs');
+      fs.writeFileSync(
+        childPath,
+        `
+import { executeCatalogEventMergeWithRecord, loadMergeDefinitionFile } from ${JSON.stringify(libUrl)};
+const [definitionPath, recordPath, actorId, response] = process.argv.slice(2);
+const loaded = loadMergeDefinitionFile(definitionPath);
+if (!loaded.ok) throw new Error(loaded.problems.join('; '));
+let calls = 0;
+const admin = {
+  async rpc(fn, params) {
+    calls += 1;
+    if (calls === 1) {
+      return { data: { ...JSON.parse(response), targetId: params.p_target }, error: null };
+    }
+    process.stdout.write('WAITING_SECOND_RPC\\n');
+    setInterval(() => {}, 1000);
+    return new Promise(() => {});
+  },
+};
+await executeCatalogEventMergeWithRecord(admin, loaded.definition, {
+  apply: true,
+  actorId,
+  recordPath,
+  definitionPath,
+  actorEmail: 'creator@example.com',
+});
+`,
+        'utf8',
+      );
+
+      const child = spawn(
+        process.execPath,
+        [
+          childPath,
+          definitionPath,
+          recordPath,
+          ACTOR_ID,
+          JSON.stringify(makeApplyResponse(TARGET_1, [SOURCE_1A, SOURCE_1B])),
+        ],
+        { stdio: ['ignore', 'pipe', 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      const exited = new Promise((resolve) => {
+        child.on('exit', (code, signal) => resolve({ code, signal }));
+      });
+      await new Promise((resolve, reject) => {
+        let stdout = '';
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          reject(new Error(`child never reached the second RPC; stderr: ${stderr}`));
+        }, 20000);
+        child.stdout.on('data', (chunk) => {
+          stdout += chunk;
+          if (stdout.includes('WAITING_SECOND_RPC')) {
+            clearTimeout(timer);
+            resolve();
+          }
+        });
+        child.on('exit', () => {
+          clearTimeout(timer);
+          reject(new Error(`child exited before the second RPC; stderr: ${stderr}`));
+        });
+      });
+      child.kill('SIGINT');
+      const { signal } = await exited;
+      assert.equal(signal, 'SIGINT');
+
+      const saved = JSON.parse(fs.readFileSync(recordPath, 'utf8'));
+      assert.equal(saved.inProgress, true);
+      assert.equal(saved.mode, 'apply');
+      assert.equal(saved.clusters.length, 1);
+      assert.equal(saved.clusters[0].targetId, TARGET_1);
+      assert.equal(saved.clusters[0].status, 'applied');
+      assert.deepEqual(saved.clusters[0].response.rollback.deleteOccurrenceIds, [
+        '88888888-8888-4888-8888-888888888888',
+      ]);
+      assert.deepEqual(
+        saved.clusters[0].response.rollback.sources.map((source) => source.eventId),
+        [SOURCE_1A, SOURCE_1B],
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('stops before the next RPC when saving the in-progress record fails', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-progress-fail-'));
+    try {
+      const outDir = path.join(dir, 'out');
+      const recordPath = path.join(outDir, 'apply-record.json');
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const rpcTargets = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          rpcTargets.push(params.p_target);
+          // Make the per-cluster save impossible (works even when run as root).
+          fs.rmSync(outDir, { recursive: true, force: true });
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      let reported = null;
+      await assert.rejects(
+        () =>
+          executeCatalogEventMergeWithRecord(fakeAdmin, validated.definition, {
+            apply: true,
+            actorId: ACTOR_ID,
+            recordPath,
+            actorEmail: 'creator@example.com',
+            definitionPath: './merge.json',
+            onExecution(execution) {
+              reported = execution;
+            },
+          }),
+        /Failed to save the result record after an applied cluster/,
+      );
+
+      assert.deepEqual(rpcTargets, [TARGET_1]);
+      assert.notEqual(reported, null);
+      assert.equal(reported.ok, false);
+      assert.equal(reported.stoppedAtIndex, 0);
+      assert.match(reported.error, /saving its result record failed/);
+      assert.equal(reported.results[0].status, 'applied');
+      assert.equal(reported.results[1].status, 'skipped');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('dry-run with a record path writes only the final record (no in-progress saves)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-dryrun-record-'));
+    try {
+      const recordPath = path.join(dir, 'plan-record.json');
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const seenByRpc = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          seenByRpc.push({ fn, content: fs.readFileSync(recordPath, 'utf8') });
+          return { data: makePlanResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      const { execution, writtenRecordPath } = await executeCatalogEventMergeWithRecord(
+        fakeAdmin,
+        validated.definition,
+        { apply: false, recordPath },
+      );
+
+      assert.equal(execution.mode, 'dry-run');
+      assert.deepEqual(
+        seenByRpc.map((c) => [c.fn, c.content]),
+        [
+          ['plan_catalog_event_merge', ''],
+          ['plan_catalog_event_merge', ''],
+        ],
+      );
+      const saved = JSON.parse(fs.readFileSync(writtenRecordPath, 'utf8'));
+      assert.equal(saved.mode, 'dry-run');
+      assert.equal(saved.inProgress, false);
+      assert.equal(saved.clusters.length, 2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('releaseReservedRecordPath keeps a record that already holds in-progress results', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-release-'));
+    try {
+      const recordPath = path.join(dir, 'apply-record.json');
+      const reservation = reserveRecordPath(recordPath);
+      persistReservedRecordProgress(reservation, { inProgress: true, clusters: [] });
+      releaseReservedRecordPath(reservation);
+      assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), {
+        inProgress: true,
+        clusters: [],
+      });
+
+      // An unused reservation is still cleaned up as before.
+      const unusedPath = path.join(dir, 'unused.json');
+      releaseReservedRecordPath(reserveRecordPath(unusedPath));
+      assert.equal(fs.existsSync(unusedPath), false);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
