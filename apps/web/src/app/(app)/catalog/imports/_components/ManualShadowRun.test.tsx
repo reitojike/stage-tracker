@@ -48,28 +48,6 @@ function SourceRun({
   );
 }
 
-/** A trial source's row rendered from its registry entry. */
-function TrialRun({
-  sourceId,
-  ...props
-}: ManualShadowRunProps<TrialResultSourceId> & {
-  readonly sourceId: TrialResultSourceId;
-}) {
-  const source = getOfficialSource(sourceId);
-  if (source?.screen.manualRun !== "trial") {
-    throw new Error(`No trial row: ${sourceId}`);
-  }
-  return (
-    <ManualShadowRun
-      {...props}
-      kind="trial"
-      sourceId={sourceId}
-      name={source.screen.name}
-      note={source.screen.note}
-    />
-  );
-}
-
 const NO_RUN: OfficialImportRunResultState = { kind: "loaded", run: null };
 const OLD_RUN_ID = "11111111-1111-4111-8111-111111111111";
 const NEW_RUN_ID = "22222222-2222-4222-8222-222222222222";
@@ -235,6 +213,8 @@ describe("Takarazuka manual shadow runs", () => {
       "宝塚友の会 公演スケジュールPDFをいま取得",
       "ticket.takarazuka-friends.schedule-pdf",
     ],
+    ["Vpass 宝塚（東）をいま取得", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）をいま取得", "ticket.vpass.takarazuka-west"],
   ])("starts only its own source", async (label, sourceId) => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
     vi.stubGlobal("fetch", fetchMock);
@@ -366,6 +346,36 @@ describe("latest run result", () => {
     expect(runSummary()).toHaveTextContent("確認待ちの候補 3件");
     expect(runSummary()).toHaveTextContent("保留ページ 2件");
     expect(screen.getByRole("status")).not.toHaveTextContent("変更なし");
+  });
+
+  it("labels the weekly next-day retry run in every state (Issue #1136)", () => {
+    const states: [OfficialImportRunResult, string][] = [
+      [{ ...runningRun(NEW_RUN_ID), retry: true }, "実行中（再試行）・"],
+      [
+        { ...failedRun(NEW_RUN_ID), retry: true },
+        "取得できませんでした（再試行）・",
+      ],
+      [{ ...completedRun(), retry: true }, "完了（再試行）・"],
+    ];
+    for (const [run, label] of states) {
+      const { unmount } = render(
+        <SourceRun
+          sourceId="event.kabuki-bito.schedule"
+          {...defaultProps}
+          initialResult={{ kind: "loaded", run }}
+        />,
+      );
+      expect(runSummary()).toHaveTextContent(label);
+      unmount();
+    }
+    render(
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
+        {...defaultProps}
+        initialResult={{ kind: "loaded", run: completedRun() }}
+      />,
+    );
+    expect(runSummary()).not.toHaveTextContent("再試行");
   });
 
   it("reports an unreadable latest run instead of claiming no history", () => {
@@ -719,6 +729,88 @@ describe("latest run result", () => {
   });
 });
 
+describe("Vpass manual shadow runs", () => {
+  const manualBase = {
+    runId: "manual",
+    startedAt: "2026-12-19T00:00:00Z",
+    finishedAt: "2026-12-19T00:01:00Z",
+  } as const;
+
+  it.each<[string, ManualImportSourceId]>([
+    ["Vpass 宝塚（東）", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）", "ticket.vpass.takarazuka-west"],
+  ])(
+    "%s starts only the standard shadow endpoint and polls the candidate count",
+    async (name, sourceId) => {
+      vi.useFakeTimers();
+      const fetcher = vi.fn().mockResolvedValue({ status: 202 });
+      vi.stubGlobal("fetch", fetcher);
+      const action = vi.fn().mockResolvedValue({
+        data: {
+          run: {
+            ...manualBase,
+            sourceId,
+            status: "completed",
+            candidateCount: 3,
+            heldPageCount: 0,
+          },
+        },
+      });
+      render(
+        <SourceRun
+          sourceId={sourceId}
+          initialResult={{ kind: "loaded", run: null }}
+          runResultAction={action}
+        />,
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `${name}をいま取得` }),
+        );
+      });
+      expect(fetcher).toHaveBeenCalledWith(
+        "/api/official-import/shadow",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ sourceId }),
+        }),
+      );
+      await advancePoll();
+      expect(action).toHaveBeenCalledWith({ sourceId });
+      expect(screen.getByText(/確認待ちの候補 3件/u)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+      expect(screen.queryByText(/試験取得のみ/u)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each<ManualImportSourceId>([
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
+  ])("%s shows failure classification and phase", (sourceId) => {
+    render(
+      <SourceRun
+        sourceId={sourceId}
+        initialResult={{
+          kind: "loaded",
+          run: {
+            ...manualBase,
+            sourceId,
+            status: "failed",
+            failureReason: "unsupported_format",
+            failureClassification: "source_parse",
+            failurePhase: "acquisition",
+          },
+        }}
+        runResultAction={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/解析失敗/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/失敗した段階：公式情報の取得/u),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("shadow trial rows", () => {
   const trialBase = {
     runId: "trial",
@@ -747,8 +839,11 @@ describe("shadow trial rows", () => {
         },
       });
       render(
-        <TrialRun
+        <ManualShadowRun
+          kind="trial"
           sourceId={sourceId}
+          name={name}
+          note="試験取得のみ。候補は反映されません。"
           initialResult={{ kind: "loaded", run: null }}
           runResultAction={action}
         />,
@@ -779,8 +874,10 @@ describe("shadow trial rows", () => {
     "ticket.vpass.takarazuka-west",
   ])("%s shows failure classification and phase", (sourceId) => {
     render(
-      <TrialRun
+      <ManualShadowRun
+        kind="trial"
         sourceId={sourceId}
+        name="影試験"
         initialResult={{
           kind: "loaded",
           run: {

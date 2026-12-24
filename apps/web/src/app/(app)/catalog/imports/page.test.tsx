@@ -232,6 +232,12 @@ describe("OfficialImportReviewPage", () => {
         name: "ChumTotoをいま取得",
       }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Vpass 宝塚（東）をいま取得" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Vpass 宝塚（西）をいま取得" }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders the creator queue through the ordinary authenticated client", async () => {
@@ -319,6 +325,14 @@ describe("OfficialImportReviewPage", () => {
         name: "ChumTotoをいま取得",
       }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Vpass 宝塚（東）をいま取得" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Vpass 宝塚（西）をいま取得" }),
+    ).toBeInTheDocument();
+    // The trial-only note no longer appears now that Vpass is enabled.
+    expect(screen.queryByText(/試験取得のみ/u)).not.toBeInTheDocument();
     expect(mockLoadQueue).toHaveBeenCalledTimes(1);
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
@@ -452,6 +466,8 @@ describe("OfficialImportReviewPage", () => {
     ["ピューパ!!", "event.pupa.schedule"],
     ["きゅるりんってしてみて", "event.kyurushite.schedule"],
     ["ChumToto", "event.chumtoto.schedule"],
+    ["Vpass 宝塚（東）", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）", "ticket.vpass.takarazuka-west"],
   ])(
     "includes %s in the failed source count and shows its latest run result",
     async (name, id) => {

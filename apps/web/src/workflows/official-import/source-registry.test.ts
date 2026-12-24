@@ -24,7 +24,7 @@ describe("official source registry", () => {
     expect(source.canonicalUrl).toBe("https://www.kabuki-bito.jp/schedule/");
   });
 
-  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, ChumToto Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, and Takarazuka Friends PDF sources daily", () => {
+  it("schedules only the cleared Kabuki Event, Takarazuka Event, CYNHN Event, MEME TOKYO Event, Kyurushite Event, ChumToto Event, Sayonara Stay Tune Event, ARCANA PROJECT Event, ピューパ!! Event, Shochiku Ticket, Takarazuka Friends PDF, and Vpass east/west sources daily", () => {
     expect(listScheduledShadowSources().map((source) => source.id)).toEqual([
       "event.kabuki-bito.schedule",
       "event.takarazuka.revue",
@@ -37,6 +37,8 @@ describe("official source registry", () => {
       "event.pupa.schedule",
       "ticket.shochiku.schedule",
       "ticket.takarazuka-friends.schedule-pdf",
+      "ticket.vpass.takarazuka-east",
+      "ticket.vpass.takarazuka-west",
     ]);
     expect(
       listOfficialSources()
@@ -52,7 +54,9 @@ describe("official source registry", () => {
             source.id !== "event.arcana-project.calendar" &&
             source.id !== "event.pupa.schedule" &&
             source.id !== "ticket.shochiku.schedule" &&
-            source.id !== "ticket.takarazuka-friends.schedule-pdf",
+            source.id !== "ticket.takarazuka-friends.schedule-pdf" &&
+            source.id !== "ticket.vpass.takarazuka-east" &&
+            source.id !== "ticket.vpass.takarazuka-west",
         )
         .every((source) => !source.scheduledEnabled),
     ).toBe(true);
@@ -98,16 +102,28 @@ describe("official source registry", () => {
     ).toBe(false);
   });
 
-  it("rejects arbitrary ids and policy-held sources", () => {
+  it("rejects arbitrary ids and resolves only enabled, approved shadow sources", () => {
     expect(() =>
       requireEnabledShadowSource("https://attacker.example/source"),
     ).toThrow(OfficialSourceRegistryError);
-    expect(() =>
-      requireEnabledShadowSource("ticket.vpass.takarazuka-east"),
-    ).toThrow(/not enabled for shadow runs/);
+    // No registered source is on hold since Vpass cleared its policy gate
+    // (2026-12-24), so the resolver must agree with each source's own flags.
+    for (const source of listOfficialSources()) {
+      if (
+        source.enabled &&
+        source.shadow &&
+        source.policyState === "approved"
+      ) {
+        expect(requireEnabledShadowSource(source.id)).toBe(source);
+      } else {
+        expect(() => requireEnabledShadowSource(source.id), source.id).toThrow(
+          /not enabled for shadow runs/,
+        );
+      }
+    }
   });
 
-  it("schedules the Takarazuka Friends PDF daily while keeping Vpass disabled until its gate clears", () => {
+  it("schedules the Takarazuka Friends PDF daily", () => {
     const pdf = requireEnabledShadowSource(
       "ticket.takarazuka-friends.schedule-pdf",
     );
@@ -121,9 +137,25 @@ describe("official source registry", () => {
       fetchCadenceHint: "daily",
     });
     expect(isScheduledShadowSource(pdf)).toBe(true);
-    const vpass = getOfficialSource("ticket.vpass.takarazuka-east");
-    expect(vpass).toMatchObject({ enabled: false, policyState: "hold" });
   });
+
+  it.each(["ticket.vpass.takarazuka-east", "ticket.vpass.takarazuka-west"])(
+    "schedules the Vpass source %s daily after its policy gate cleared",
+    (id) => {
+      const source = requireEnabledShadowSource(id);
+      expect(source).toMatchObject({
+        enabled: true,
+        scheduledEnabled: true,
+        shadow: true,
+        policyState: "approved",
+        fetchCadenceHint: "daily",
+        adapter: "http_html",
+        extractor: "ticket_foundation",
+        domainKind: "ticket_opportunity",
+      });
+      expect(isScheduledShadowSource(source)).toBe(true);
+    },
+  );
 
   it("allows manual Takarazuka HTML general-sale shadow while keeping it unscheduled", () => {
     const source = getOfficialSource("ticket.takarazuka.revue-general-sale");
@@ -275,7 +307,7 @@ describe("official source registry", () => {
   it("allows Vpass east detail pages at numeric root paths only", () => {
     const east = getOfficialSource("ticket.vpass.takarazuka-east");
     if (east === null) throw new Error("test source is missing");
-    // The listing scope is unchanged and the source stays on hold.
+    // The listing scope is unchanged by enabling the source.
     expect(
       assertAllowedSourceUrl(
         east,
@@ -283,9 +315,9 @@ describe("official source registry", () => {
       ),
     ).toBe("https://www.vpassticket.jp/category/takarazuka-east/?page=2");
     expect(east).toMatchObject({
-      enabled: false,
-      scheduledEnabled: false,
-      policyState: "hold",
+      enabled: true,
+      scheduledEnabled: true,
+      policyState: "approved",
     });
     expect(
       assertAllowedSourceUrl(east, "https://www.vpassticket.jp/270472/"),
@@ -318,15 +350,15 @@ describe("official source registry", () => {
     ).toEqual(["ticket.vpass.takarazuka-east", "ticket.vpass.takarazuka-west"]);
   });
 
-  it("allows Vpass west detail pages in the same numeric root shape, still on hold", () => {
+  it("allows Vpass west detail pages in the same numeric root shape", () => {
     // Issue 1194: west shares the east detail-page scope.
     const west = getOfficialSource("ticket.vpass.takarazuka-west");
     if (west === null) throw new Error("test source is missing");
     expect(west).toMatchObject({
-      enabled: false,
-      scheduledEnabled: false,
+      enabled: true,
+      scheduledEnabled: true,
       shadow: true,
-      policyState: "hold",
+      policyState: "approved",
       allowedPathPrefixes: ["/category/takarazuka-west/"],
     });
     expect(
@@ -441,7 +473,16 @@ describe("official source screen rows", () => {
         .map((source) => source.id)
         .sort();
     expect(idsOf("shadow")).toEqual([...MANUAL_IMPORT_SOURCE_IDS].sort());
-    expect(idsOf("trial")).toEqual([...TRIAL_RESULT_SOURCE_IDS].sort());
+    // No registered source is on hold since Vpass moved to regular manual runs,
+    // while checkTrialRunResultAction still accepts the Vpass ids; any trial
+    // row added later must be in TRIAL_RESULT_SOURCE_IDS.
+    expect(idsOf("trial")).toEqual([]);
+    for (const id of idsOf("trial")) {
+      expect(TRIAL_RESULT_SOURCE_IDS).toContain(id);
+    }
+    for (const id of TRIAL_RESULT_SOURCE_IDS) {
+      expect(getOfficialSource(id)).not.toBeNull();
+    }
   });
 
   it("lists manual-run rows in their declared screen order", () => {

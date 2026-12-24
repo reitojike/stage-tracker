@@ -111,4 +111,59 @@ describe("GET /api/official-import/cron", () => {
       log.mockRestore();
     }
   });
+
+  describe("weekly next-day retry (Issue #1136)", () => {
+    const weekly = {
+      id: "event.kabuki-bito.schedule",
+      domainKind: "event",
+      fetchCadenceHint: "weekly",
+    };
+    const daily = {
+      id: "ticket.shochiku.schedule",
+      domainKind: "ticket_opportunity",
+      fetchCadenceHint: "daily",
+    };
+    const SUNDAY_SLOT = "2026-10-17T22:00:00.000Z";
+
+    it("asks the Workflow to check the weekly retry on the Tokyo Sunday slot", async () => {
+      vi.setSystemTime(new Date(SUNDAY_SLOT));
+      mocks.listSources.mockReturnValue([weekly, daily]);
+      const response = await GET(request(`Bearer ${"s".repeat(32)}`));
+      expect(response.status).toBe(202);
+      await expect(response.json()).resolves.toEqual({
+        started: 1,
+        weeklyRetryCheck: true,
+      });
+      expect(mocks.start.mock.calls[0]?.[1]).toEqual([
+        [{ sourceId: daily.id, tokyoDate: "2026-10-18" }],
+        { clock: SUNDAY_SLOT },
+      ]);
+    });
+
+    it("starts the Workflow for the check even when only weekly sources exist", async () => {
+      vi.setSystemTime(new Date(SUNDAY_SLOT));
+      mocks.listSources.mockReturnValue([weekly]);
+      expect((await GET(request(`Bearer ${"s".repeat(32)}`))).status).toBe(202);
+      expect(mocks.start.mock.calls[0]?.[1]).toEqual([
+        [],
+        { clock: SUNDAY_SLOT },
+      ]);
+    });
+
+    it("does not ask for a retry check outside the Sunday slot or without weekly sources", async () => {
+      vi.setSystemTime(new Date("2026-10-18T22:00:00.000Z"));
+      mocks.listSources.mockReturnValue([weekly, daily]);
+      expect((await GET(request(`Bearer ${"s".repeat(32)}`))).status).toBe(202);
+      expect(mocks.start.mock.calls[0]?.[1]).toEqual([
+        [{ sourceId: daily.id, tokyoDate: "2026-10-19" }],
+      ]);
+
+      vi.setSystemTime(new Date(SUNDAY_SLOT));
+      mocks.listSources.mockReturnValue([daily]);
+      expect((await GET(request(`Bearer ${"s".repeat(32)}`))).status).toBe(202);
+      expect(mocks.start.mock.calls[1]?.[1]).toEqual([
+        [{ sourceId: daily.id, tokyoDate: "2026-10-18" }],
+      ]);
+    });
+  });
 });

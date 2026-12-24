@@ -216,4 +216,4 @@ unset CATALOG_TOKEN
 
 - `sources` の各要素は `sourceId`、`displayName`、直近（手動を含む）の `status`、`finishedAt`、`failureClassification`、その run の確認待ち（pending）の `candidateCount` と保留ページの `heldPageCount`、全履歴の `hasStaleRunning` を返します。未実行は状態・時刻・分類が null、件数は 0 です。取り込み元の追加時はビューの ID・表示名一覧も更新します。
 - `status` が `failed` または `hasStaleRunning` が true なら、Muse は本人に取り込み元、状態、完了時刻、分類、件数、リース異常の有無を知らせます。取得失敗は確認不能として知らせます。詳細は管理画面で確認します。
-- リース期限切れまたは解放済み（期限が NULL）の running は、後続 run が成功しても残っている間は検出します。一時障害のステップリトライ最終超過後も解放済み running が残り得るのは IS-4（#1136）と共通の設計前提です。再試行の合間にも解放され得るため、通知だけで失敗確定や自動再実行はしません。
+- リース期限切れまたは解放済み（期限が NULL）の running は、後続 run が成功しても残っている間は検出します。一時障害のステップリトライ最終超過時は、#1136 以降 run を一時的な分類の `failed` で確定するため、解放済み running は Workflow 自体の停止や失敗記録の失敗などの異常時にだけ残ります。再試行の合間にも解放され得るため、通知だけで失敗確定や自動再実行はしません。

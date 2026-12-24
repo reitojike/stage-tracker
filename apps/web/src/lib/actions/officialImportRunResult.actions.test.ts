@@ -63,6 +63,8 @@ describe("checkOfficialImportRunResultAction", () => {
     "event.kyurushite.schedule",
     "event.chumtoto.schedule",
     "ticket.takarazuka-friends.schedule-pdf",
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
   ] as const)("accepts the manual import source %s", async (sourceId) => {
     mockLoad.mockResolvedValue({ ok: true, value: null });
 
@@ -76,16 +78,14 @@ describe("checkOfficialImportRunResultAction", () => {
     "ticket.vpass.takarazuka-east",
     "ticket.vpass.takarazuka-west",
   ] as const)(
-    "keeps trial results of %s creator-only and outside the regular action",
+    "keeps results of %s creator-only through both the regular and the trial action",
     async (sourceId) => {
-      const regular: {
-        check(input: {
-          sourceId: string;
-        }): ReturnType<typeof checkOfficialImportRunResultAction>;
-      } = { check: checkOfficialImportRunResultAction };
+      // Vpass moved to the regular manual import (2026-12-24); the regular
+      // action is creator-only for it like every other manual source.
+      mockIsCreator.mockResolvedValueOnce(false);
       expect(
-        (await regular.check({ sourceId }))?.validationErrors,
-      ).toBeDefined();
+        (await checkOfficialImportRunResultAction({ sourceId }))?.serverError,
+      ).toMatchObject({ kind: "permission-denied" });
       mockIsCreator.mockResolvedValueOnce(false);
       expect(
         (await checkTrialRunResultAction({ sourceId }))?.serverError,

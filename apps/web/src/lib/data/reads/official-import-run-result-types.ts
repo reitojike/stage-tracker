@@ -11,11 +11,13 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
   "event.pupa.schedule",
   "event.kyurushite.schedule",
   "event.chumtoto.schedule",
+  "ticket.vpass.takarazuka-east",
+  "ticket.vpass.takarazuka-west",
 ] as const;
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
 
-/** Sources whose row starts a shadow trial instead of a manual run. */
+/** Source ids accepted by checkTrialRunResultAction (shadow-trial runs). */
 export const TRIAL_RESULT_SOURCE_IDS = [
   "ticket.vpass.takarazuka-east",
   "ticket.vpass.takarazuka-west",
@@ -59,6 +61,8 @@ interface RunResultBase {
   readonly sourceId: ResultSourceId;
   readonly runId: string;
   readonly startedAt: string;
+  /** The one next-day retry of a weekly source; absent on every other run. */
+  readonly retry?: true;
 }
 
 export type OfficialImportRunResult =
