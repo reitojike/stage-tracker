@@ -15,6 +15,26 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
 
+/** Sources whose row starts a shadow trial instead of a manual run. */
+export const TRIAL_RESULT_SOURCE_IDS = [
+  "ticket.vpass.takarazuka-east",
+  "ticket.vpass.takarazuka-west",
+] as const;
+
+export type TrialResultSourceId = (typeof TRIAL_RESULT_SOURCE_IDS)[number];
+
+export function isManualImportSourceId(
+  value: string,
+): value is ManualImportSourceId {
+  return MANUAL_IMPORT_SOURCE_IDS.some((sourceId) => sourceId === value);
+}
+
+export function isTrialResultSourceId(
+  value: string,
+): value is TrialResultSourceId {
+  return TRIAL_RESULT_SOURCE_IDS.some((sourceId) => sourceId === value);
+}
+
 export type OfficialImportRunFailureClassification =
   | "source_fetch"
   | "source_parse"
@@ -33,10 +53,7 @@ export type OfficialImportRunFailureReason =
   | "validation"
   | "unexpected";
 
-export type ResultSourceId =
-  | ManualImportSourceId
-  | "ticket.vpass.takarazuka-east"
-  | "ticket.vpass.takarazuka-west";
+export type ResultSourceId = ManualImportSourceId | TrialResultSourceId;
 
 interface RunResultBase {
   readonly sourceId: ResultSourceId;

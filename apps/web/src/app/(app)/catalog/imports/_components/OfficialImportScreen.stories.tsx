@@ -8,16 +8,10 @@ import type {
 } from "@/lib/data/reads/official-import-run-result-types";
 import { actionableCandidates } from "../_lib/review-display";
 import { ImportTabs, type ImportTabKey } from "./ImportTabs";
-import {
-  ArcanaProjectManualShadowRun,
-  CynhnManualShadowRun,
-  KabukiManualShadowRun,
-  MemeTokyoManualShadowRun,
-  SayonaraStayTuneManualShadowRun,
-  ShochikuTicketManualShadowRun,
-  TakarazukaEventManualShadowRun,
-  TakarazukaTicketManualShadowRun,
-} from "./KabukiManualShadowRun";
+import type { ReactNode } from "react";
+import type { ManualImportSourceId } from "@/lib/data/reads/official-import-run-result-types";
+import { getOfficialSource } from "@/workflows/official-import/source-registry";
+import { ManualShadowRun } from "./ManualShadowRun";
 import {
   KabukiHeldPageReport,
   ShochikuTicketHeldPageReport,
@@ -189,6 +183,32 @@ const kabukiFailed: OfficialImportRunResultState = {
 const runResultAction = async () => ({ data: { run: null } });
 const okAction = async () => ({ data: { ok: true } });
 
+/** A source row as page.tsx renders it from the source registry. */
+function SourceRow({
+  sourceId,
+  initialResult,
+  children,
+}: {
+  readonly sourceId: ManualImportSourceId;
+  readonly initialResult: OfficialImportRunResultState;
+  readonly children?: ReactNode;
+}) {
+  const source = getOfficialSource(sourceId);
+  if (source === null) throw new Error(`Unknown source: ${sourceId}`);
+  return (
+    <ManualShadowRun
+      kind="shadow"
+      sourceId={sourceId}
+      name={source.screen.name}
+      note={source.screen.note}
+      initialResult={initialResult}
+      runResultAction={runResultAction}
+    >
+      {children}
+    </ManualShadowRun>
+  );
+}
+
 function Screen({ initialTab }: { initialTab: ImportTabKey }) {
   const runResults = [
     completed("event.takarazuka.revue", "2026-12-15T21:00:00.000Z"),
@@ -229,17 +249,17 @@ function Screen({ initialTab }: { initialTab: ImportTabKey }) {
             <p className="m-0 mb-2xs text-[13px] text-muted-foreground">
               取得した内容は確認待ちの候補になります。自動で承認・反映はしません。
             </p>
-            <TakarazukaEventManualShadowRun
+            <SourceRow
+              sourceId="event.takarazuka.revue"
               initialResult={runResults[0]}
-              runResultAction={runResultAction}
             />
-            <TakarazukaTicketManualShadowRun
+            <SourceRow
+              sourceId="ticket.takarazuka.revue-general-sale"
               initialResult={runResults[1]}
-              runResultAction={runResultAction}
             />
-            <KabukiManualShadowRun
+            <SourceRow
+              sourceId="event.kabuki-bito.schedule"
               initialResult={runResults[2]}
-              runResultAction={runResultAction}
             >
               <KabukiHeldPageReport
                 state={{
@@ -251,31 +271,31 @@ function Screen({ initialTab }: { initialTab: ImportTabKey }) {
                   },
                 }}
               />
-            </KabukiManualShadowRun>
-            <ShochikuTicketManualShadowRun
+            </SourceRow>
+            <SourceRow
+              sourceId="ticket.shochiku.schedule"
               initialResult={runResults[3]}
-              runResultAction={runResultAction}
             >
               <ShochikuTicketHeldPageReport
                 state={{ variant: "populated", data: null }}
                 latestRun={{ variant: "populated", data: null }}
               />
-            </ShochikuTicketManualShadowRun>
-            <MemeTokyoManualShadowRun
+            </SourceRow>
+            <SourceRow
+              sourceId="event.meme-tokyo.calendar"
               initialResult={runResults[4]}
-              runResultAction={runResultAction}
             />
-            <ArcanaProjectManualShadowRun
+            <SourceRow
+              sourceId="event.arcana-project.calendar"
               initialResult={runResults[5]}
-              runResultAction={runResultAction}
             />
-            <SayonaraStayTuneManualShadowRun
+            <SourceRow
+              sourceId="event.sayostay.schedule"
               initialResult={runResults[6]}
-              runResultAction={runResultAction}
             />
-            <CynhnManualShadowRun
+            <SourceRow
+              sourceId="event.cynhn.calendar"
               initialResult={runResults[7]}
-              runResultAction={runResultAction}
             />
           </>
         }

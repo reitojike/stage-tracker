@@ -9,7 +9,14 @@ const mockLoadQueue = vi.fn();
 const mockLoadHeldPages = vi.fn();
 const mockLoadTicketHeldPages = vi.fn();
 const mockLoadLatestTicketRun = vi.fn();
-const mockLoadRunResult = vi.fn();
+const mockLoadRunResult =
+  vi.fn<
+    (
+      client: unknown,
+      sourceId: string,
+    ) => Promise<{ ok: true; value: unknown } | { ok: false; error: unknown }>
+  >();
+const mockLoadRunResults = vi.fn();
 
 vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: vi.fn(async () => ({
@@ -35,10 +42,26 @@ vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
+// The page reads every source's latest run through one batched read; each
+// source's result is still decided per source by `mockLoadRunResult`.
 vi.mock("@/lib/data/reads/official-import-run-result", () => ({
-  loadLatestOfficialImportRunResult: (...args: unknown[]) => {
-    const result: unknown = mockLoadRunResult(...args);
-    return result;
+  loadLatestOfficialImportRunResults: async (
+    client: unknown,
+    sourceIds: readonly string[],
+  ) => {
+    mockLoadRunResults(client, sourceIds);
+    const entries = await Promise.all(
+      sourceIds.map(async (sourceId) => {
+        const result = await mockLoadRunResult(client, sourceId);
+        return [
+          sourceId,
+          result.ok
+            ? { kind: "loaded", run: result.value }
+            : { kind: "unavailable" },
+        ] as const;
+      }),
+    );
+    return new Map(entries);
   },
 }));
 vi.mock("@/workflows/official-import/apply-workflow", () => ({
@@ -135,6 +158,7 @@ describe("OfficialImportReviewPage", () => {
     mockLoadTicketHeldPages.mockReset();
     mockLoadLatestTicketRun.mockReset();
     mockLoadRunResult.mockReset();
+    mockLoadRunResults.mockReset();
   });
 
   it("does not read or render the queue for a non-creator", async () => {
@@ -151,6 +175,7 @@ describe("OfficialImportReviewPage", () => {
     expect(mockLoadTicketHeldPages).not.toHaveBeenCalled();
     expect(mockLoadLatestTicketRun).not.toHaveBeenCalled();
     expect(mockLoadRunResult).not.toHaveBeenCalled();
+    expect(mockLoadRunResults).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "歌舞伎 公演情報をいま取得" }),
     ).not.toBeInTheDocument();
@@ -298,14 +323,16 @@ describe("OfficialImportReviewPage", () => {
     expect(mockLoadHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadTicketHeldPages).toHaveBeenCalledTimes(1);
     expect(mockLoadLatestTicketRun).toHaveBeenCalledTimes(1);
-    expect(
-      mockLoadRunResult.mock.calls.map((call: unknown[]) => call[1]),
-    ).toEqual([
-      "event.kabuki-bito.schedule",
-      "ticket.shochiku.schedule",
+    // One batched read covers every row, in screen order.
+    expect(mockLoadRunResults).toHaveBeenCalledOnce();
+    const rowSourceIds = [
       "event.takarazuka.revue",
       "ticket.takarazuka.revue-general-sale",
       "ticket.takarazuka-friends.schedule-pdf",
+      "ticket.vpass.takarazuka-east",
+      "ticket.vpass.takarazuka-west",
+      "event.kabuki-bito.schedule",
+      "ticket.shochiku.schedule",
       "event.meme-tokyo.calendar",
       "event.arcana-project.calendar",
       "event.sayostay.schedule",
@@ -313,9 +340,22 @@ describe("OfficialImportReviewPage", () => {
       "event.pupa.schedule",
       "event.kyurushite.schedule",
       "event.chumtoto.schedule",
-      "ticket.vpass.takarazuka-east",
-      "ticket.vpass.takarazuka-west",
-    ]);
+    ];
+    expect(mockLoadRunResults.mock.calls[0]?.[1]).toEqual(rowSourceIds);
+    expect(
+      mockLoadRunResult.mock.calls.map((call: unknown[]) => call[1]),
+    ).toEqual(rowSourceIds);
+    // Rows keep the screen order the registry declares.
+    expect(
+      screen
+        .getAllByRole("region")
+        .map((region) => region.getAttribute("aria-labelledby"))
+        .filter((id) => id?.startsWith("official-source-run-")),
+    ).toEqual(
+      rowSourceIds.map(
+        (id) => `official-source-run-${id.replaceAll(".", "-")}`,
+      ),
+    );
     expect(screen.getAllByText("まだ実行の記録はありません。")).toHaveLength(
       14,
     );

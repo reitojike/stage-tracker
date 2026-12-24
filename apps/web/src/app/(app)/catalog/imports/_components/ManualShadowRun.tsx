@@ -12,6 +12,7 @@ import type {
   OfficialImportRunResult,
   OfficialImportRunResultState,
 } from "@/lib/data/reads/official-import-run-result-types";
+import type { SourceManualRunKind } from "@/workflows/official-import/source-registry";
 
 export type OfficialImportRunResultAction<
   T extends ResultSourceId = ManualImportSourceId,
@@ -161,25 +162,39 @@ function sameResult(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+const START_ENDPOINTS: Record<SourceManualRunKind, string> = {
+  shadow: "/api/official-import/shadow",
+  trial: "/api/official-import/shadow-trial",
+};
+
+/** Heading id of a source's row, derived from its registry id. */
+export function manualRunHeadingId(sourceId: string): string {
+  return `official-source-run-${sourceId.replaceAll(".", "-")}`;
+}
+
+/**
+ * One source's row on the 取得の状況 tab: its latest run and the button that
+ * starts a manual fetch. Every row is rendered from the source registry.
+ */
 export function ManualShadowRun<T extends ResultSourceId>({
-  endpoint = "/api/official-import/shadow",
+  kind,
   sourceId,
-  headingId,
   name,
   note,
   initialResult,
   runResultAction,
   children,
 }: ManualShadowRunProps<T> & {
-  readonly endpoint?:
-    "/api/official-import/shadow" | "/api/official-import/shadow-trial";
+  /** "trial" starts a shadow trial whose candidates are never applied. */
+  readonly kind: SourceManualRunKind;
   readonly sourceId: T;
-  readonly headingId: string;
   /** Source name shown in the row, e.g. "宝塚 公演情報". */
   readonly name: string;
   /** A source-specific operating note, when one is needed. */
   readonly note?: string | undefined;
 }) {
+  const endpoint = START_ENDPOINTS[kind];
+  const headingId = manualRunHeadingId(sourceId);
   const router = useRouter();
   const inFlight = useRef(false);
   const [startStatus, setStartStatus] = useState<
@@ -368,139 +383,5 @@ export function ManualShadowRun<T extends ResultSourceId>({
       </div>
       {children}
     </section>
-  );
-}
-
-export function KabukiManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.kabuki-bito.schedule"
-      headingId="kabuki-run-heading"
-      name="歌舞伎 公演情報"
-    />
-  );
-}
-
-export function ShochikuTicketManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="ticket.shochiku.schedule"
-      headingId="shochiku-ticket-run-heading"
-      name="歌舞伎 チケット販売情報"
-      note="Eventとの対応が不明なものは保留されます。"
-    />
-  );
-}
-
-export function TakarazukaEventManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.takarazuka.revue"
-      headingId="takarazuka-event-run-heading"
-      name="宝塚 公演情報"
-    />
-  );
-}
-
-export function TakarazukaTicketManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="ticket.takarazuka.revue-general-sale"
-      headingId="takarazuka-ticket-run-heading"
-      name="宝塚 チケット販売情報"
-      note="先に宝塚の公演候補を確認・反映し、変更なしの再取得を確認してください。"
-    />
-  );
-}
-
-export function TakarazukaFriendsManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="ticket.takarazuka-friends.schedule-pdf"
-      headingId="takarazuka-friends-run-heading"
-      name="宝塚友の会 公演スケジュールPDF"
-    />
-  );
-}
-
-export function MemeTokyoManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.meme-tokyo.calendar"
-      headingId="meme-tokyo-run-heading"
-      name="ミームトーキョー"
-    />
-  );
-}
-
-export function ArcanaProjectManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.arcana-project.calendar"
-      headingId="arcana-project-run-heading"
-      name="ARCANA PROJECT"
-    />
-  );
-}
-
-export function SayonaraStayTuneManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.sayostay.schedule"
-      headingId="sayostay-run-heading"
-      name="さよならステイチューン"
-    />
-  );
-}
-
-export function CynhnManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.cynhn.calendar"
-      headingId="cynhn-run-heading"
-      name="CYNHN"
-    />
-  );
-}
-
-export function PupaManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.pupa.schedule"
-      headingId="pupa-run-heading"
-      name="ピューパ!!"
-    />
-  );
-}
-
-export function KyurushiteManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.kyurushite.schedule"
-      headingId="kyurushite-run-heading"
-      name="きゅるりんってしてみて"
-    />
-  );
-}
-
-export function ChumTotoManualShadowRun(props: ManualShadowRunProps) {
-  return (
-    <ManualShadowRun
-      {...props}
-      sourceId="event.chumtoto.schedule"
-      headingId="chumtoto-run-heading"
-      name="ChumToto"
-    />
   );
 }

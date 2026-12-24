@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  MANUAL_IMPORT_SOURCE_IDS,
+  TRIAL_RESULT_SOURCE_IDS,
+} from "@/lib/data/reads/official-import-run-result-types";
+import {
   OfficialSourceRegistryError,
   assertAllowedSourceUrl,
   getOfficialSource,
   isScheduledShadowSource,
+  listManualRunSources,
   listOfficialSources,
+  type OfficialSourceDefinition,
   listScheduledShadowSources,
   requireEnabledShadowSource,
 } from "./source-registry";
@@ -371,5 +377,106 @@ describe("official source registry", () => {
         "https://www.kabuki-bito.jp/schedule/2026/#oct",
       ),
     ).toBe("https://www.kabuki-bito.jp/schedule/2026/");
+  });
+});
+
+/** Enabled, approved sources whose screen row cannot start a manual run. */
+function sourcesMissingManualRun(
+  sources: readonly OfficialSourceDefinition[],
+): string[] {
+  return sources
+    .filter(
+      (source) =>
+        source.enabled &&
+        source.policyState === "approved" &&
+        source.screen.manualRun !== "shadow",
+    )
+    .map((source) => source.id);
+}
+
+describe("official source screen rows", () => {
+  it("gives every enabled, approved source a manual shadow run row", () => {
+    // Adding a source and its manual-fetch button go together.
+    expect(
+      listOfficialSources().filter(
+        (source) => source.enabled && source.policyState === "approved",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(sourcesMissingManualRun(listOfficialSources())).toEqual([]);
+  });
+
+  it("catches an enabled, approved source added without its manual run row", () => {
+    const kabuki = getOfficialSource("event.kabuki-bito.schedule");
+    if (kabuki === null) throw new Error("test source is missing");
+    const withoutRow: OfficialSourceDefinition = {
+      ...kabuki,
+      id: "event.added-without-row.schedule",
+      screen: { ...kabuki.screen, manualRun: null },
+    };
+    const asTrial: OfficialSourceDefinition = {
+      ...kabuki,
+      id: "event.added-as-trial.schedule",
+      screen: { ...kabuki.screen, manualRun: "trial" },
+    };
+    expect(
+      sourcesMissingManualRun([...listOfficialSources(), withoutRow, asTrial]),
+    ).toEqual([withoutRow.id, asTrial.id]);
+  });
+
+  it("offers a trial row only for held sources outside review", () => {
+    for (const source of listOfficialSources()) {
+      if (source.screen.manualRun !== "trial") continue;
+      expect(source).toMatchObject({
+        enabled: false,
+        scheduledEnabled: false,
+        policyState: "hold",
+      });
+    }
+  });
+
+  it("keeps the run-result source ids aligned with the registry rows", () => {
+    const idsOf = (kind: "shadow" | "trial") =>
+      listOfficialSources()
+        .filter((source) => source.screen.manualRun === kind)
+        .map((source) => source.id)
+        .sort();
+    expect(idsOf("shadow")).toEqual([...MANUAL_IMPORT_SOURCE_IDS].sort());
+    expect(idsOf("trial")).toEqual([...TRIAL_RESULT_SOURCE_IDS].sort());
+  });
+
+  it("lists manual-run rows in their declared screen order", () => {
+    const rows = listManualRunSources();
+    expect(rows.map((source) => source.id)).toEqual([
+      "event.takarazuka.revue",
+      "ticket.takarazuka.revue-general-sale",
+      "ticket.takarazuka-friends.schedule-pdf",
+      "ticket.vpass.takarazuka-east",
+      "ticket.vpass.takarazuka-west",
+      "event.kabuki-bito.schedule",
+      "ticket.shochiku.schedule",
+      "event.meme-tokyo.calendar",
+      "event.arcana-project.calendar",
+      "event.sayostay.schedule",
+      "event.cynhn.calendar",
+      "event.pupa.schedule",
+      "event.kyurushite.schedule",
+      "event.chumtoto.schedule",
+    ]);
+    const orders = listOfficialSources().map((source) => source.screen.order);
+    expect(new Set(orders).size).toBe(orders.length);
+    const names = listOfficialSources().map((source) => source.screen.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("places each held-page report in its own source row", () => {
+    expect(
+      listOfficialSources()
+        .filter((source) => source.screen.heldReport !== null)
+        .map((source) => [source.id, source.screen.heldReport]),
+    ).toEqual([
+      ["event.kabuki-bito.schedule", "kabuki_event"],
+      ["event.takarazuka.revue", "takarazuka_event"],
+      ["ticket.shochiku.schedule", "shochiku_ticket"],
+    ]);
   });
 });
