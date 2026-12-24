@@ -189,6 +189,12 @@ isOneToOne: false
       foreignKeyName: "official_import_candidates_recovery_hold_run_id_fkey"
       columns: ["recovery_hold_run_id"]
 isOneToOne: false
+      referencedRelation: "official_import_latest_runs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "official_import_candidates_recovery_hold_run_id_fkey"
+      columns: ["recovery_hold_run_id"]
+isOneToOne: false
       referencedRelation: "official_import_runs"
       referencedColumns: ["id"]
     },{
@@ -202,6 +208,12 @@ isOneToOne: false
       columns: ["resolved_ticket_opportunity_id"]
 isOneToOne: false
       referencedRelation: "ticket_opportunities"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "official_import_candidates_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: false
+      referencedRelation: "official_import_latest_runs"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "official_import_candidates_run_id_fkey"
@@ -224,6 +236,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "official_import_held_pages_run_id_fkey"
+      columns: ["run_id"]
+isOneToOne: false
+      referencedRelation: "official_import_latest_runs"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "official_import_held_pages_run_id_fkey"
       columns: ["run_id"]
 isOneToOne: false
@@ -354,7 +372,15 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "official_import_latest_runs": {
+                  Row: {
+                    "failure_classification": string | null,"failure_phase": string | null,"failure_reason": string | null,"finished_at": string | null,"id": string,"source_id": string,"started_at": string,"status": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+
+                  ]
+                }
           }
           Functions: {
             "apply_catalog_event_merge":
