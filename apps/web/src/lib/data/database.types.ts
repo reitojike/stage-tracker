@@ -354,7 +354,14 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "official_import_latest_runs": {
+                  Row: {
+                    "failure_classification": string | null,"failure_phase": string | null,"failure_reason": string | null,"finished_at": string | null,"id": string | null,"source_id": string | null,"started_at": string | null,"status": string | null
+                  }
+                  Relationships: [
+
+                  ]
+                }
           }
           Functions: {
             "apply_catalog_event_merge":
