@@ -1,28 +1,19 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  ManualImportSourceId,
   OfficialImportRunResult,
   OfficialImportRunResultState,
+  TrialResultSourceId,
 } from "@/lib/data/reads/official-import-run-result-types";
+import { getOfficialSource } from "@/workflows/official-import/source-registry";
 import {
-  ArcanaProjectManualShadowRun,
-  CynhnManualShadowRun,
-  KabukiManualShadowRun,
-  MemeTokyoManualShadowRun,
-  PupaManualShadowRun,
-  KyurushiteManualShadowRun,
-  ChumTotoManualShadowRun,
+  ManualShadowRun,
   RUN_RESULT_POLL_INTERVAL_MS,
   RUN_RESULT_POLL_LIMIT,
-  SayonaraStayTuneManualShadowRun,
-  ShochikuTicketManualShadowRun,
-  TakarazukaEventManualShadowRun,
-  TakarazukaTicketManualShadowRun,
-  TakarazukaFriendsManualShadowRun,
-  VpassEastManualShadowRun,
-  VpassWestManualShadowRun,
+  type ManualShadowRunProps,
   type OfficialImportRunResultAction,
-} from "./KabukiManualShadowRun";
+} from "./ManualShadowRun";
 
 const mockRefresh = vi.fn();
 // Next's router instance is stable across renders; keep the mock stable too.
@@ -36,6 +27,26 @@ afterEach(() => {
   vi.useRealTimers();
   mockRefresh.mockReset();
 });
+
+/** A source's row rendered from its registry entry, as page.tsx does. */
+function SourceRun({
+  sourceId,
+  ...props
+}: ManualShadowRunProps & { readonly sourceId: ManualImportSourceId }) {
+  const source = getOfficialSource(sourceId);
+  if (source?.screen.manualRun !== "shadow") {
+    throw new Error(`No manual shadow run row: ${sourceId}`);
+  }
+  return (
+    <ManualShadowRun
+      {...props}
+      kind="shadow"
+      sourceId={sourceId}
+      name={source.screen.name}
+      note={source.screen.note}
+    />
+  );
+}
 
 const NO_RUN: OfficialImportRunResultState = { kind: "loaded", run: null };
 const OLD_RUN_ID = "11111111-1111-4111-8111-111111111111";
@@ -110,7 +121,9 @@ describe("Kabuki manual shadow run", () => {
   it("starts only the Kabuki source once and reports the asynchronous handoff", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
     vi.stubGlobal("fetch", fetchMock);
-    render(<KabukiManualShadowRun {...defaultProps} />);
+    render(
+      <SourceRun sourceId="event.kabuki-bito.schedule" {...defaultProps} />,
+    );
 
     const button = screen.getByRole("button", {
       name: "歌舞伎 公演情報をいま取得",
@@ -142,7 +155,9 @@ describe("Kabuki manual shadow run", () => {
       .mockResolvedValueOnce({ status: 403 })
       .mockResolvedValueOnce({ status: 202 });
     vi.stubGlobal("fetch", fetchMock);
-    render(<KabukiManualShadowRun {...defaultProps} />);
+    render(
+      <SourceRun sourceId="event.kabuki-bito.schedule" {...defaultProps} />,
+    );
 
     const button = screen.getByRole("button", {
       name: "歌舞伎 公演情報をいま取得",
@@ -165,7 +180,7 @@ describe("Shochiku ticket manual shadow run", () => {
   it("starts only the ticket source and leaves review/apply manual", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
     vi.stubGlobal("fetch", fetchMock);
-    render(<ShochikuTicketManualShadowRun {...defaultProps} />);
+    render(<SourceRun sourceId="ticket.shochiku.schedule" {...defaultProps} />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "歌舞伎 チケット販売情報をいま取得" }),
@@ -191,36 +206,19 @@ describe("Shochiku ticket manual shadow run", () => {
 });
 
 describe("Takarazuka manual shadow runs", () => {
-  it.each([
+  it.each<[string, ManualImportSourceId]>([
+    ["宝塚 公演情報をいま取得", "event.takarazuka.revue"],
+    ["宝塚 チケット販売情報をいま取得", "ticket.takarazuka.revue-general-sale"],
     [
-      TakarazukaEventManualShadowRun,
-      "宝塚 公演情報をいま取得",
-      "event.takarazuka.revue",
-    ],
-    [
-      TakarazukaTicketManualShadowRun,
-      "宝塚 チケット販売情報をいま取得",
-      "ticket.takarazuka.revue-general-sale",
-    ],
-    [
-      TakarazukaFriendsManualShadowRun,
       "宝塚友の会 公演スケジュールPDFをいま取得",
       "ticket.takarazuka-friends.schedule-pdf",
     ],
-    [
-      VpassEastManualShadowRun,
-      "Vpass 宝塚（東）をいま取得",
-      "ticket.vpass.takarazuka-east",
-    ],
-    [
-      VpassWestManualShadowRun,
-      "Vpass 宝塚（西）をいま取得",
-      "ticket.vpass.takarazuka-west",
-    ],
-  ])("starts only its own source", async (Component, label, sourceId) => {
+    ["Vpass 宝塚（東）をいま取得", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）をいま取得", "ticket.vpass.takarazuka-west"],
+  ])("starts only its own source", async (label, sourceId) => {
     const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
     vi.stubGlobal("fetch", fetchMock);
-    render(<Component {...defaultProps} />);
+    render(<SourceRun sourceId={sourceId} {...defaultProps} />);
 
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
@@ -241,36 +239,20 @@ describe("Takarazuka manual shadow runs", () => {
 });
 
 describe("Schedule manual shadow runs", () => {
-  it.each([
-    [
-      MemeTokyoManualShadowRun,
-      "ミームトーキョーをいま取得",
-      "event.meme-tokyo.calendar",
-    ],
-    [
-      ArcanaProjectManualShadowRun,
-      "ARCANA PROJECTをいま取得",
-      "event.arcana-project.calendar",
-    ],
-    [
-      SayonaraStayTuneManualShadowRun,
-      "さよならステイチューンをいま取得",
-      "event.sayostay.schedule",
-    ],
-    [CynhnManualShadowRun, "CYNHNをいま取得", "event.cynhn.calendar"],
-    [PupaManualShadowRun, "ピューパ!!をいま取得", "event.pupa.schedule"],
-    [
-      KyurushiteManualShadowRun,
-      "きゅるりんってしてみてをいま取得",
-      "event.kyurushite.schedule",
-    ],
-    [ChumTotoManualShadowRun, "ChumTotoをいま取得", "event.chumtoto.schedule"],
+  it.each<[string, ManualImportSourceId]>([
+    ["ミームトーキョーをいま取得", "event.meme-tokyo.calendar"],
+    ["ARCANA PROJECTをいま取得", "event.arcana-project.calendar"],
+    ["さよならステイチューンをいま取得", "event.sayostay.schedule"],
+    ["CYNHNをいま取得", "event.cynhn.calendar"],
+    ["ピューパ!!をいま取得", "event.pupa.schedule"],
+    ["きゅるりんってしてみてをいま取得", "event.kyurushite.schedule"],
+    ["ChumTotoをいま取得", "event.chumtoto.schedule"],
   ])(
     "starts only its own source and leaves review/apply manual",
-    async (Component, label, sourceId) => {
+    async (label, sourceId) => {
       const fetchMock = vi.fn().mockResolvedValue({ status: 202 });
       vi.stubGlobal("fetch", fetchMock);
-      render(<Component {...defaultProps} />);
+      render(<SourceRun sourceId={sourceId} {...defaultProps} />);
 
       fireEvent.click(screen.getByRole("button", { name: label }));
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
@@ -295,7 +277,9 @@ describe("Schedule manual shadow runs", () => {
   it("reports a start that the source does not accept yet", async () => {
     // Until the source is enabled, the shadow route answers 404.
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 404 }));
-    render(<MemeTokyoManualShadowRun {...defaultProps} />);
+    render(
+      <SourceRun sourceId="event.meme-tokyo.calendar" {...defaultProps} />,
+    );
 
     const button = screen.getByRole("button", {
       name: "ミームトーキョーをいま取得",
@@ -311,7 +295,8 @@ describe("Schedule manual shadow runs", () => {
 describe("latest run result", () => {
   it("distinguishes a completed run without changes from a failed run", () => {
     const { unmount } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "loaded", run: completedRun() }}
       />,
@@ -327,7 +312,8 @@ describe("latest run result", () => {
     unmount();
 
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "loaded", run: failedRun(NEW_RUN_ID) }}
       />,
@@ -346,7 +332,8 @@ describe("latest run result", () => {
 
   it("shows candidate and held-page counts of a completed run", () => {
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{
           kind: "loaded",
@@ -372,7 +359,8 @@ describe("latest run result", () => {
     ];
     for (const [run, label] of states) {
       const { unmount } = render(
-        <KabukiManualShadowRun
+        <SourceRun
+          sourceId="event.kabuki-bito.schedule"
           {...defaultProps}
           initialResult={{ kind: "loaded", run }}
         />,
@@ -381,7 +369,8 @@ describe("latest run result", () => {
       unmount();
     }
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "loaded", run: completedRun() }}
       />,
@@ -391,7 +380,8 @@ describe("latest run result", () => {
 
   it("reports an unreadable latest run instead of claiming no history", () => {
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "unavailable" }}
       />,
@@ -410,7 +400,8 @@ describe("latest run result", () => {
       completedRun({ runId: NEW_RUN_ID, candidateCount: 4, heldPageCount: 1 }),
     );
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: completedRun() }}
         runResultAction={action}
       />,
@@ -456,7 +447,11 @@ describe("latest run result", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 202 }));
     const action = resultAction(failedRun(NEW_RUN_ID));
     render(
-      <KabukiManualShadowRun initialResult={NO_RUN} runResultAction={action} />,
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
+        initialResult={NO_RUN}
+        runResultAction={action}
+      />,
     );
 
     await act(async () => {
@@ -478,7 +473,11 @@ describe("latest run result", () => {
       .mockResolvedValueOnce({ serverError: { message: "x" } })
       .mockResolvedValue({ data: { run: null } });
     render(
-      <KabukiManualShadowRun initialResult={NO_RUN} runResultAction={action} />,
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
+        initialResult={NO_RUN}
+        runResultAction={action}
+      />,
     );
 
     await act(async () => {
@@ -511,7 +510,8 @@ describe("latest run result", () => {
       completedRun({ runId: NEW_RUN_ID, candidateCount: 0 }),
     );
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: runningRun(NEW_RUN_ID) }}
         runResultAction={action}
       />,
@@ -529,7 +529,8 @@ describe("latest run result", () => {
 
   it("shows a newer server result after a refresh re-renders the page", () => {
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "loaded", run: completedRun() }}
       />,
@@ -539,7 +540,8 @@ describe("latest run result", () => {
     );
 
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{
           kind: "loaded",
@@ -556,7 +558,8 @@ describe("latest run result", () => {
       completedRun({ runId: NEW_RUN_ID, candidateCount: 2 }),
     );
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: completedRun() }}
         runResultAction={action}
       />,
@@ -568,7 +571,8 @@ describe("latest run result", () => {
     expect(action).not.toHaveBeenCalled();
 
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: runningRun(NEW_RUN_ID) }}
         runResultAction={action}
       />,
@@ -595,7 +599,8 @@ describe("latest run result", () => {
       run: completedRun(),
     };
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={initial}
         runResultAction={action}
       />,
@@ -609,7 +614,8 @@ describe("latest run result", () => {
 
     // A refresh from elsewhere returns the pre-start run (new object).
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: completedRun() }}
         runResultAction={action}
       />,
@@ -634,7 +640,8 @@ describe("latest run result", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 202 }));
     const action = vi.fn<OfficialImportRunResultAction>();
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: completedRun() }}
         runResultAction={action}
       />,
@@ -647,7 +654,8 @@ describe("latest run result", () => {
     });
 
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: failedRun(NEW_RUN_ID) }}
         runResultAction={action}
       />,
@@ -664,7 +672,8 @@ describe("latest run result", () => {
     const done = completedRun({ runId: NEW_RUN_ID, candidateCount: 3 });
     const action = resultAction(done);
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: runningRun(NEW_RUN_ID) }}
         runResultAction={action}
       />,
@@ -674,7 +683,8 @@ describe("latest run result", () => {
 
     // The refresh re-renders with an equal (but new) server result.
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: { ...done } }}
         runResultAction={action}
       />,
@@ -687,13 +697,15 @@ describe("latest run result", () => {
 
   it("does not replace a loaded result with an unreadable refresh", () => {
     const { rerender } = render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "loaded", run: completedRun() }}
       />,
     );
     rerender(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         {...defaultProps}
         initialResult={{ kind: "unavailable" }}
       />,
@@ -706,12 +718,183 @@ describe("latest run result", () => {
     vi.useFakeTimers();
     const action = vi.fn<OfficialImportRunResultAction>();
     render(
-      <KabukiManualShadowRun
+      <SourceRun
+        sourceId="event.kabuki-bito.schedule"
         initialResult={{ kind: "loaded", run: completedRun() }}
         runResultAction={action}
       />,
     );
     await advancePoll();
     expect(action).not.toHaveBeenCalled();
+  });
+});
+
+describe("Vpass manual shadow runs", () => {
+  const manualBase = {
+    runId: "manual",
+    startedAt: "2026-12-19T00:00:00Z",
+    finishedAt: "2026-12-19T00:01:00Z",
+  } as const;
+
+  it.each<[string, ManualImportSourceId]>([
+    ["Vpass 宝塚（東）", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）", "ticket.vpass.takarazuka-west"],
+  ])(
+    "%s starts only the standard shadow endpoint and polls the candidate count",
+    async (name, sourceId) => {
+      vi.useFakeTimers();
+      const fetcher = vi.fn().mockResolvedValue({ status: 202 });
+      vi.stubGlobal("fetch", fetcher);
+      const action = vi.fn().mockResolvedValue({
+        data: {
+          run: {
+            ...manualBase,
+            sourceId,
+            status: "completed",
+            candidateCount: 3,
+            heldPageCount: 0,
+          },
+        },
+      });
+      render(
+        <SourceRun
+          sourceId={sourceId}
+          initialResult={{ kind: "loaded", run: null }}
+          runResultAction={action}
+        />,
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `${name}をいま取得` }),
+        );
+      });
+      expect(fetcher).toHaveBeenCalledWith(
+        "/api/official-import/shadow",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ sourceId }),
+        }),
+      );
+      await advancePoll();
+      expect(action).toHaveBeenCalledWith({ sourceId });
+      expect(screen.getByText(/確認待ちの候補 3件/u)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name })).toBeInTheDocument();
+      expect(screen.queryByText(/試験取得のみ/u)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each<ManualImportSourceId>([
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
+  ])("%s shows failure classification and phase", (sourceId) => {
+    render(
+      <SourceRun
+        sourceId={sourceId}
+        initialResult={{
+          kind: "loaded",
+          run: {
+            ...manualBase,
+            sourceId,
+            status: "failed",
+            failureReason: "unsupported_format",
+            failureClassification: "source_parse",
+            failurePhase: "acquisition",
+          },
+        }}
+        runResultAction={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/解析失敗/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/失敗した段階：公式情報の取得/u),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("shadow trial rows", () => {
+  const trialBase = {
+    runId: "trial",
+    startedAt: "2026-12-19T00:00:00Z",
+    finishedAt: "2026-12-19T00:01:00Z",
+  } as const;
+
+  it.each<[string, TrialResultSourceId]>([
+    ["Vpass 宝塚（東）影試験", "ticket.vpass.takarazuka-east"],
+    ["Vpass 宝塚（西）影試験", "ticket.vpass.takarazuka-west"],
+  ])(
+    "%s starts only the trial endpoint and polls the candidate count",
+    async (name, sourceId) => {
+      vi.useFakeTimers();
+      const fetcher = vi.fn().mockResolvedValue({ status: 202 });
+      vi.stubGlobal("fetch", fetcher);
+      const action = vi.fn().mockResolvedValue({
+        data: {
+          run: {
+            ...trialBase,
+            sourceId,
+            status: "completed",
+            candidateCount: 3,
+            heldPageCount: 0,
+          },
+        },
+      });
+      render(
+        <ManualShadowRun
+          kind="trial"
+          sourceId={sourceId}
+          name={name}
+          note="試験取得のみ。候補は反映されません。"
+          initialResult={{ kind: "loaded", run: null }}
+          runResultAction={action}
+        />,
+      );
+      expect(
+        screen.getByText("試験取得のみ。候補は反映されません。"),
+      ).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: `${name}をいま取得` }),
+        );
+      });
+      expect(fetcher).toHaveBeenCalledWith(
+        "/api/official-import/shadow-trial",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ sourceId }),
+        }),
+      );
+      await advancePoll();
+      expect(action).toHaveBeenCalledWith({ sourceId });
+      expect(screen.getByText(/確認待ちの候補 3件/u)).toBeInTheDocument();
+    },
+  );
+
+  it.each<TrialResultSourceId>([
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
+  ])("%s shows failure classification and phase", (sourceId) => {
+    render(
+      <ManualShadowRun
+        kind="trial"
+        sourceId={sourceId}
+        name="影試験"
+        initialResult={{
+          kind: "loaded",
+          run: {
+            ...trialBase,
+            sourceId,
+            status: "failed",
+            failureReason: "unsupported_format",
+            failureClassification: "source_parse",
+            failurePhase: "acquisition",
+          },
+        }}
+        runResultAction={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/解析失敗/u)).toBeInTheDocument();
+    expect(
+      screen.getByText(/失敗した段階：公式情報の取得/u),
+    ).toBeInTheDocument();
   });
 });

@@ -7,6 +7,7 @@ import { authActionClient } from "@/lib/safe-action";
 import { loadLatestOfficialImportRunResult } from "@/lib/data/reads/official-import-run-result";
 import {
   MANUAL_IMPORT_SOURCE_IDS,
+  TRIAL_RESULT_SOURCE_IDS,
   type OfficialImportRunResult,
   type ResultSourceId,
 } from "@/lib/data/reads/official-import-run-result-types";
@@ -17,10 +18,7 @@ const runResultInputSchema = z
 
 const trialInputSchema = z
   .object({
-    sourceId: z.enum([
-      "ticket.vpass.takarazuka-east",
-      "ticket.vpass.takarazuka-west",
-    ]),
+    sourceId: z.enum(TRIAL_RESULT_SOURCE_IDS),
   })
   .strict();
 

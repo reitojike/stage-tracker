@@ -9,11 +9,10 @@ import type { ReadResult } from "@/lib/data/read-result";
 import { classifyPostgrestError } from "@/lib/data/supabase-select";
 import { runSupabaseSelect } from "@/lib/data/supabase-select";
 import { deriveOfficialImportScheduledRetryRunId } from "@/workflows/official-import/run-identity";
-import {
-  MANUAL_IMPORT_SOURCE_IDS,
-  type ManualImportSourceId,
-  type ResultSourceId,
-  type OfficialImportRunResult,
+import type {
+  ResultSourceId,
+  OfficialImportRunResult,
+  OfficialImportRunResultState,
 } from "./official-import-run-result-types";
 
 const runRowSchema = z.object({
@@ -89,13 +88,6 @@ function retryMark(
   );
   return isRetry ? { retry: true } : {};
 }
-
-export function isManualImportSourceId(
-  value: string,
-): value is ManualImportSourceId {
-  return MANUAL_IMPORT_SOURCE_IDS.some((sourceId) => sourceId === value);
-}
-
 /**
  * Reads the latest official import run of one source (manual or scheduled)
  * and, once it has finished, the number of candidates and held pages that
@@ -175,4 +167,29 @@ export async function loadLatestOfficialImportRunResult(
     candidateCount: candidates.value,
     heldPageCount: heldPages.value,
   });
+}
+
+/**
+ * Reads the latest run result of every listed source for the import screen.
+ * Each source keeps its own state, so one unreadable source does not hide
+ * the others. The screen calls this once instead of once per source.
+ *
+ * The runs are still read per source here: PostgREST has no
+ * `DISTINCT ON (source_id)`, and a single-query read needs a database view
+ * that has to ship in its own migration PR ahead of this reader.
+ */
+export async function loadLatestOfficialImportRunResults(
+  client: SupabaseClient<Database>,
+  sourceIds: readonly ResultSourceId[],
+): Promise<ReadonlyMap<ResultSourceId, OfficialImportRunResultState>> {
+  const states = await Promise.all(
+    sourceIds.map(async (sourceId) => {
+      const result = await loadLatestOfficialImportRunResult(client, sourceId);
+      const state: OfficialImportRunResultState = result.ok
+        ? { kind: "loaded", run: result.value }
+        : { kind: "unavailable" };
+      return [sourceId, state] as const;
+    }),
+  );
+  return new Map(states);
 }

@@ -15,6 +15,28 @@ export type SourceExtractorFamily =
   | "future_event";
 export type SourcePolicyState = "approved" | "planned" | "hold";
 export type FetchCadenceHint = "daily" | "weekly";
+/**
+ * How the 取得の状況 row starts a fetch: "shadow" starts an ordinary manual
+ * shadow run (`/api/official-import/shadow`), "trial" starts a shadow trial
+ * that never reaches review (`/api/official-import/shadow-trial`).
+ */
+export type SourceManualRunKind = "shadow" | "trial";
+/** Held-page report shown inside the source's row, when it has one. */
+export type SourceHeldReportKind =
+  "kabuki_event" | "takarazuka_event" | "shochiku_ticket";
+
+/** The source's row on /catalog/imports (取得の状況 tab). */
+export interface OfficialSourceScreenRow {
+  /** Ascending position of the row on the screen. */
+  readonly order: number;
+  /** Row name; also names the fetch button ("<name>をいま取得"). */
+  readonly name: string;
+  /** A source-specific operating note, when one is needed. */
+  readonly note?: string;
+  /** Manual fetch offered by the row; null when the row has none. */
+  readonly manualRun: SourceManualRunKind | null;
+  readonly heldReport: SourceHeldReportKind | null;
+}
 
 export interface OfficialSourceDefinition {
   readonly id: string;
@@ -45,6 +67,11 @@ export interface OfficialSourceDefinition {
    * consecutive clean days or once 2027-01-09 has passed.
    */
   readonly fetchCadenceHint: FetchCadenceHint;
+  /**
+   * Row on the import screen. Every enabled, approved source must offer a
+   * manual shadow run here (adding a source and its button go together).
+   */
+  readonly screen: OfficialSourceScreenRow;
 }
 
 const SOURCES: readonly OfficialSourceDefinition[] = [
@@ -61,6 +88,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 60,
+      name: "歌舞伎 公演情報",
+      manualRun: "shadow",
+      heldReport: "kabuki_event",
+    },
   },
   {
     id: "event.takarazuka.revue",
@@ -75,6 +108,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 10,
+      name: "宝塚 公演情報",
+      manualRun: "shadow",
+      heldReport: "takarazuka_event",
+    },
   },
   {
     id: "event.cynhn.calendar",
@@ -94,6 +133,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 110,
+      name: "CYNHN",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.meme-tokyo.calendar",
@@ -108,6 +153,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 80,
+      name: "ミームトーキョー",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.kyurushite.schedule",
@@ -127,6 +178,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 130,
+      name: "きゅるりんってしてみて",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.chumtoto.schedule",
@@ -146,6 +203,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 140,
+      name: "ChumToto",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.sayostay.schedule",
@@ -166,6 +229,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 100,
+      name: "さよならステイチューン",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.arcana-project.calendar",
@@ -180,6 +249,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 90,
+      name: "ARCANA PROJECT",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "event.pupa.schedule",
@@ -203,6 +278,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 120,
+      name: "ピューパ!!",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "ticket.shochiku.schedule",
@@ -227,6 +308,13 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 70,
+      name: "歌舞伎 チケット販売情報",
+      note: "Eventとの対応が不明なものは保留されます。",
+      manualRun: "shadow",
+      heldReport: "shochiku_ticket",
+    },
   },
   {
     id: "ticket.takarazuka.revue-general-sale",
@@ -241,6 +329,13 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "weekly",
+    screen: {
+      order: 20,
+      name: "宝塚 チケット販売情報",
+      note: "先に宝塚の公演候補を確認・反映し、変更なしの再取得を確認してください。",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "ticket.takarazuka-friends.schedule-pdf",
@@ -255,6 +350,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 30,
+      name: "宝塚友の会 公演スケジュールPDF",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "ticket.vpass.takarazuka-east",
@@ -272,6 +373,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 40,
+      name: "Vpass 宝塚（東）",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
   {
     id: "ticket.vpass.takarazuka-west",
@@ -289,6 +396,12 @@ const SOURCES: readonly OfficialSourceDefinition[] = [
     shadow: true,
     policyState: "approved",
     fetchCadenceHint: "daily",
+    screen: {
+      order: 50,
+      name: "Vpass 宝塚（西）",
+      manualRun: "shadow",
+      heldReport: null,
+    },
   },
 ];
 
@@ -303,6 +416,13 @@ export class OfficialSourceRegistryError extends Error {
 
 export function listOfficialSources(): readonly OfficialSourceDefinition[] {
   return SOURCES;
+}
+
+/** Sources that have a manual-fetch row, in screen order. */
+export function listManualRunSources(): readonly OfficialSourceDefinition[] {
+  return SOURCES.filter((source) => source.screen.manualRun !== null).sort(
+    (a, b) => a.screen.order - b.screen.order,
+  );
 }
 
 export function isScheduledShadowSource(
