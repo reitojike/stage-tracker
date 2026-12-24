@@ -508,3 +508,25 @@ export function ChumTotoManualShadowRun(props: ManualShadowRunProps) {
     />
   );
 }
+
+export function VpassEastManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="ticket.vpass.takarazuka-east"
+      headingId="vpass-east-run-heading"
+      name="Vpass 宝塚（東）"
+    />
+  );
+}
+
+export function VpassWestManualShadowRun(props: ManualShadowRunProps) {
+  return (
+    <ManualShadowRun
+      {...props}
+      sourceId="ticket.vpass.takarazuka-west"
+      headingId="vpass-west-run-heading"
+      name="Vpass 宝塚（西）"
+    />
+  );
+}

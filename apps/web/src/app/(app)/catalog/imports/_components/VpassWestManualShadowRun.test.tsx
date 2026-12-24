@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { VpassWestTrial } from "./VpassWestTrial";
-import { RUN_RESULT_POLL_INTERVAL_MS } from "./KabukiManualShadowRun";
+import {
+  RUN_RESULT_POLL_INTERVAL_MS,
+  VpassWestManualShadowRun,
+} from "./KabukiManualShadowRun";
 const router = { refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 afterEach(() => {
@@ -10,11 +12,11 @@ afterEach(() => {
 });
 const base = {
   sourceId: "ticket.vpass.takarazuka-west",
-  runId: "trial",
+  runId: "manual",
   startedAt: "2026-12-19T00:00:00Z",
   finishedAt: "2026-12-19T00:01:00Z",
 } as const;
-it("starts only the trial endpoint and polls the candidate count", async () => {
+it("starts only the standard shadow endpoint and polls the candidate count", async () => {
   vi.useFakeTimers();
   const fetcher = vi.fn().mockResolvedValue({ status: 202 });
   vi.stubGlobal("fetch", fetcher);
@@ -29,18 +31,18 @@ it("starts only the trial endpoint and polls the candidate count", async () => {
     },
   });
   render(
-    <VpassWestTrial
+    <VpassWestManualShadowRun
       initialResult={{ kind: "loaded", run: null }}
       runResultAction={action}
     />,
   );
   await act(async () => {
     fireEvent.click(
-      screen.getByRole("button", { name: "Vpass 宝塚（西）影試験をいま取得" }),
+      screen.getByRole("button", { name: "Vpass 宝塚（西）をいま取得" }),
     );
   });
   expect(fetcher).toHaveBeenCalledWith(
-    "/api/official-import/shadow-trial",
+    "/api/official-import/shadow",
     expect.objectContaining({
       method: "POST",
       body: JSON.stringify({ sourceId: base.sourceId }),
@@ -51,10 +53,14 @@ it("starts only the trial endpoint and polls the candidate count", async () => {
   });
   expect(action).toHaveBeenCalledWith({ sourceId: base.sourceId });
   expect(screen.getByText(/確認待ちの候補 3件/u)).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Vpass 宝塚（西）" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/試験取得のみ/u)).not.toBeInTheDocument();
 });
 it("shows failure classification and phase", () => {
   render(
-    <VpassWestTrial
+    <VpassWestManualShadowRun
       initialResult={{
         kind: "loaded",
         run: {

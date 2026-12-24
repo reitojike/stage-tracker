@@ -61,6 +61,8 @@ describe("latest official import run result", () => {
     "event.pupa.schedule",
     "event.kyurushite.schedule",
     "event.chumtoto.schedule",
+    "ticket.vpass.takarazuka-east",
+    "ticket.vpass.takarazuka-west",
   ] as const)(
     "reads the latest %s run with candidate and held-page counts",
     async (sourceId) => {

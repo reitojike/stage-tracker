@@ -384,7 +384,10 @@ marker ではなく、依然として reviewer の運用規律が担う。
   page markdown、layout blocks、provider responseを stagingへ保存しません。
 - 宝塚友の会の抽出失敗や空の結果は `source_parse` とし、候補を保存しません。
   `ticket.takarazuka-friends.schedule-pdf` は `approved` / enabled で、週次scheduled対象です（#1108）。
-  Vpassもsource-policy gateがclearになるまで`hold` / disabledを維持します。
+  Vpass（宝塚・東 `ticket.vpass.takarazuka-east` / 宝塚・西 `ticket.vpass.takarazuka-west`）は、
+  2026-12-24にsource-policy gateがclearとなり、東・西を同時に`approved` / enabled /
+  scheduled対象（日次）へ移しました。現行adapterは抽選（エントリー）形式の受付だけを
+  取り込み、一般発売は取り込みません。
 
 ## Vercel Preview Auth runtime contract（Issue #268）
 

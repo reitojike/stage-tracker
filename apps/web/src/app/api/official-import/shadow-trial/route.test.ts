@@ -18,6 +18,32 @@ vi.mock("@/lib/data/creator-capability", () => ({
 vi.mock("@/workflows/official-import/shadow-workflow", () => ({
   trialShadowWorkflow: vi.fn(),
 }));
+// Ids the registry lookup reports as policy-held. Vpass cleared its gate
+// (2026-12-24), so the trial path is exercised by marking a source held.
+const heldSourceIds = vi.hoisted(() => new Set<string>());
+vi.mock(
+  "@/workflows/official-import/source-registry",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/workflows/official-import/source-registry")
+      >();
+    return {
+      ...actual,
+      getOfficialSource: (id: string) => {
+        const source = actual.getOfficialSource(id);
+        return source !== null && heldSourceIds.has(id)
+          ? {
+              ...source,
+              enabled: false,
+              scheduledEnabled: false,
+              policyState: "hold" as const,
+            }
+          : source;
+      },
+    };
+  },
+);
 
 const { POST } = await import("./route");
 
@@ -37,6 +63,7 @@ describe("POST /api/official-import/shadow-trial", () => {
     mockStart.mockReset();
     mockCreateSupabaseServerClient.mockReset();
     mockIsDesignatedCatalogCreator.mockReset();
+    heldSourceIds.clear();
     mockStart.mockResolvedValue({ runId: "wrun_test" });
     mockCreateSupabaseServerClient.mockResolvedValue({
       auth: {
@@ -59,7 +86,16 @@ describe("POST /api/official-import/shadow-trial", () => {
       expect(mockStart).not.toHaveBeenCalled();
     },
   );
+  it.each([sourceId, westSourceId])(
+    "refuses the enabled Vpass source %s before auth",
+    async (id) => {
+      expect((await POST(request({ sourceId: id }))).status).toBe(404);
+      expect(mockCreateSupabaseServerClient).not.toHaveBeenCalled();
+      expect(mockStart).not.toHaveBeenCalled();
+    },
+  );
   it("only starts the east trial for a signed-in designated creator", async () => {
+    heldSourceIds.add(sourceId);
     mockCreateSupabaseServerClient.mockResolvedValueOnce({
       auth: { getUser: async () => ({ data: { user: null }, error: null }) },
     });
@@ -71,6 +107,7 @@ describe("POST /api/official-import/shadow-trial", () => {
     expect(mockStart).toHaveBeenCalledWith(expect.any(Function), [sourceId]);
   });
   it("starts the west trial the same way as the east trial", async () => {
+    heldSourceIds.add(westSourceId);
     mockCreateSupabaseServerClient.mockResolvedValueOnce({
       auth: { getUser: async () => ({ data: { user: null }, error: null }) },
     });
@@ -88,18 +125,28 @@ describe("POST /api/official-import/shadow-trial", () => {
       await import("@/workflows/official-import/trial-source");
     const { requireEnabledShadowSource } =
       await import("@/workflows/official-import/source-registry");
+    // With the registry as shipped, Vpass resolves only as an enabled source.
+    for (const id of [sourceId, westSourceId]) {
+      expect(requireEnabledShadowSource(id)).toMatchObject({
+        enabled: true,
+        policyState: "approved",
+        scheduledEnabled: true,
+      });
+      expect(() => requireTrialShadowSource(id)).toThrow();
+    }
+    // A held Vpass source resolves only through the trial allowlist.
+    heldSourceIds.add(sourceId);
+    heldSourceIds.add(westSourceId);
     expect(requireTrialShadowSource(sourceId)).toMatchObject({
       enabled: false,
       policyState: "hold",
       scheduledEnabled: false,
     });
-    expect(() => requireEnabledShadowSource(sourceId)).toThrow();
     expect(requireTrialShadowSource(westSourceId)).toMatchObject({
       enabled: false,
       policyState: "hold",
       scheduledEnabled: false,
     });
-    expect(() => requireEnabledShadowSource(westSourceId)).toThrow();
     expect(() =>
       requireTrialShadowSource("event.kabuki-bito.schedule"),
     ).toThrow();
