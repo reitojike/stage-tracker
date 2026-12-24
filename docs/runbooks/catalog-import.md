@@ -514,3 +514,216 @@ script が守るもの:
   に記録します（公演回単位の note 列は導入していません）。
 - 1 event あたり最大 68 公演回になるため、event 詳細および catalog
   calendar の表示負荷は 2-user dogfood の観測対象です。
+
+## 重複公演の統合（Issue #1166）
+
+複数の公式経路（グループごとのお知らせ・スケジュール等）から既に別々の
+Event として登録された重複公演を、1 つの統合先 Event へ寄せる
+operator 専用手順です（Spec 005 EV-027）。
+
+- CLI: `pnpm run catalog:merge`（`scripts/merge-catalog-events.mjs`）
+- 実行先 RPC（`service_role` 専用）:
+  - dry-run（既定）: `public.plan_catalog_event_merge(p_target, p_sources, p_expected)`（読み取り専用・書き込みなし）
+  - 適用（`--apply` 指定時のみ）: `public.apply_catalog_event_merge(p_target, p_sources, p_expected, p_actor)`
+- 一般利用者・designated catalog creator はどちらの RPC も実行できません。
+- 定義ファイルと結果記録ファイルは本番データ（Event ID・タイトル・日時等）
+  を含むため、seed file と同じく **repository へ commit しません**。
+  primary checkout 配下の gitignore 済み領域（例: `data/catalog-imports/`
+  配下）などローカルに保管してください。
+
+### 定義ファイル（JSON）の形式
+
+`clusters` 配列に統合クラスタを列挙します。各 `target` / `sources[]` には、
+DB 上の現在値と照合する期待値（`p_expected`）をすべて明示します。未知キー、
+不正な UUID、オフセット無しの開始時刻、同一クラスタ内での `target` と
+`sources` の重複、およびクラスタ間での Event ID 重複は CLI が DB 接続前に
+拒否します。
+
+```json
+{
+  "clusters": [
+    {
+      "label": "2026-12-29 良イ音シヲ！LEGEND SONGS 2026",
+      "target": {
+        "eventId": "11111111-1111-4111-8111-111111111111",
+        "sourceKey": "bitfan:sayostay:...",
+        "title": "良イ音シヲ！LEGEND SONGS 2026",
+        "startsOn": "2026-12-29",
+        "endsOn": "2026-12-29",
+        "groups": ["sayostay"],
+        "occurrenceStarts": ["2026-12-29T15:00:00+09:00"]
+      },
+      "sources": [
+        {
+          "eventId": "22222222-2222-4222-8222-222222222221",
+          "sourceKey": "skiyaki:memetokyo:...",
+          "title": "12/29(火)『良イ音シヲ！LEGEND SONGS 2026』出演決定！",
+          "startsOn": "2026-12-29",
+          "endsOn": "2026-12-29",
+          "groups": ["memetokyo"],
+          "occurrenceStarts": ["2026-12-29T15:00:00+09:00"]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `target` と `sources[]` はいずれも `eventId`・`sourceKey`・`title`・
+  `startsOn`・`endsOn`・`groups`・`occurrenceStarts` の 7 キーが必須です。
+  RPC 呼び出し時に `target.eventId` は `p_target` へ、残りの 6 キーは
+  `p_expected.target` へ展開されます。`sources[]` の各要素は `eventId` を
+  含めた 7 キーのまま `p_expected.sources[]` へ渡されます。
+- `occurrenceStarts` は **キャンセルされていない公演回の開始時刻** を
+  タイムゾーンオフセット付き ISO 8601 文字列（例: `+09:00` または `Z`）で
+  列挙します。
+- `label` は任意です（省略時は `target.title` を表の見出しに使います）。
+
+### 1. dry-run
+
+既定は dry-run です。`--apply` を付けない限り `plan_catalog_event_merge` のみ
+を呼び出し、DB へ一切書き込みません。
+
+local の場合:
+
+```bash
+pnpm run catalog:merge -- ./data/catalog-imports/merge-plan.json
+```
+
+remote へ接続する場合は、上記「3. 適用」の 3a〜3c と同じ手順で
+`STAGE_TRACKER_REMOTE_SUPABASE_URL` と
+`STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY` を現在の shell に設定した上で
+`--remote` を付けます（いずれかの環境変数が未設定なら、接続せずに失敗します）。
+
+```bash
+pnpm run catalog:merge -- ./data/catalog-imports/merge-plan.json --remote
+```
+
+dry-run でも `--actor <email>` を渡すと、適用前にアカウント解決を確認できます。
+計画結果を JSON で残したい場合は `--record <path>` を付けられます。
+
+### 2. 確認
+
+dry-run が出力する表をクラスタごとに確認します。
+
+- `Status` が期待どおり `planned`（既に適用済みのクラスタなら
+  `already_merged`）であること。1 件でも `error` がある場合は適用へ進まず、
+  原因（期待値との不一致、手動登録 Event、owner 不一致、下流のチケット参照、
+  取消済み公演回との時刻衝突、中途状態など）を調査します。
+- `Target`・`Sources` の件数、`+Occ`（統合先へ新規コピーされる公演回数）、
+  `+Groups`（統合先へ追加されるグループ）、`Range`（開催期間の拡張前後）、
+  `Aliases`（登録される別名件数と、連鎖統合で付け替えられる既存別名件数）が
+  意図どおりであること。
+
+### 3. apply
+
+確認を終えたら、`--apply` に加えて `--actor <email>`（`auth.users` に存在する
+実行者のメールアドレス、別名の `reviewer` に記録されます）と
+`--record <path>`（結果および巻き戻し記録の保存先、既存ファイルへの上書きは
+拒否されます）を指定して実行します。
+
+local の場合:
+
+```bash
+pnpm run catalog:merge -- ./data/catalog-imports/merge-plan.json \
+  --apply \
+  --actor <operator-email> \
+  --record ./data/catalog-imports/merge-result-YYYYMMDD-HHMM.json
+```
+
+remote の場合は `--remote` を追加します（上記 3a〜3c で設定した環境変数を使用）。
+
+```bash
+pnpm run catalog:merge -- ./data/catalog-imports/merge-plan.json \
+  --apply \
+  --actor <operator-email> \
+  --record ./data/catalog-imports/merge-result-YYYYMMDD-HHMM.json \
+  --remote
+```
+
+- 複数クラスタは定義順に **1 クラスタずつ逐次実行** します。各クラスタの
+  `apply_catalog_event_merge` は DB 側で 1 トランザクションとして処理されます。
+- 途中で 1 クラスタが失敗した場合、失敗したクラスタ自体は DB トランザクションで
+  全量ロールバックされ、CLI は **最初の失敗で即座に停止** します（後続クラスタは
+  `skipped` となり実行されません）。
+- 途中停止した場合も、それまでに成功したクラスタの `rollback` 記録を含めて
+  `--record` のファイルへ書き出します。結果記録ファイルは削除せず保管して
+  ください。
+
+### 4. 適用後確認
+
+1. `--record` で書き出された JSON ファイルを開き、全クラスタの `status` が
+   `applied`（または `already_merged`）であること、および `applied` クラスタに
+   `rollback` 記録が保存されていることを確認します。
+2. 同じ定義ファイルで dry-run（`--apply` なし）をもう一度実行し、全クラスタが
+   `already_merged` になることを確認します。
+3. catalog UI（および必要なら read-only クエリ）で次を確認します:
+   - 統合先 Event に出演グループがすべて紐付き、どのグループで絞り込んでも表示
+     されること。
+   - 統合先 Event の開催期間と公演回（開始時刻の重複なし）が正しいこと。
+   - 統合元 Event がカタログ一覧・絞り込み候補・詳細・`catalog_api` に表示されず、
+     統合元 Event の詳細 URL に直接アクセスすると「見つからない」表示になること。
+
+### 5. 巻き戻し手順と再統合の扱い
+
+**専用の巻き戻し RPC や CLI コマンドは存在しません。** 実行中とコミット後で
+扱いが異なります。
+
+#### 実行中にエラーで停止した場合
+
+- 失敗したクラスタの書き込みは `apply_catalog_event_merge` のトランザクションが
+  自動でロールバックするため、そのクラスタには部分書き込みが残りません。
+- 失敗したクラスタより前に `applied` となったクラスタはコミット済みです。
+  原因を取り除いたあと、同じ定義ファイルで dry-run → apply を再実行すれば、
+  コミット済みクラスタは `already_merged`（書き込みなしの冪等動作）として通過し、
+  残りの未適用クラスタだけが進みます（`--record` には新しいファイルパスを指定
+  してください）。
+
+#### コミット後に統合を取り消す（巻き戻す）必要が生じた場合
+
+`apply_catalog_event_merge` が返した JSON（`--record` ファイル内の
+`clusters[].response.rollback`）には、そのクラスタで行った全書き込みの適用前
+情報が記録されています:
+
+- `sources`: 統合元の `eventId` 一覧（適用前は `canceled_at = null`, `merged_into_event_id = null`）
+- `targetRange`: 統合先 Event の適用前 `startsOn` / `endsOn`
+- `deleteOccurrenceIds`: 統合先へ新規コピーされた `public.event_occurrences.id` 一覧
+- `deleteTargetGroups`: 統合先へ新規追加されたグループ key 一覧
+- `deleteAliases`: `public.event_source_key_aliases` へ新規追加された `source_key` 一覧
+- `restoreAliases`: 付け替えられた既存別名（`sourceKey`, 元の `fromEventId`）
+- `restoreMergedEvents`: 付け替えられた既存統合元（`eventId`, 元の `fromEventId`）
+
+自動巻き戻しコマンドは存在しないため、コミット後の巻き戻しは次の判断と手順で
+行います:
+
+1. **後続変更の有無を必ず先に確認する。** 統合後に統合先 Event や
+   `deleteOccurrenceIds` に対して公式再取り込み・手動編集・チケット機会
+   （`ticket_opportunities` / `ticket_opportunity_target_occurrences`）の紐付けが
+   既に入っている場合、機械的な巻き戻しは不整合やデータ損失を起こすため
+   **そのまま巻き戻さず**、現状を記録して個別に復旧方針を判断します。
+2. 後続の参照・変更が入っていないことを確認できた場合に限り、`--record` の
+   `rollback` 記録をもとに DB 管理者経路の単一 SQL トランザクションで逆操作を
+   適用します。このとき `public.event_occurrences` の containment trigger に
+   抵触しないよう、**先に `deleteOccurrenceIds` を削除してから** `target` の
+   `starts_on` / `ends_on` を `targetRange` へ戻し、同じトランザクション内で
+   `event_groups` の `deleteTargetGroups` 削除、`event_source_key_aliases` の
+   `deleteAliases` 削除と `restoreAliases` 復元、`events` の `restoreMergedEvents`
+   復元および `sources` の `canceled_at = NULL, merged_into_event_id = NULL`
+   復元を行います。
+
+#### 再統合の扱い
+
+- **同一クラスタへの再実行**: 統合先が統合後のグループ・公演回を保っている限り、
+  元の定義ファイルのままで再実行しても RPC が `already_merged` を返して何も
+  書き換えません。統合後に統合先が変更された状態や、一部ソースだけ統合された
+  中途状態では RPC が自動補修せずエラーで停止します。
+- **既存の統合先へ新たな重複 Event を追加統合する場合**: 最新の DB 状態から
+  新しい定義ファイルを作り直し、dry-run → 確認 → apply を行います。
+- **統合先 A を別の統合先 B へさらに統合する場合（チェーン統合）**: A を
+  `sources` に、B を `target` に指定して最新の DB 状態で定義ファイルを作れば、
+  RPC が A 向けの既存別名（`event_source_key_aliases`）と
+  `merged_into_event_id = A` の Event を B へ自動付け替えします
+  （`repointedAliases` / `repointedMergedEvents` として記録されます）。
+- **一度 A へ統合した個別の統合元だけを B へ移し替える専用経路はありません。**
+  必要な場合は上記の巻き戻し可否確認を経て元へ戻した上で再統合するか、個別の
+  DB 対処として別途判断します。

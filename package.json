@@ -34,6 +34,7 @@
     "catalog:grant-creator": "node scripts/grant-catalog-creator.mjs",
     "calendar:register-target": "node scripts/register-google-calendar-target.mjs",
     "catalog:import": "node scripts/import-catalog-events.mjs",
+    "catalog:merge": "node scripts/merge-catalog-events.mjs",
     "tickets:import": "node scripts/import-ticket-opportunities.mjs",
     "holidays:update": "node scripts/update-japanese-holidays.mjs",
     "post-pr:converge": "node scripts/post-pr-convergence.mjs",
