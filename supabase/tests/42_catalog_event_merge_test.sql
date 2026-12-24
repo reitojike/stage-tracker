@@ -7,7 +7,7 @@
 
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(64);
+select plan(70);
 
 -- ---------------------------------------------------------------------------
 -- 1-8. Privilege boundary and function shape.
@@ -166,9 +166,11 @@ as $$
 $$;
 
 -- Cluster 1 (normal path). The target has one occurrence and group A. Source
--- S1a (schedule route) has no occurrence and group B. Source S1b shares the
--- target's start, adds 2026-12-30 (outside the target range), has a canceled
--- occurrence on 2026-12-31 that must not be copied, and groups A and C.
+-- S1a (schedule route) has no occurrence and group B. Source S1b (range
+-- 2026-12-29..31) shares the target's start, adds 2026-12-30 (outside the
+-- target range), has a canceled occurrence on 2026-12-31 that must not be
+-- copied, and groups A and C. The merged range is the union of the Event
+-- ranges, so it reaches 2026-12-31 although no active occurrence is there.
 select pg_temp.new_event(:'owner_id', 'skiyaki:merge.example:t1', 'T1 告知',
   '2026-12-29', '2026-12-29', array['merge-a'],
   array['2026-12-29T15:00:00+09:00']::timestamptz[]) as t1 \gset
@@ -221,8 +223,8 @@ select is(jsonb_array_length(:'c1_plan'::jsonb -> 'addedOccurrences'), 1,
 select is((:'c1_plan'::jsonb #>> '{addedOccurrences,0,startsAt}')::timestamptz,
   '2026-12-30T15:00:00+09:00'::timestamptz, 'plan copies the 2026-12-30 start');
 select is(:'c1_plan'::jsonb #> '{range,after}',
-  '{"startsOn": "2026-12-29", "endsOn": "2026-12-30"}'::jsonb,
-  'plan widens the target range to the copied occurrence');
+  '{"startsOn": "2026-12-29", "endsOn": "2026-12-31"}'::jsonb,
+  'plan widens the target range to the source range (beyond the copied occurrence)');
 select is((:'c1_plan'::jsonb ->> 'occurrenceCount')::integer, 2,
   'plan counts the target occurrences after the merge');
 select is(:'c1_plan'::jsonb -> 'repointedAliases',
@@ -378,7 +380,8 @@ select is(
 );
 select is(
   (select array[starts_on, ends_on] from public.events where id = :'t1'),
-  array['2026-12-29', '2026-12-30']::date[], 'the target range covers the copied occurrence'
+  array['2026-12-29', '2026-12-31']::date[],
+  'the target range covers the source range and the copied occurrence'
 );
 select is(
   (select array_agg(key order by key) from public.event_groups eg
@@ -580,6 +583,45 @@ select is(
     :'st', array[:'sctl']::uuid[], :'control_expected') ->> 'status',
   'already_merged', 'the control merge is idempotent with its original expectation'
 );
+
+-- ---------------------------------------------------------------------------
+-- 65-70. Range from Event ranges (EV-006, EV-027): sources without any
+-- occurrence still widen the target range. S3a covers 2026-12-29..31, S3b
+-- 2026-12-27, and the target only 2026-12-29 with one occurrence.
+call pg_temp.auth_as_admin();
+select pg_temp.new_event(:'owner_id', 'skiyaki:range:t', 'T range', '2026-12-29', '2026-12-29',
+  array['merge-a'], array['2026-12-29T18:00:00+09:00']::timestamptz[]) as rt \gset
+select pg_temp.new_event(:'owner_id', 'bitfan:range:s3a', 'S3a', '2026-12-29', '2026-12-31',
+  array['merge-a'], '{}'::timestamptz[]) as rs3a \gset
+select pg_temp.new_event(:'owner_id', 'tribe:range:s3b', 'S3b', '2026-12-27', '2026-12-27',
+  array['merge-a'], '{}'::timestamptz[]) as rs3b \gset
+select pg_temp.expected(:'rt', array[:'rs3a', :'rs3b']::uuid[])::text as range_expected \gset
+set local role service_role;
+select public.plan_catalog_event_merge(:'rt', array[:'rs3a', :'rs3b']::uuid[], :'range_expected')::text
+  as range_plan \gset
+select is(jsonb_array_length(:'range_plan'::jsonb -> 'addedOccurrences'), 0,
+  'sources without occurrences copy no occurrence');
+select is(:'range_plan'::jsonb #> '{range,after}',
+  '{"startsOn": "2026-12-27", "endsOn": "2026-12-31"}'::jsonb,
+  'plan range covers every source range without occurrences');
+select public.apply_catalog_event_merge(:'rt', array[:'rs3a', :'rs3b']::uuid[], :'range_expected', :'actor_id')::text
+  as range_apply \gset
+select is(:'range_apply'::jsonb #> '{rollback,targetRange}',
+  '{"startsOn": "2026-12-29", "endsOn": "2026-12-29"}'::jsonb,
+  'the rollback record keeps the target range before the merge');
+call pg_temp.auth_as_admin();
+select is(
+  (select array[starts_on, ends_on] from public.events where id = :'rt'),
+  array['2026-12-27', '2026-12-31']::date[],
+  'apply widens the target range to every source range');
+select is(
+  (select array_agg(starts_at order by starts_at) from public.event_occurrences where event_id = :'rt'),
+  array['2026-12-29T18:00:00+09:00']::timestamptz[],
+  'the target keeps only its own occurrence');
+set local role service_role;
+select is(
+  public.apply_catalog_event_merge(:'rt', array[:'rs3a', :'rs3b']::uuid[], :'range_expected', :'actor_id') ->> 'status',
+  'already_merged', 'the widened merge is idempotent with its original expectation');
 
 select * from finish();
 rollback;

@@ -17,7 +17,8 @@
 -- - The target keeps its rows. Source occurrences are not moved (EV-011): only
 --   active source occurrences whose start instant the target does not have are
 --   copied to the target as new rows, and the target range is widened to cover
---   them (EV-006).
+--   every source range and the copied starts (EV-006: a range is product data
+--   of its own, so source dates without an occurrence are kept).
 -- - Source groups are added to the target (union). genre stays the target's.
 -- - Each source is canceled and marked with merged_into_event_id = target
 --   (20261224030000_events_merged_into_event_id.sql). Its source_key, title and
@@ -441,7 +442,10 @@ begin
   end if;
 
   -- 3. Occurrences: active source starts the target does not have, one row
-  -- per instant (the first source in id order provides doors/ends).
+  -- per instant (the first source in id order provides doors/ends). The
+  -- result range covers the target range, every source range and the copied
+  -- starts: a range is product data of its own (EV-006), so a source date
+  -- without an occurrence must stay in the merged Event (EV-027).
   if exists (
     select 1
     from public.event_occurrences as occurrence
@@ -481,6 +485,11 @@ begin
       and occurrence.starts_at <> all(v_target_starts)
     order by occurrence.starts_at, occurrence.event_id, occurrence.id
   ) as added;
+
+  select least(v_starts_on, min(event.starts_on)), greatest(v_ends_on, max(event.ends_on))
+  into v_starts_on, v_ends_on
+  from public.events as event
+  where event.id = any(p_sources);
 
   -- 4. Groups: union, the target's are never removed.
   v_added_groups := (
