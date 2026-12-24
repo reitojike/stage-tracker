@@ -89,27 +89,23 @@ function retryMark(
   return isRetry ? { retry: true } : {};
 }
 /**
- * Reads the latest official import run of one source (manual or scheduled)
- * and, once it has finished, the number of candidates and held pages that
- * run produced. It reads staging rows only and never starts or alters a run.
+ * Both readers take the latest run from the `official_import_latest_runs`
+ * view (one row per source, ordered by `started_at desc, id desc`), so the
+ * import screen and the post-run poll agree on which run is the latest.
  */
-export async function loadLatestOfficialImportRunResult(
+const LATEST_RUN_COLUMNS =
+  "id, source_id, started_at, finished_at, status, failure_classification, failure_phase, failure_reason";
+
+/**
+ * Turns one source's latest run row into its result. A finished run also
+ * reads the number of candidates and held pages it produced.
+ */
+async function resolveRunResult(
   client: SupabaseClient<Database>,
   sourceId: ResultSourceId,
-): Promise<ReadResult<OfficialImportRunResult | null>> {
-  const runs = await runSupabaseSelect(
-    client
-      .from("official_import_runs")
-      .select(
-        "id, started_at, finished_at, status, failure_classification, failure_phase, failure_reason",
-      )
-      .eq("source_id", sourceId)
-      .order("started_at", { ascending: false })
-      .limit(1),
-  );
-  if (!runs.ok) return runs;
-  if (runs.value.length === 0) return ok(null);
-  const parsed = runRowSchema.safeParse(runs.value[0]);
+  row: unknown,
+): Promise<ReadResult<OfficialImportRunResult>> {
+  const parsed = runRowSchema.safeParse(row);
   if (!parsed.success) return err(readError("failure"));
   const run = parsed.data;
   const retry = retryMark(sourceId, run.id, run.started_at);
@@ -170,26 +166,72 @@ export async function loadLatestOfficialImportRunResult(
 }
 
 /**
- * Reads the latest run result of every listed source for the import screen.
- * Each source keeps its own state, so one unreadable source does not hide
- * the others. The screen calls this once instead of once per source.
+ * Reads the latest official import run of one source (manual or scheduled)
+ * and, once it has finished, the number of candidates and held pages that
+ * run produced. It reads staging rows only and never starts or alters a run.
+ */
+export async function loadLatestOfficialImportRunResult(
+  client: SupabaseClient<Database>,
+  sourceId: ResultSourceId,
+): Promise<ReadResult<OfficialImportRunResult | null>> {
+  const runs = await runSupabaseSelect(
+    client
+      .from("official_import_latest_runs")
+      .select(LATEST_RUN_COLUMNS)
+      .eq("source_id", sourceId),
+  );
+  if (!runs.ok) return runs;
+  if (runs.value.length === 0) return ok(null);
+  // The view holds at most one row per source; more means it is not the
+  // view this reader was written for, so nothing is shown as the latest.
+  if (runs.value.length > 1) return err(readError("failure"));
+  return resolveRunResult(client, sourceId, runs.value[0]);
+}
+
+/**
+ * Reads the latest run result of every listed source for the import screen
+ * with one query on the `official_import_latest_runs` view (Issue #1135),
+ * instead of one `official_import_runs` query per source. Only completed
+ * runs then add their candidate and held-page counts.
  *
- * The runs are still read per source here: PostgREST has no
- * `DISTINCT ON (source_id)`, and a single-query read needs a database view
- * that has to ship in its own migration PR ahead of this reader.
+ * When that one query fails, every listed source is unavailable: there is
+ * no per-source read left that could still succeed. Past the query, each
+ * source keeps its own state, so one malformed row or failed count hides no
+ * other source.
  */
 export async function loadLatestOfficialImportRunResults(
   client: SupabaseClient<Database>,
   sourceIds: readonly ResultSourceId[],
 ): Promise<ReadonlyMap<ResultSourceId, OfficialImportRunResultState>> {
+  if (sourceIds.length === 0) return new Map();
+  const runs = await runSupabaseSelect(
+    client
+      .from("official_import_latest_runs")
+      .select(LATEST_RUN_COLUMNS)
+      .in("source_id", [...sourceIds]),
+  );
+  const unavailable: OfficialImportRunResultState = { kind: "unavailable" };
+  if (!runs.ok) {
+    return new Map(sourceIds.map((sourceId) => [sourceId, unavailable]));
+  }
+  const rows = runs.value;
   const states = await Promise.all(
-    sourceIds.map(async (sourceId) => {
-      const result = await loadLatestOfficialImportRunResult(client, sourceId);
-      const state: OfficialImportRunResultState = result.ok
-        ? { kind: "loaded", run: result.value }
-        : { kind: "unavailable" };
-      return [sourceId, state] as const;
-    }),
+    sourceIds.map(
+      async (
+        sourceId,
+      ): Promise<[ResultSourceId, OfficialImportRunResultState]> => {
+        const sourceRows = rows.filter((row) => row.source_id === sourceId);
+        if (sourceRows.length === 0) {
+          return [sourceId, { kind: "loaded", run: null }];
+        }
+        if (sourceRows.length > 1) return [sourceId, unavailable];
+        const result = await resolveRunResult(client, sourceId, sourceRows[0]);
+        return [
+          sourceId,
+          result.ok ? { kind: "loaded", run: result.value } : unavailable,
+        ];
+      },
+    ),
   );
   return new Map(states);
 }
