@@ -10,9 +10,11 @@ import {
   buildMergeResultRecord,
   buildMergeRpcPayload,
   executeCatalogEventMerge,
+  executeCatalogEventMergeWithRecord,
   formatMergeReport,
   loadMergeDefinitionFile,
   parseMergeCatalogEventsArgs,
+  reserveRecordPath,
   validateMergeDefinition,
   writeMergeResultRecord,
 } from './catalogEventMerge.mjs';
@@ -762,6 +764,208 @@ describe('writeMergeResultRecord & buildMergeResultRecord', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('reserves record path exclusively before writing and rejects overwrite or reuse', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-reserve-'));
+    try {
+      const recordPath = path.join(dir, 'nested', 'merge-result.json');
+      const execution = {
+        ok: true,
+        mode: 'apply',
+        stoppedAtIndex: null,
+        error: null,
+        results: [
+          {
+            index: 0,
+            label: 'クラスタ1',
+            targetId: TARGET_1,
+            sourceIds: [SOURCE_1A],
+            status: 'applied',
+            error: null,
+            response: makeApplyResponse(TARGET_1, [SOURCE_1A]),
+          },
+        ],
+      };
+      const record = buildMergeResultRecord(execution, {
+        recordedAt: '2026-12-24T12:00:00.000Z',
+        remote: false,
+        definitionPath: './merge.json',
+        actorEmail: 'creator@example.com',
+        actorId: ACTOR_ID,
+      });
+
+      const reservation = reserveRecordPath(recordPath);
+      assert.equal(reservation.path, path.resolve(recordPath));
+      assert.equal(fs.existsSync(reservation.path), true);
+
+      // A concurrent reservation for the same path must fail without clobbering.
+      assert.throws(() => reserveRecordPath(recordPath), /already exists/);
+
+      const writtenPath = writeMergeResultRecord(reservation, record);
+      assert.equal(writtenPath, path.resolve(recordPath));
+
+      const parsed = JSON.parse(fs.readFileSync(writtenPath, 'utf8'));
+      assert.equal(parsed.ok, true);
+      assert.equal(parsed.mode, 'apply');
+      assert.deepEqual(parsed.clusters[0].response.rollback.deleteOccurrenceIds, [
+        '88888888-8888-4888-8888-888888888888',
+      ]);
+
+      // Neither reusing the reservation handle nor writing by path can overwrite.
+      assert.throws(() => writeMergeResultRecord(reservation, record), /already been written/);
+      assert.throws(() => writeMergeResultRecord(recordPath, record));
+      assert.throws(() => reserveRecordPath(recordPath), /already exists/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails before calling any RPC when record parent path is a regular file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-parent-file-'));
+    try {
+      const parentFile = path.join(dir, 'not-a-directory');
+      fs.writeFileSync(parentFile, 'regular file', 'utf8');
+      const directChildPath = path.join(parentFile, 'result.json');
+      const nestedChildPath = path.join(parentFile, 'sub', 'result.json');
+
+      assert.throws(() => assertRecordPathAvailable(directChildPath), /not a directory/);
+      assert.throws(() => assertRecordPathAvailable(nestedChildPath), /not a directory/);
+      assert.throws(() => reserveRecordPath(directChildPath), /Cannot create parent directory/);
+      assert.throws(() => reserveRecordPath(nestedChildPath), /Cannot create parent directory/);
+
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const rpcCalls = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          rpcCalls.push({ fn, params });
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      await assert.rejects(
+        () =>
+          executeCatalogEventMergeWithRecord(fakeAdmin, validated.definition, {
+            apply: true,
+            actorId: ACTOR_ID,
+            recordPath: directChildPath,
+            actorEmail: 'creator@example.com',
+            definitionPath: './merge.json',
+          }),
+        /Cannot create parent directory/,
+      );
+      assert.equal(rpcCalls.length, 0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('executeCatalogEventMergeWithRecord rejects existing record path before calling RPC', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-existing-record-'));
+    try {
+      const existingPath = path.join(dir, 'existing.json');
+      fs.writeFileSync(existingPath, '{"preserved":true}\n', 'utf8');
+
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const rpcCalls = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          rpcCalls.push({ fn, params });
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      await assert.rejects(
+        () =>
+          executeCatalogEventMergeWithRecord(fakeAdmin, validated.definition, {
+            apply: true,
+            actorId: ACTOR_ID,
+            recordPath: existingPath,
+            actorEmail: 'creator@example.com',
+            definitionPath: './merge.json',
+          }),
+        /already exists/,
+      );
+      assert.equal(rpcCalls.length, 0);
+      assert.equal(fs.readFileSync(existingPath, 'utf8'), '{"preserved":true}\n');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('executeCatalogEventMergeWithRecord reserves, applies, and persists rollback record end-to-end', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-e2e-record-'));
+    try {
+      const recordPath = path.join(dir, 'out', 'apply-record.json');
+      const validated = validateMergeDefinition(makeValidDefinition());
+      assert.equal(validated.ok, true);
+
+      const rpcCalls = [];
+      const fakeAdmin = {
+        async rpc(fn, params) {
+          // Confirm the record file is already reserved on disk before RPC runs.
+          assert.equal(fs.existsSync(recordPath), true);
+          rpcCalls.push({ fn, params });
+          return { data: makeApplyResponse(params.p_target, params.p_sources), error: null };
+        },
+      };
+
+      const { execution, writtenRecordPath } = await executeCatalogEventMergeWithRecord(
+        fakeAdmin,
+        validated.definition,
+        {
+          apply: true,
+          actorId: ACTOR_ID,
+          recordPath,
+          actorEmail: 'creator@example.com',
+          definitionPath: './merge.json',
+          recordedAt: '2026-12-24T12:00:00.000Z',
+        },
+      );
+
+      assert.equal(execution.ok, true);
+      assert.equal(rpcCalls.length, 2);
+      assert.ok(rpcCalls.every((c) => c.fn === 'apply_catalog_event_merge'));
+      assert.equal(writtenRecordPath, path.resolve(recordPath));
+
+      const saved = JSON.parse(fs.readFileSync(writtenRecordPath, 'utf8'));
+      assert.equal(saved.ok, true);
+      assert.equal(saved.mode, 'apply');
+      assert.equal(saved.summary.applied, 2);
+      assert.deepEqual(saved.clusters[0].response.rollback.deleteOccurrenceIds, [
+        '88888888-8888-4888-8888-888888888888',
+      ]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('executeCatalogEventMergeWithRecord leaves dry-run without recordPath untouched', async () => {
+    const validated = validateMergeDefinition(makeValidDefinition());
+    assert.equal(validated.ok, true);
+
+    const rpcCalls = [];
+    const fakeAdmin = {
+      async rpc(fn, params) {
+        rpcCalls.push(fn);
+        return { data: makePlanResponse(params.p_target, params.p_sources), error: null };
+      },
+    };
+
+    const { execution, writtenRecordPath } = await executeCatalogEventMergeWithRecord(
+      fakeAdmin,
+      validated.definition,
+      { apply: false, recordPath: null },
+    );
+
+    assert.equal(execution.ok, true);
+    assert.equal(execution.mode, 'dry-run');
+    assert.equal(writtenRecordPath, null);
+    assert.deepEqual(rpcCalls, ['plan_catalog_event_merge', 'plan_catalog_event_merge']);
+  });
 });
 
 describe('CLI --remote safety guard', () => {
@@ -805,6 +1009,42 @@ describe('CLI --remote safety guard', () => {
       });
       assert.notEqual(run.status, 0);
       assert.match(run.stderr, /Invalid merge definition/);
+      assert.doesNotMatch(run.stderr, /STAGE_TRACKER_REMOTE_SUPABASE_URL/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails before checking remote env vars when --record parent path is a regular file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-cli-parent-file-'));
+    try {
+      const defPath = path.join(dir, 'merge.json');
+      fs.writeFileSync(defPath, JSON.stringify(makeValidDefinition()), 'utf8');
+      const parentFile = path.join(dir, 'not-a-dir');
+      fs.writeFileSync(parentFile, 'regular file', 'utf8');
+      const recordPath = path.join(parentFile, 'result.json');
+
+      const cleanEnv = { ...process.env };
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SUPABASE_URL;
+      delete cleanEnv.STAGE_TRACKER_REMOTE_SERVICE_ROLE_KEY;
+
+      const scriptPath = path.resolve(import.meta.dirname, '..', 'merge-catalog-events.mjs');
+      const run = spawnSync(
+        process.execPath,
+        [
+          scriptPath,
+          defPath,
+          '--apply',
+          '--actor',
+          'creator@example.com',
+          '--record',
+          recordPath,
+          '--remote',
+        ],
+        { encoding: 'utf8', env: cleanEnv },
+      );
+      assert.notEqual(run.status, 0);
+      assert.match(run.stderr, /not a directory/);
       assert.doesNotMatch(run.stderr, /STAGE_TRACKER_REMOTE_SUPABASE_URL/);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

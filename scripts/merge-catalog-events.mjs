@@ -1,12 +1,10 @@
 import { resolveAdminTarget } from './lib/adminTarget.mjs';
 import {
   assertRecordPathAvailable,
-  buildMergeResultRecord,
-  executeCatalogEventMerge,
+  executeCatalogEventMergeWithRecord,
   formatMergeReport,
   loadMergeDefinitionFile,
   parseMergeCatalogEventsArgs,
-  writeMergeResultRecord,
 } from './lib/catalogEventMerge.mjs';
 import { findUserByEmail } from './lib/findUserByEmail.mjs';
 
@@ -61,36 +59,33 @@ if (request.actorEmail !== null) {
   }
 }
 
-const execution = await executeCatalogEventMerge(admin, loaded.definition, {
-  apply: request.apply,
-  actorId: actor?.id ?? null,
-});
-
-console.log(
-  formatMergeReport(execution, {
-    remote: request.remote,
-    actorEmail: request.actorEmail,
-    definitionPath: request.definitionPath,
-  }),
-);
-
-if (request.recordPath !== null) {
-  const record = buildMergeResultRecord(execution, {
-    remote: request.remote,
-    definitionPath: request.definitionPath,
-    actorEmail: request.actorEmail,
+let result;
+try {
+  result = await executeCatalogEventMergeWithRecord(admin, loaded.definition, {
+    apply: request.apply,
     actorId: actor?.id ?? null,
+    recordPath: request.recordPath,
+    remote: request.remote,
+    definitionPath: request.definitionPath,
+    actorEmail: request.actorEmail,
+    onExecution(execution) {
+      console.log(
+        formatMergeReport(execution, {
+          remote: request.remote,
+          actorEmail: request.actorEmail,
+          definitionPath: request.definitionPath,
+        }),
+      );
+    },
   });
-  try {
-    const writtenPath = writeMergeResultRecord(request.recordPath, record);
-    console.log(`\nResult record written to: ${writtenPath}`);
-  } catch (error) {
-    fail(
-      `Failed to write result record: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
 }
 
-if (!execution.ok) {
+if (result.writtenRecordPath !== null) {
+  console.log(`\nResult record written to: ${result.writtenRecordPath}`);
+}
+
+if (!result.execution.ok) {
   process.exitCode = 1;
 }

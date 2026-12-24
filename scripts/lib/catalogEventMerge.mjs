@@ -799,30 +799,196 @@ export function buildMergeResultRecord(execution, metadata = {}) {
   };
 }
 
-/**
- * Fails fast if the chosen result record path already exists, preventing an
- * operator from overwriting a previous apply's rollback record.
- */
-export function assertRecordPathAvailable(recordPath) {
-  const resolved = path.resolve(recordPath);
-  if (fs.existsSync(resolved)) {
-    throw new Error(
-      `Result record file already exists: ${resolved}. Choose a new path so a previous rollback record is not overwritten.`,
-    );
-  }
-  return resolved;
+const RECORD_RESERVATIONS = new WeakMap();
+
+function alreadyExistsError(resolved) {
+  return new Error(
+    `Result record file already exists: ${resolved}. Choose a new path so a previous rollback record is not overwritten.`,
+  );
 }
 
 /**
- * Writes the merge result record as formatted JSON without overwriting an
- * existing file.
+ * Fails fast if the chosen result record path already exists or cannot reside
+ * under an existing ancestor (for example, a parent path component is a regular
+ * file), without creating files or directories yet.
  */
-export function writeMergeResultRecord(recordPath, record) {
+export function assertRecordPathAvailable(recordPath) {
   const resolved = path.resolve(recordPath);
+  try {
+    fs.lstatSync(resolved);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      return resolved;
+    }
+    if (error && error.code === 'ENOTDIR') {
+      throw new Error(
+        `Cannot create result record at ${resolved}: a parent path component is not a directory.`,
+        { cause: error },
+      );
+    }
+    throw new Error(
+      `Cannot access result record path ${resolved}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  throw alreadyExistsError(resolved);
+}
+
+/**
+ * Exclusively creates and reserves the result record file on disk (creating
+ * missing parent directories first) so any path, parent-type, collision, or
+ * permission failure happens before apply RPCs run.
+ *
+ * Returns an opaque reservation handle to pass to `writeMergeResultRecord` (or
+ * `releaseReservedRecordPath` if execution aborts before writing).
+ */
+export function reserveRecordPath(recordPath) {
+  const resolved = path.resolve(recordPath);
+  const parentDir = path.dirname(resolved);
+  try {
+    fs.mkdirSync(parentDir, { recursive: true });
+  } catch (error) {
+    throw new Error(
+      `Cannot create parent directory for result record (${parentDir}): ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+
+  let fd;
+  try {
+    fd = fs.openSync(resolved, 'wx');
+  } catch (error) {
+    if (error && error.code === 'EEXIST') {
+      throw alreadyExistsError(resolved);
+    }
+    throw new Error(
+      `Cannot create result record file at ${resolved}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+
+  const reservation = Object.freeze({ path: resolved });
+  RECORD_RESERVATIONS.set(reservation, { path: resolved, fd, used: false });
+  return reservation;
+}
+
+/**
+ * Closes and removes an unused reserved result record file (e.g., if an
+ * unexpected error occurs before writing the record).
+ */
+export function releaseReservedRecordPath(reservation) {
+  const state = RECORD_RESERVATIONS.get(reservation);
+  if (!state || state.used) {
+    return;
+  }
+  state.used = true;
+  try {
+    fs.closeSync(state.fd);
+  } catch {
+    // Ignore close errors during cleanup.
+  }
+  try {
+    fs.unlinkSync(state.path);
+  } catch {
+    // Ignore unlink errors during cleanup.
+  }
+}
+
+/**
+ * Writes the merge result record as formatted JSON. Accepts either a
+ * reservation handle returned by `reserveRecordPath` (writing through the
+ * exclusively opened file descriptor) or a file path string (opened with `wx`
+ * so an existing file is never overwritten).
+ */
+export function writeMergeResultRecord(recordPathOrReservation, record) {
+  const state =
+    recordPathOrReservation !== null && typeof recordPathOrReservation === 'object'
+      ? RECORD_RESERVATIONS.get(recordPathOrReservation)
+      : undefined;
+
+  if (state !== undefined) {
+    if (state.used) {
+      throw new Error(
+        `Result record reservation has already been written or released: ${state.path}`,
+      );
+    }
+    state.used = true;
+    try {
+      const content = `${JSON.stringify(record, null, 2)}\n`;
+      fs.writeFileSync(state.fd, content, { encoding: 'utf8' });
+    } finally {
+      fs.closeSync(state.fd);
+    }
+    return state.path;
+  }
+
+  const resolved = path.resolve(recordPathOrReservation);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
   fs.writeFileSync(resolved, `${JSON.stringify(record, null, 2)}\n`, {
     encoding: 'utf8',
     flag: 'wx',
   });
   return resolved;
+}
+
+/**
+ * Reserves the result record file (when `recordPath` is provided) before
+ * executing any merge RPCs, runs the merge (dry-run or apply), and writes the
+ * result record to the reserved file.
+ *
+ * If the result record path cannot be created/reserved, no RPC is called.
+ */
+export async function executeCatalogEventMergeWithRecord(admin, definition, options = {}) {
+  const {
+    apply = false,
+    actorId = null,
+    recordPath = null,
+    remote = false,
+    definitionPath = null,
+    actorEmail = null,
+    recordedAt,
+    onExecution = null,
+  } = options;
+
+  const reservation = recordPath !== null ? reserveRecordPath(recordPath) : null;
+
+  let execution;
+  try {
+    execution = await executeCatalogEventMerge(admin, definition, { apply, actorId });
+  } catch (error) {
+    if (reservation !== null) {
+      releaseReservedRecordPath(reservation);
+    }
+    throw error;
+  }
+
+  let writtenRecordPath = null;
+  let writeError = null;
+  if (reservation !== null) {
+    const record = buildMergeResultRecord(execution, {
+      recordedAt,
+      remote,
+      definitionPath,
+      actorEmail,
+      actorId,
+    });
+    try {
+      writtenRecordPath = writeMergeResultRecord(reservation, record);
+    } catch (error) {
+      writeError = new Error(
+        `Failed to write result record: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+  }
+
+  if (typeof onExecution === 'function') {
+    onExecution(execution);
+  }
+
+  if (writeError !== null) {
+    throw writeError;
+  }
+
+  return { execution, writtenRecordPath };
 }
