@@ -2,7 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { env } from "@/env";
-import { dueScheduledSourceSlots } from "@/workflows/official-import/schedule";
+import {
+  dueScheduledSourceSlots,
+  toScheduledShadowSources,
+  weeklyRetryLookup,
+} from "@/workflows/official-import/schedule";
 import { officialImportScheduledShadowWorkflow } from "@/workflows/official-import/scheduled-shadow-workflow";
 import { listScheduledShadowSources } from "@/workflows/official-import/source-registry";
 
@@ -37,20 +41,25 @@ export async function GET(request: Request): Promise<NextResponse> {
       { status: 401, headers: NO_STORE },
     );
 
-  const slots = dueScheduledSourceSlots(
-    listScheduledShadowSources(),
-    new Date(),
-  );
-  if (slots.length === 0)
+  const sources = listScheduledShadowSources();
+  const now = new Date();
+  const slots = dueScheduledSourceSlots(sources, now);
+  // The Tokyo Sunday slot may add the one weekly retry. The Saturday run read
+  // needs the privileged client, so the Workflow resolves it in a step.
+  const weeklyRetryCheck =
+    weeklyRetryLookup(sources, now) === null
+      ? null
+      : { clock: now.toISOString() };
+  if (slots.length === 0 && weeklyRetryCheck === null)
     return new NextResponse(null, { status: 204, headers: NO_STORE });
 
   try {
-    await start(officialImportScheduledShadowWorkflow, [
-      slots.map(({ source, tokyoDate }) => ({
-        sourceId: source.id,
-        tokyoDate,
-      })),
-    ]);
+    await start(
+      officialImportScheduledShadowWorkflow,
+      weeklyRetryCheck === null
+        ? [toScheduledShadowSources(slots)]
+        : [toScheduledShadowSources(slots), weeklyRetryCheck],
+    );
   } catch {
     console.error("Official import Cron could not start scheduled sources", {
       scheduled: slots.length,
@@ -61,7 +70,10 @@ export async function GET(request: Request): Promise<NextResponse> {
     );
   }
   return NextResponse.json(
-    { started: slots.length },
+    {
+      started: slots.length,
+      ...(weeklyRetryCheck === null ? {} : { weeklyRetryCheck: true }),
+    },
     { status: 202, headers: NO_STORE },
   );
 }

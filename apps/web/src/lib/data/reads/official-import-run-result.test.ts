@@ -3,6 +3,10 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import type { Database } from "@/lib/data/database.types";
 import { server } from "@/test/msw/server";
+import {
+  deriveOfficialImportScheduledRetryRunId,
+  deriveOfficialImportScheduledRunId,
+} from "@/workflows/official-import/run-identity";
 import { loadLatestOfficialImportRunResult } from "./official-import-run-result";
 
 vi.mock("server-only", () => ({}));
@@ -93,6 +97,98 @@ describe("latest official import run result", () => {
       });
     },
   );
+
+  describe("weekly next-day retry runs (Issue #1136)", () => {
+    const sourceId = "event.kabuki-bito.schedule";
+    // 2026-10-17T22:00Z is the Tokyo Sunday 2026-10-18 07:00 slot.
+    const retryId = deriveOfficialImportScheduledRetryRunId(
+      sourceId,
+      "2026-10-18",
+    );
+
+    function serveRun(row: Record<string, unknown>) {
+      server.use(
+        http.get(`${REST_URL}/official_import_runs`, () =>
+          HttpResponse.json([runRow(row)]),
+        ),
+        http.head(
+          `${REST_URL}/official_import_candidates`,
+          () =>
+            new HttpResponse(null, {
+              status: 200,
+              headers: { "Content-Range": "*/0" },
+            }),
+        ),
+        http.head(
+          `${REST_URL}/official_import_held_pages`,
+          () =>
+            new HttpResponse(null, {
+              status: 200,
+              headers: { "Content-Range": "*/0" },
+            }),
+        ),
+      );
+    }
+
+    it.each([
+      ["completed", {}],
+      ["running", { status: "running", finished_at: null }],
+      [
+        "failed",
+        {
+          status: "failed",
+          failure_classification: "source_fetch",
+          failure_phase: "acquisition",
+          failure_reason: "source_fetch",
+        },
+      ],
+    ] as const)("marks a %s retry run as the retry", async (status, row) => {
+      serveRun({
+        id: retryId,
+        started_at: "2026-10-17T22:00:01+00:00",
+        ...row,
+      });
+      const result = await loadLatestOfficialImportRunResult(
+        client(),
+        sourceId,
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        value: { runId: retryId, status, retry: true },
+      });
+    });
+
+    it("still marks a retry run whose delivery started on the next Tokyo day", async () => {
+      serveRun({ id: retryId, started_at: "2026-10-18T16:00:00+00:00" });
+      const result = await loadLatestOfficialImportRunResult(
+        client(),
+        sourceId,
+      );
+      expect(result).toMatchObject({ ok: true, value: { retry: true } });
+    });
+
+    it("does not mark the normal slot run or another source's retry identity", async () => {
+      serveRun({
+        id: deriveOfficialImportScheduledRunId(sourceId, "2026-10-18"),
+        started_at: "2026-10-17T22:00:01+00:00",
+      });
+      const normal = await loadLatestOfficialImportRunResult(
+        client(),
+        sourceId,
+      );
+      expect(normal.ok && normal.value).not.toHaveProperty("retry");
+
+      serveRun({
+        id: deriveOfficialImportScheduledRetryRunId(
+          "ticket.shochiku.schedule",
+          "2026-10-18",
+        ),
+        started_at: "2026-10-17T22:00:01+00:00",
+      });
+      const other = await loadLatestOfficialImportRunResult(client(), sourceId);
+      expect(other.ok && other.value).not.toHaveProperty("retry");
+    });
+  });
 
   it("keeps a completed run without candidates distinct from a failure", async () => {
     server.use(

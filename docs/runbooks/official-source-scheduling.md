@@ -34,6 +34,16 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
   identityを使います。databaseはsourceごとに稼働中のattempt leaseを1つだけ許可し、完了runから変化のないcandidateを抑止します。activeなWorkflow
   stepはacquiringとplanningの間、自身のleaseを更新します。candidate commit、failure、releaseの前に更新を停止して完了させ、遅れて届いた更新が
   release済みattemptを取り戻せないようにします。更新に失敗したら追加heartbeatを止め、まだ所有中のleaseを条件付きでreleaseしてからretryします。
+- 一時的な失敗（`source_fetch`、`provider_unavailable`）はWorkflow stepの範囲でretryします（既定で計4回）。最後のattemptでも一時的な失敗のときは、
+  leaseをreleaseせず`failure_classification`をその一時的な分類にしてrunを`failed`で確定します（#1136）。stepが諦めた後に、解放済みの
+  `running`が残らないようにするためです。解放済み・期限切れの`running`が残るのは、Workflow自体の停止や失敗記録RPCの失敗などの異常時だけです。
+- 週次sourceの翌日1回だけの再試行（#1136）: Asia/Tokyoの日曜slotでは、`fetchCadenceHint: "weekly"`のsourceについて、その前日（土曜JST）に
+  開始した最新run（定期・手動を問わない）を読みます（Cron routeは特権clientを使わず、読み取りは起動したWorkflowのstepで行います）。そのrunが`failed`で分類が`source_fetch`または`provider_unavailable`のときだけ、
+  日曜slotでも1回だけdueとし、通常slotとは別の再試行専用のdurable run identity（日曜の日付から導出）で実行します。構造上の失敗
+  （`source_parse`、`validation`）と、step retryの対象外で既に確定扱いの`unexpected`は再試行しません。土曜のrunが完了・実行中・未実行の
+  場合も再試行しません。判定は土曜のrunだけを見るため、日曜の再試行runが失敗しても月曜以降に再試行はしません。日次sourceには適用しません。
+  土曜runの読み取りに失敗した場合は再試行だけを見送り、他のdue sourceは通常どおり開始します。週次sourceへのアクセス頻度は
+  「週1回＋一時的な失敗のときに最大1回」を前提に確認してください。
 - 初期rolloutの優先順（2026-09-23）はKabuki Eventを最初に週次運用することです。adapterはscan対象をplay page 30件に制限し、batch間に
   pauseを入れながら一度に最大2件取得します。indexが上限を超えた場合、黙って切り詰めずfail closedとします。
   2026-09-24のread-only canaryではteaserの重複、月だけ示された将来listing、detailごとに異なるscheduleが見つかりました。日付ごとの明示的な
@@ -128,7 +138,7 @@ Kabukiをmanual Production shadow checkする場合、designated catalog creator
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
 手動取得のある14 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
 `ticket.takarazuka.revue-general-sale`、`ticket.takarazuka-friends.schedule-pdf`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`、`event.kyurushite.schedule`、`event.chumtoto.schedule`、`ticket.vpass.takarazuka-east`、`ticket.vpass.takarazuka-west`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
-完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
+週次sourceの翌日の再試行runであれば状態の後ろに「（再試行）」、完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
 自動更新します。直近のrunが失敗した取得元の数は**取得の状況**タブ名に「失敗 N」として示します。歌舞伎とチケット販売情報の保留ページreportは、それぞれの取得元の行の中に表示します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
 MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の行は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで

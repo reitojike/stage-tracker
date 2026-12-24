@@ -361,6 +361,34 @@ describe("latest run result", () => {
     expect(screen.getByRole("status")).not.toHaveTextContent("変更なし");
   });
 
+  it("labels the weekly next-day retry run in every state (Issue #1136)", () => {
+    const states: [OfficialImportRunResult, string][] = [
+      [{ ...runningRun(NEW_RUN_ID), retry: true }, "実行中（再試行）・"],
+      [
+        { ...failedRun(NEW_RUN_ID), retry: true },
+        "取得できませんでした（再試行）・",
+      ],
+      [{ ...completedRun(), retry: true }, "完了（再試行）・"],
+    ];
+    for (const [run, label] of states) {
+      const { unmount } = render(
+        <KabukiManualShadowRun
+          {...defaultProps}
+          initialResult={{ kind: "loaded", run }}
+        />,
+      );
+      expect(runSummary()).toHaveTextContent(label);
+      unmount();
+    }
+    render(
+      <KabukiManualShadowRun
+        {...defaultProps}
+        initialResult={{ kind: "loaded", run: completedRun() }}
+      />,
+    );
+    expect(runSummary()).not.toHaveTextContent("再試行");
+  });
+
   it("reports an unreadable latest run instead of claiming no history", () => {
     render(
       <KabukiManualShadowRun

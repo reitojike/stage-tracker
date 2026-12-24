@@ -94,6 +94,8 @@ function RunResultSummary({
     );
   }
   const startedAt = formatDateTime(run.startedAt);
+  // The one next-day retry of a weekly source after a transient failure.
+  const retry = run.retry === true ? "（再試行）" : "";
   if (run.status === "running") {
     return (
       <div
@@ -101,7 +103,7 @@ function RunResultSummary({
         data-testid="official-import-run-result"
       >
         <p role="status" className="text-label text-muted-foreground">
-          実行中・{startedAt}
+          実行中{retry}・{startedAt}
         </p>
         <p className="text-label text-text-tertiary">
           完了すると自動で結果を表示します。
@@ -116,7 +118,7 @@ function RunResultSummary({
         data-testid="official-import-run-result"
       >
         <p role="alert" className="text-label font-bold text-destructive">
-          取得できませんでした・{startedAt}
+          取得できませんでした{retry}・{startedAt}
         </p>
         <p className="text-label text-text-tertiary">
           {run.failureReason === null
@@ -139,7 +141,9 @@ function RunResultSummary({
       className="flex flex-col gap-2xs"
       data-testid="official-import-run-result"
     >
-      <p className="text-label text-muted-foreground">完了・{startedAt}</p>
+      <p className="text-label text-muted-foreground">
+        完了{retry}・{startedAt}
+      </p>
       <p role="status" className="text-label text-muted-foreground">
         {run.candidateCount === 0
           ? "新しい候補はありません（変更なし）"
