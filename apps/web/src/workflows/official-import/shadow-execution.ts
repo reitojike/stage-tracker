@@ -218,7 +218,8 @@ function classifyFailure(error: unknown): RunFailureClassification {
   return "unexpected";
 }
 
-function isTransientFailure(
+/** Failures that may pass on a later attempt; the rest are terminal at once. */
+export function isTransientFailure(
   classification: RunFailureClassification,
 ): classification is "source_fetch" | "provider_unavailable" {
   return (
@@ -260,6 +261,12 @@ export async function executeOfficialImportShadowRun(
   planner: OfficialImportCandidatePlanner,
   repository: OfficialImportStagingRepository,
   leaseHeartbeatIntervalMs = OFFICIAL_IMPORT_LEASE_HEARTBEAT_MS,
+  /**
+   * The Workflow will not run this step again. A transient failure is then
+   * recorded as the run's terminal failure instead of releasing the lease,
+   * so the run does not stay `running` after the step gives up.
+   */
+  finalAttempt = false,
 ): Promise<ShadowRunResult> {
   const preparation = await repository.prepareRun(
     runId,
@@ -554,7 +561,11 @@ export async function executeOfficialImportShadowRun(
       source.extractor === "bitfan_schedules" &&
       phase === "acquisition" &&
       failureClassification === "source_fetch";
-    if (!terminalBitfanFetch && isTransientFailure(failureClassification)) {
+    if (
+      !terminalBitfanFetch &&
+      !finalAttempt &&
+      isTransientFailure(failureClassification)
+    ) {
       await repository.releaseRun(runId, source.id, attemptToken);
       throw new OfficialImportAttemptRetryError(failureClassification);
     }

@@ -42,6 +42,8 @@ interface RunResultBase {
   readonly sourceId: ResultSourceId;
   readonly runId: string;
   readonly startedAt: string;
+  /** The one next-day retry of a weekly source; absent on every other run. */
+  readonly retry?: true;
 }
 
 export type OfficialImportRunResult =
