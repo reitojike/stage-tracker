@@ -1,6 +1,10 @@
 import "server-only";
 import { Pool } from "pg";
 import { env } from "@/env";
+import { classifyCatalogApiError } from "@/lib/catalog-api/error-classification";
+
+export const CATALOG_API_STATEMENT_TIMEOUT_MS = 5_000;
+export const CATALOG_API_QUERY_TIMEOUT_MS = 6_000;
 
 export interface CatalogApiQueryResult {
   readonly rows: readonly unknown[];
@@ -20,6 +24,13 @@ interface CachedPool {
 
 let cachedPool: CachedPool | null = null;
 
+function logCatalogApiPoolError(error: unknown): void {
+  console.error(
+    "Catalog API v1 database pool error",
+    classifyCatalogApiError(error),
+  );
+}
+
 function getOrCreatePool(connectionString: string): Pool {
   if (cachedPool !== null && cachedPool.connectionString === connectionString) {
     return cachedPool.pool;
@@ -29,7 +40,12 @@ function getOrCreatePool(connectionString: string): Pool {
     max: 3,
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 5_000,
+    statement_timeout: CATALOG_API_STATEMENT_TIMEOUT_MS,
+    query_timeout: CATALOG_API_QUERY_TIMEOUT_MS,
     allowExitOnIdle: true,
+  });
+  pool.on("error", (error) => {
+    logCatalogApiPoolError(error);
   });
   cachedPool = { connectionString, pool };
   return pool;
