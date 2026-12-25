@@ -39,6 +39,7 @@ import {
   CatalogSourceCheckDetails,
 } from "@/app/_components/CatalogFreshness";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { RegisterCalendarButton } from "./_components/RegisterCalendarButton";
 import { OccurrenceFocusCue } from "./_components/OccurrenceFocusCue";
 import { ScrollToFocusedOccurrence } from "./_components/ScrollToFocusedOccurrence";
 import {
@@ -412,6 +413,7 @@ export default async function EventDetailPage({
                           .join(" / ")}
                       </p>
                     ) : null}
+                    <RegisterCalendarButton occurrenceId={occurrence.id} />
                   </ListRow>
                 </li>
               );

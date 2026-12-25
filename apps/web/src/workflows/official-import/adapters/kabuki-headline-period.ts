@@ -104,6 +104,48 @@ export function parseKabukiBaseTimes(base: string): readonly Part[] {
   return parts;
 }
 
+/**
+ * Headline-only base parser that also recognizes observed parts whose opening
+ * time is explicitly unpublished ("決定次第お知らせいたします") alongside at
+ * least one published part. Calendar pages continue to use parseKabukiBaseTimes.
+ */
+function parseKabukiHeadlineBaseTimes(base: string): {
+  readonly parts: readonly Part[];
+  readonly undecidedParts: readonly string[];
+} {
+  const partPattern =
+    /([昼夜朝]の部|第(?:[一二三四五六]|[1-6])部)\s*(?:((?:午前|午後)\s*\d{1,2}時(?:\s*\d{1,2}分)?)\s*[～〜]|(決定次第お知らせいたします。?))/gu;
+  const matches = [...base.matchAll(partPattern)];
+  if (matches.length === 0) {
+    return { parts: parseKabukiBaseTimes(base), undecidedParts: [] };
+  }
+  if (base.replace(partPattern, "").replace(/[／/\s]/gu, "") !== "")
+    throw new SourceParseFailure();
+  const parts: Part[] = [];
+  const undecidedParts: string[] = [];
+  const seenNames = new Set<string>();
+  for (const match of matches) {
+    const name = match[1];
+    if (name === undefined || seenNames.has(name))
+      throw new SourceParseFailure();
+    seenNames.add(name);
+    if (match[2] !== undefined) {
+      parts.push({ name, clock: parseStrictJapaneseClock(match[2]) });
+    } else if (match[3] !== undefined) {
+      undecidedParts.push(name);
+    } else {
+      throw new SourceParseFailure();
+    }
+  }
+  if (
+    parts.length === 0 ||
+    new Set(parts.map((part) => `${part.clock.hour}:${part.clock.minute}`))
+      .size !== parts.length
+  )
+    throw new SourceParseFailure();
+  return { parts, undecidedParts };
+}
+
 /** Full-width "HH：MM" label a verified calendar uses as an unnamed column. */
 export function kabukiClockLabel(clock: Clock): string {
   return `${String(clock.hour).padStart(2, "0")}：${String(clock.minute).padStart(2, "0")}`;
@@ -170,6 +212,38 @@ export function validateApproximateClosingTimes(
   return closingTimes;
 }
 
+export function validateDailyApproximateClosingTimes(
+  note: string,
+  part: Part,
+  startsOn: string,
+  endsOn: string,
+): ReadonlyMap<string, Clock> {
+  const dates = enumerateDates(startsOn, endsOn);
+  const pattern =
+    /(\d{1,2})日(?:[（(]([^）)]+)[）)])?\s*((?:午前|午後)\s*\d{1,2}時(?:\s*\d{1,2}分)?)頃/gu;
+  const matches = [...note.matchAll(pattern)];
+  if (
+    matches.length !== dates.length ||
+    note.replace(pattern, "").replace(/[／/、，\s]/gu, "") !== ""
+  )
+    throw new SourceParseFailure();
+  const closingTimes = new Map<string, Clock>();
+  for (const match of matches) {
+    const date = dateForDayInRange(Number(match[1]), startsOn, endsOn);
+    if (match[2] !== undefined) validateKabukiWeekdayAnnotation(date, match[2]);
+    const clock = parseStrictJapaneseClock(match[3] ?? "");
+    if (
+      closingTimes.has(date) ||
+      clock.hour * 60 + clock.minute <= part.clock.hour * 60 + part.clock.minute
+    )
+      throw new SourceParseFailure();
+    closingTimes.set(date, clock);
+  }
+  if (dates.some((date) => !closingTimes.has(date)))
+    throw new SourceParseFailure();
+  return closingTimes;
+}
+
 // Trailing ※ notices are accepted only in these observed, non-scheduling
 // shapes. Each one names parts (and a date) that are cross-checked against the
 // parsed schedule below; any other trailing notice still fails closed.
@@ -194,6 +268,7 @@ export function parseKabukiHeadlinePeriod(
   endsOn: string,
   timetable: string,
   onParts?: (parts: readonly KabukiHeadlinePart[]) => void,
+  onUndecidedParts?: (partNames: readonly string[]) => void,
 ): readonly { startsAt: string; endsAt: string | null }[] {
   if (/現地時間/u.test(timetable)) throw new SourceParseFailure();
   const text = timetable.trim();
@@ -243,13 +318,26 @@ export function parseKabukiHeadlinePeriod(
     break;
   }
   const markers = [...schedule.matchAll(/[【〖](休演|貸切)[】〗]/gu)];
-  const parts = parseKabukiBaseTimes(
+  const { parts, undecidedParts } = parseKabukiHeadlineBaseTimes(
     schedule.slice(0, markers[0]?.index ?? schedule.length),
   );
+  if (closingNote !== null && undecidedParts.length > 0)
+    throw new SourceParseFailure();
+  const singleUnlabeledPart =
+    parts.length === 1 && parts[0]?.name === "単独" ? parts[0] : null;
   const closingTimes =
-    closingNote === null
+    closingNote === null || singleUnlabeledPart !== null
       ? null
       : validateApproximateClosingTimes(closingNote[1] ?? "", parts);
+  const dailyClosingTimes =
+    closingNote === null || singleUnlabeledPart === null
+      ? null
+      : validateDailyApproximateClosingTimes(
+          closingNote[1] ?? "",
+          singleUnlabeledPart,
+          startsOn,
+          endsOn,
+        );
   if (schoolDates !== null) {
     const labels = [
       ...schoolDates.matchAll(
@@ -301,7 +389,11 @@ export function parseKabukiHeadlinePeriod(
         /([昼夜朝]の部|第(?:[一二三四五六]|[1-6])部)[:：]/gu,
       ),
     ];
-    if (labels.length === 0 && parts.length === 1) {
+    if (
+      labels.length === 0 &&
+      parts.length === 1 &&
+      undecidedParts.length === 0
+    ) {
       privateByPart.set(
         parts[0]?.name ?? "",
         parseKabukiDaySet(privateText, startsOn, endsOn),
@@ -335,6 +427,7 @@ export function parseKabukiHeadlinePeriod(
     }
   }
   if (morningOnly !== null) {
+    if (undecidedParts.length > 0) throw new SourceParseFailure();
     const morningParts = parts.filter((part) => part.clock.hour < 12);
     if (parts.length !== 2 || morningParts.length !== 1)
       throw new SourceParseFailure();
@@ -363,11 +456,15 @@ export function parseKabukiHeadlinePeriod(
       throw new SourceParseFailure();
   }
 
+  if (dailyClosingTimes !== null && (closed.size > 0 || privateByPart.size > 0))
+    throw new SourceParseFailure();
+
   const occurrences = enumerateDates(startsOn, endsOn).flatMap((date) =>
     closed.has(date)
       ? []
       : parts.flatMap((part) => {
-          const closingClock = closingTimes?.get(part.name);
+          const closingClock =
+            dailyClosingTimes?.get(date) ?? closingTimes?.get(part.name);
           return privateByPart.get(part.name)?.has(date)
             ? []
             : [
@@ -390,6 +487,7 @@ export function parseKabukiHeadlinePeriod(
         }),
   );
   if (occurrences.length === 0) throw new SourceParseFailure();
-  onParts?.(parts);
+  if (undecidedParts.length > 0) onUndecidedParts?.(undecidedParts);
+  else onParts?.(parts);
   return occurrences;
 }

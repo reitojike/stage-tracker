@@ -28,7 +28,9 @@ import {
   calendarDate,
   enumerateDates,
   parseJapaneseClock,
+  tokyoDateOf,
   tokyoDateTime,
+  zonedDateTime,
 } from "./japanese-date";
 import {
   parseKabukiDaySet,
@@ -42,6 +44,11 @@ import { withKabukiPerformanceEnds } from "./kabuki-performance-times";
 const MAX_PLAYS_PER_SCAN = 30;
 const KABUKIZA_997_UNTIMED_NOTE_SHA256 =
   "049963564e7bd7fdf688b23646c76335aeed9340c4fff07a76fe5152cb7b1182";
+// Explicit mapping for overseas venues whose "※現地時間" timetables are
+// verified. Unmapped venues stay fail-closed and are held for review.
+const KABUKI_LOCAL_TIMEZONE_BY_VENUE: ReadonlyMap<string, string> = new Map([
+  ["サドラーズ・ウェルズ劇場", "Europe/London"],
+]);
 
 function parseKabukiPeriod(text: string): {
   startsOn: string;
@@ -225,7 +232,15 @@ export function parseKabukiDetailedOccurrences(
   onAnnotation?: () => void,
   onHeadlineParts?: (parts: readonly KabukiHeadlinePart[]) => void,
   onCalendarWithHeadlineClocks?: () => void,
+  options?: {
+    readonly localTimeZone?: string;
+    readonly onUndecidedParts?: (partNames: readonly string[]) => void;
+  },
 ): readonly { startsAt: string; endsAt: string | null }[] {
+  const localTimeZone = options?.localTimeZone;
+  const hasLocalTimeNotice = /現地時間/u.test(timetable);
+  if (hasLocalTimeNotice !== (localTimeZone !== undefined))
+    throw new SourceParseFailure();
   // A calendar is authoritative only when both rendered views and the entire
   // headline can be verified together. Never expand its base times by default.
   if (
@@ -249,18 +264,26 @@ export function parseKabukiDetailedOccurrences(
   // Some short engagements publish each date/time directly in the headline.
   // Require every date and clock token to be paired. Varying daily tables are
   // not yet mapped to verified showtime columns and cannot be inferred here.
+  let datedTimetable = timetable;
+  if (hasLocalTimeNotice) {
+    const localNotice = timetable.match(/\s*※現地時間$/u);
+    if (localNotice === null) throw new SourceParseFailure();
+    datedTimetable = timetable.slice(0, localNotice.index).trim();
+    if (/現地時間/u.test(datedTimetable)) throw new SourceParseFailure();
+  }
   const datedClock =
     /(\d{1,2})日(?:[（(]([^）)]+)[）)])?\s*(午前|午後)?\s*(\d{1,2})時(?:\s*(\d{1,2})分)?\s*[～〜]?/gu;
-  const matches = [...timetable.matchAll(datedClock)];
-  const allDates = timetable.match(/\d{1,2}日/gu) ?? [];
+  const matches = [...datedTimetable.matchAll(datedClock)];
+  const allDates = datedTimetable.match(/\d{1,2}日/gu) ?? [];
   const allClocks =
-    timetable.match(/(?:午前|午後)?\s*\d{1,2}時(?:\s*\d{1,2}分)?/gu) ?? [];
+    datedTimetable.match(/(?:午前|午後)?\s*\d{1,2}時(?:\s*\d{1,2}分)?/gu) ?? [];
   if (
     matches.length > 0 &&
     matches.length === allDates.length &&
     matches.length === allClocks.length &&
-    timetable.replace(datedClock, "").replace(/[、，・／/\s～〜—－-]/gu, "") ===
-      ""
+    datedTimetable
+      .replace(datedClock, "")
+      .replace(/[、，・／/\s～〜—－-]/gu, "") === ""
   ) {
     const seen = new Set<string>();
     const coveredDates = new Set<string>();
@@ -281,7 +304,20 @@ export function parseKabukiDetailedOccurrences(
         `${match[3] ?? ""}${match[4]}時${match[5] ?? ""}分`,
       );
       if (clock === null) throw new SourceParseFailure();
-      const startsAt = tokyoDateTime(date, clock.hour, clock.minute);
+      const startsAt =
+        localTimeZone === undefined
+          ? tokyoDateTime(date, clock.hour, clock.minute)
+          : zonedDateTime(date, clock.hour, clock.minute, localTimeZone);
+      if (localTimeZone !== undefined) {
+        // Event startsOn/endsOn are validated on Asia/Tokyo calendar dates
+        // (Living Spec EV-006). Fail closed if a local-time occurrence shifts
+        // outside [startsOn, endsOn] in Asia/Tokyo so unapplicable drafts are
+        // held instead of staged.
+        const tokyoDate = tokyoDateOf(startsAt);
+        if (tokyoDate < startsOn || tokyoDate > endsOn) {
+          throw new SourceParseFailure();
+        }
+      }
       if (seen.has(startsAt)) throw new SourceParseFailure();
       seen.add(startsAt);
       return { startsAt, endsAt: null };
@@ -298,6 +334,7 @@ export function parseKabukiDetailedOccurrences(
     endsOn,
     timetable,
     onHeadlineParts,
+    options?.onUndecidedParts,
   );
 }
 
@@ -461,6 +498,11 @@ export function createKabukiBitoAdapter(
               let performanceEndsVerified = false;
               let headlineParts: readonly KabukiHeadlinePart[] | null = null;
               let calendarHasOnlyHeadlineClocks = false;
+              let undecidedParts: readonly string[] = [];
+              const localTimeZone =
+                venue === null
+                  ? undefined
+                  : KABUKI_LOCAL_TIMEZONE_BY_VENUE.get(venue);
               let timetable: string;
               let occurrences: {
                 startsAt: string;
@@ -492,6 +534,14 @@ export function createKabukiBitoAdapter(
                         () => {
                           calendarHasOnlyHeadlineClocks = true;
                         },
+                        {
+                          ...(localTimeZone === undefined
+                            ? {}
+                            : { localTimeZone }),
+                          onUndecidedParts: (parts) => {
+                            undecidedParts = parts;
+                          },
+                        },
                       ),
                     ];
                 const performanceEnds = withKabukiPerformanceEnds(
@@ -522,6 +572,9 @@ export function createKabukiBitoAdapter(
               const memoParts = [
                 /[【〖](?:休演|貸切)[】〗]/u.test(timetable)
                   ? "公式日程の休演・貸切日をOccurrence候補から除外"
+                  : null,
+                undecidedParts.length > 0
+                  ? `${undecidedParts.join("・")}は開演時間未定のため未掲載`
                   : null,
                 performanceEndsVerified
                   ? "終演時刻は公式の上演時間（掲載時点の予定）。最新情報は元ページで確認"
