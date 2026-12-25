@@ -17,24 +17,10 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
 
-/** Source ids accepted by checkTrialRunResultAction (shadow-trial runs). */
-export const TRIAL_RESULT_SOURCE_IDS = [
-  "ticket.vpass.takarazuka-east",
-  "ticket.vpass.takarazuka-west",
-] as const;
-
-export type TrialResultSourceId = (typeof TRIAL_RESULT_SOURCE_IDS)[number];
-
 export function isManualImportSourceId(
   value: string,
 ): value is ManualImportSourceId {
   return MANUAL_IMPORT_SOURCE_IDS.some((sourceId) => sourceId === value);
-}
-
-export function isTrialResultSourceId(
-  value: string,
-): value is TrialResultSourceId {
-  return TRIAL_RESULT_SOURCE_IDS.some((sourceId) => sourceId === value);
 }
 
 export type OfficialImportRunFailureClassification =
@@ -55,10 +41,8 @@ export type OfficialImportRunFailureReason =
   | "validation"
   | "unexpected";
 
-export type ResultSourceId = ManualImportSourceId | TrialResultSourceId;
-
 interface RunResultBase {
-  readonly sourceId: ResultSourceId;
+  readonly sourceId: ManualImportSourceId;
   readonly runId: string;
   readonly startedAt: string;
   /** The one next-day retry of a weekly source; absent on every other run. */
