@@ -453,6 +453,112 @@ describe("Event match repository", () => {
       expect(event).toBeNull();
     });
 
+    describe("after an existing-Event merge (stage 4)", () => {
+      // The merge source keeps its source_key but is canceled, and the same
+      // key is an alias of the merge target. The fake applies the PostgREST
+      // filters the repository sends, so the canceled owner is really
+      // filtered out rather than omitted by the fixture.
+      const mergeSource = {
+        ...target,
+        id: "event-merge-source",
+        source_key: "bitfan:sayostay:131190",
+        canceled_at: "2026-12-24T00:00:00.000Z",
+      };
+      const mergeTarget = {
+        ...target,
+        id: "event-merge-target",
+        source_key: "skiyaki:arcana-project.jp:legend",
+        canceled_at: null,
+      };
+
+      function matchesFilters(
+        row: Readonly<Record<string, unknown>>,
+        params: URLSearchParams,
+      ) {
+        for (const [column, filter] of params) {
+          if (column === "select") continue;
+          if (filter === "is.null") {
+            if (row[column] !== null) return false;
+          } else if (filter.startsWith("eq.")) {
+            if (String(row[column]) !== filter.slice("eq.".length))
+              return false;
+          } else {
+            throw new Error(`Unexpected filter ${column}=${filter}`);
+          }
+        }
+        return true;
+      }
+
+      function repositoryAfterMerge(
+        aliases: readonly { source_key: string; event_id: string }[],
+        requests: string[],
+      ) {
+        const client = createClient<Database>(
+          "https://example.test",
+          "public-test-key",
+          {
+            global: {
+              fetch: async (input) => {
+                const url = new URL(String(input));
+                requests.push(`${url.pathname}?${url.searchParams}`);
+                if (url.pathname === "/rest/v1/events")
+                  return Response.json(
+                    [mergeSource, mergeTarget].filter((row) =>
+                      matchesFilters(row, url.searchParams),
+                    ),
+                  );
+                if (url.pathname === "/rest/v1/event_source_key_aliases")
+                  return Response.json(
+                    aliases.filter((row) =>
+                      matchesFilters(row, url.searchParams),
+                    ),
+                  );
+                if (
+                  url.pathname === "/rest/v1/event_occurrences" ||
+                  url.pathname === "/rest/v1/event_groups"
+                )
+                  return Response.json([]);
+                throw new Error(`Unexpected catalog request: ${url.pathname}`);
+              },
+            },
+          },
+        );
+        return createEventMatchRepository(client);
+      }
+
+      it("resolves the canceled source's own source key to the merge target", async () => {
+        const requests: string[] = [];
+        const event = await repositoryAfterMerge(
+          [
+            {
+              source_key: "bitfan:sayostay:131190",
+              event_id: "event-merge-target",
+            },
+          ],
+          requests,
+        ).findExactBySourceKey("bitfan:sayostay:131190");
+        expect(event?.id).toBe("event-merge-target");
+        expect(event?.sourceKey).toBe("skiyaki:arcana-project.jp:legend");
+        // The canceled source is looked up by its key first and skipped.
+        expect(requests[0]).toContain(
+          "source_key=eq.bitfan%3Asayostay%3A131190",
+        );
+        expect(requests[0]).toContain("canceled_at=is.null");
+        expect(
+          requests.some((request) =>
+            request.startsWith("/rest/v1/event_source_key_aliases"),
+          ),
+        ).toBe(true);
+      });
+
+      it("does not resolve the canceled source itself when no alias exists", async () => {
+        const event = await repositoryAfterMerge([], []).findExactBySourceKey(
+          "bitfan:sayostay:131190",
+        );
+        expect(event).toBeNull();
+      });
+    });
+
     it("returns null when neither an Event nor an alias owns the key", async () => {
       const event = await repositoryWith({
         owner: null,

@@ -11,9 +11,17 @@ export const MANUAL_IMPORT_SOURCE_IDS = [
   "event.pupa.schedule",
   "event.kyurushite.schedule",
   "event.chumtoto.schedule",
+  "ticket.vpass.takarazuka-east",
+  "ticket.vpass.takarazuka-west",
 ] as const;
 
 export type ManualImportSourceId = (typeof MANUAL_IMPORT_SOURCE_IDS)[number];
+
+export function isManualImportSourceId(
+  value: string,
+): value is ManualImportSourceId {
+  return MANUAL_IMPORT_SOURCE_IDS.some((sourceId) => sourceId === value);
+}
 
 export type OfficialImportRunFailureClassification =
   | "source_fetch"
@@ -33,15 +41,12 @@ export type OfficialImportRunFailureReason =
   | "validation"
   | "unexpected";
 
-export type ResultSourceId =
-  | ManualImportSourceId
-  | "ticket.vpass.takarazuka-east"
-  | "ticket.vpass.takarazuka-west";
-
 interface RunResultBase {
-  readonly sourceId: ResultSourceId;
+  readonly sourceId: ManualImportSourceId;
   readonly runId: string;
   readonly startedAt: string;
+  /** The one next-day retry of a weekly source; absent on every other run. */
+  readonly retry?: true;
 }
 
 export type OfficialImportRunResult =

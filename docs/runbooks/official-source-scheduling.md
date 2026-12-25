@@ -6,7 +6,7 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
 
 ## 現在のrollout状態
 
-- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、CYNHN Event（`event.cynhn.calendar`）、MEME TOKYO. Event（`event.meme-tokyo.calendar`）、さよならステイチューン Event（`event.sayostay.schedule`）、ARCANA PROJECT. Event（`event.arcana-project.calendar`）、ピューパ!! Event（`event.pupa.schedule`）、きゅるりんってしてみて Event（`event.kyurushite.schedule`）、ChumToto Event（`event.chumtoto.schedule`）、Shochiku Ticket、宝塚友の会予定表PDF（`ticket.takarazuka-friends.schedule-pdf`）です。他のsourceはすべてunscheduledです。宝塚友の会予定表PDFは、現在のPDF（12月号）で件数・内容が完全一致したことをgateとし、#1108の決定で単独で週次へ昇格しました。このPDFは半年ごとの更新で公式URLの内容が差し替わるため、新しい号で読み取りに失敗した場合は取り込みの失敗として表に出し、その時点で修正のIssueを新たに切ります。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。MEME TOKYO. Eventは#634のsource固有gateを確認した別PRで単独で週次へ昇格しました。同じSKIYAKI calendarのARCANA PROJECT. Eventも#634のsource固有gateを確認し、別PRで単独で週次へ昇格しました。さよならステイチューン Eventは#634のsource固有gate（本番手動shadow 2回で候補12件・held 0件、変更なし再実行で新規候補0件・予定ID安定・他sourceとの重複なし）を確認した別PRで単独で週次へ昇格しました。CYNHN Eventは#634のsource固有gate（本番手動shadow 2回で1回目候補17件・held 0件、変更なし再実行で新規候補0件・held 0件・失敗なし）を確認した別PRで単独で週次へ昇格しました。ピューパ!! Eventは#634のsource固有gate（手動の試し実行で取り込み可能であること、変更なし再実行で重複0件）を確認し、2026-12-18の有効化判断を経て別PRで単独で週次へ昇格しました（あわせて`enabled: true`、`policyState: "approved"`へ移行）。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。11 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。その後、取り込みまわりの変更（genreの反映、詳細ページからの開演時刻・会場の取り込み、絞り込みタグの重複解消）の反映確認と失敗検知を早めるため、2026-12-22の運用判断（#1182）で、`scheduledEnabled: true`の全source（上記11 source）を安定するまでの間、一時的に日次（`fetchCadenceHint: "daily"`）へ切り替えました。現在は毎日07:00 JSTのslotで11 sourceすべてがdueとなります。Cronの登録（毎日22:00 UTC）、手動取得、`scheduledEnabled: false`のsource（宝塚HTML Ticket、Vpass宝塚・東/西）は変更していません。次のいずれかに当たったら週次（土曜日07:00 JST）へ戻します。戻す作業は別タスクとして行います: (1) 全sourceのscheduled runで失敗がなく、想定外の候補（解析の想定と異なる大量の候補、heldの急増など）が出ない日が7日連続した、(2) 2027-01-09を過ぎた（その時点で安定していなくても、いったん週次へ戻して再判断する）。週次統一の既定（新規sourceを含む）自体は変えていません。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
+- `scheduledEnabled: true`なのはKabuki Event、Takarazuka Event、CYNHN Event（`event.cynhn.calendar`）、MEME TOKYO. Event（`event.meme-tokyo.calendar`）、さよならステイチューン Event（`event.sayostay.schedule`）、ARCANA PROJECT. Event（`event.arcana-project.calendar`）、ピューパ!! Event（`event.pupa.schedule`）、きゅるりんってしてみて Event（`event.kyurushite.schedule`）、ChumToto Event（`event.chumtoto.schedule`）、Shochiku Ticket、宝塚友の会予定表PDF（`ticket.takarazuka-friends.schedule-pdf`）、Vpass宝塚・東（`ticket.vpass.takarazuka-east`）、Vpass宝塚・西（`ticket.vpass.takarazuka-west`）です。他のsourceはすべてunscheduledです。宝塚友の会予定表PDFは、現在のPDF（12月号）で件数・内容が完全一致したことをgateとし、#1108の決定で単独で週次へ昇格しました。このPDFは半年ごとの更新で公式URLの内容が差し替わるため、新しい号で読み取りに失敗した場合は取り込みの失敗として表に出し、その時点で修正のIssueを新たに切ります。#781の運用ゲートを非公開で確認し、Kabuki EventとShochiku Ticketを同時に週次へ戻した後、別の#782 rolloutでTakarazuka Eventだけを有効にしています。MEME TOKYO. Eventは#634のsource固有gateを確認した別PRで単独で週次へ昇格しました。同じSKIYAKI calendarのARCANA PROJECT. Eventも#634のsource固有gateを確認し、別PRで単独で週次へ昇格しました。さよならステイチューン Eventは#634のsource固有gate（本番手動shadow 2回で候補12件・held 0件、変更なし再実行で新規候補0件・予定ID安定・他sourceとの重複なし）を確認した別PRで単独で週次へ昇格しました。CYNHN Eventは#634のsource固有gate（本番手動shadow 2回で1回目候補17件・held 0件、変更なし再実行で新規候補0件・held 0件・失敗なし）を確認した別PRで単独で週次へ昇格しました。ピューパ!! Eventは#634のsource固有gate（手動の試し実行で取り込み可能であること、変更なし再実行で重複0件）を確認し、2026-12-18の有効化判断を経て別PRで単独で週次へ昇格しました（あわせて`enabled: true`、`policyState: "approved"`へ移行）。#1040の決定により、既存のscheduled sourceおよび今後追加する新規sourceの既定は、全source共通で週次・土曜日07:00 JSTに統一しました。11 sourceとも既存の日次Cron（毎日22:00 UTC＝07:00 JST）のうち金曜22:00 UTC（土曜07時台JST）のslotだけがdueとなります。その後、取り込みまわりの変更（genreの反映、詳細ページからの開演時刻・会場の取り込み、絞り込みタグの重複解消）の反映確認と失敗検知を早めるため、2026-12-22の運用判断（#1182）で、`scheduledEnabled: true`の全source（当時の11 source）を安定するまでの間、一時的に日次（`fetchCadenceHint: "daily"`）へ切り替えました。Cronの登録（毎日22:00 UTC）、手動取得、当時`scheduledEnabled: false`だったsource（宝塚HTML Ticket、Vpass宝塚・東/西）はこの切り替えでは変更していません。Vpass宝塚・東/西は、2026-12-24の判断でsource固有のpolicy gateがclearとなり、東・西を同一単位として同じPRで`enabled: true`、`policyState: "approved"`、`scheduledEnabled: true`へ移しました。この一時切り替えの期間中に有効化したため、最初から`fetchCadenceHint: "daily"`です。あわせて確認画面の手動取得も他のsourceと同じ通常の手動取得（`/api/official-import/shadow`）へ切り替え、未使用となった影の試験用の入口は撤去しました。現行のVpass adapterは抽選（エントリー）形式の受付だけを取り込み、一般発売は取り込みません。この制約は有効化では解消しません。現在は毎日07:00 JSTのslotで13 source（上記11 sourceとVpass宝塚・東/西）すべてがdueとなります。次のいずれかに当たったら週次（土曜日07:00 JST）へ戻します。戻す作業は別タスクとして行います: (1) 全sourceのscheduled runで失敗がなく、想定外の候補（解析の想定と異なる大量の候補、heldの急増など）が出ない日が7日連続した、(2) 2027-01-09を過ぎた（その時点で安定していなくても、いったん週次へ戻して再判断する）。この週次への戻しはVpass宝塚・東/西を含む`scheduledEnabled: true`の全sourceが対象です。週次統一の既定（新規sourceを含む）自体は変えていません。配信の遅延や重複は引き続き観測対象です。各sourceの最初の2 slotを、coverage、held理由、候補重複、failure、request量について非公開で確認します。設定変更だけで#634を完了としません。宝塚HTML Ticketは無効のまま、Eventの初回自然週次が健全と確認された後に別PRで判断します。
 - `ticket.shochiku.schedule`は週次のshadow取得です（2026-12-22からは上記の一時切り替えにより日次）。そのadapterは、まず公開されているKabuki-bitoのplay detailにあるticket開始時刻を
   general saleの暫定evidenceとして読み、その後Shochiku東西のsale rowを読みます。同じEventのgeneral saleは1つのsource/run内でreconcileします。
   Shochikuの日付が後から変われば暫定日付を置き換えますが、同じ日のShochiku date-only rowによってKabuki-bitoが明示した時刻を消すことは
@@ -34,6 +34,16 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
   identityを使います。databaseはsourceごとに稼働中のattempt leaseを1つだけ許可し、完了runから変化のないcandidateを抑止します。activeなWorkflow
   stepはacquiringとplanningの間、自身のleaseを更新します。candidate commit、failure、releaseの前に更新を停止して完了させ、遅れて届いた更新が
   release済みattemptを取り戻せないようにします。更新に失敗したら追加heartbeatを止め、まだ所有中のleaseを条件付きでreleaseしてからretryします。
+- 一時的な失敗（`source_fetch`、`provider_unavailable`）はWorkflow stepの範囲でretryします（既定で計4回）。最後のattemptでも一時的な失敗のときは、
+  leaseをreleaseせず`failure_classification`をその一時的な分類にしてrunを`failed`で確定します（#1136）。stepが諦めた後に、解放済みの
+  `running`が残らないようにするためです。解放済み・期限切れの`running`が残るのは、Workflow自体の停止や失敗記録RPCの失敗などの異常時だけです。
+- 週次sourceの翌日1回だけの再試行（#1136）: Asia/Tokyoの日曜slotでは、`fetchCadenceHint: "weekly"`のsourceについて、その前日（土曜JST）に
+  開始した最新run（定期・手動を問わない）を読みます（Cron routeは特権clientを使わず、読み取りは起動したWorkflowのstepで行います）。そのrunが`failed`で分類が`source_fetch`または`provider_unavailable`のときだけ、
+  日曜slotでも1回だけdueとし、通常slotとは別の再試行専用のdurable run identity（日曜の日付から導出）で実行します。構造上の失敗
+  （`source_parse`、`validation`）と、step retryの対象外で既に確定扱いの`unexpected`は再試行しません。土曜のrunが完了・実行中・未実行の
+  場合も再試行しません。判定は土曜のrunだけを見るため、日曜の再試行runが失敗しても月曜以降に再試行はしません。日次sourceには適用しません。
+  土曜runの読み取りに失敗した場合は再試行だけを見送り、他のdue sourceは通常どおり開始します。週次sourceへのアクセス頻度は
+  「週1回＋一時的な失敗のときに最大1回」を前提に確認してください。
 - 初期rolloutの優先順（2026-09-23）はKabuki Eventを最初に週次運用することです。adapterはscan対象をplay page 30件に制限し、batch間に
   pauseを入れながら一度に最大2件取得します。indexが上限を超えた場合、黙って切り詰めずfail closedとします。
   2026-09-24のread-only canaryではteaserの重複、月だけ示された将来listing、detailごとに異なるscheduleが見つかりました。日付ごとの明示的な
@@ -120,15 +130,15 @@ KabukiのDBガード有効化後のapplication rollbackは、末尾の専用手�
    変更で昇格することはできません。
 5. raw HTML、PDF byte、provider responseをdurable candidateとして保持しないこと。reviewとapplyは引き続き人のgateを必要とします。
 
-一度に昇格するsourceは1つだけにします。Vpass sourceは、そのpolicyおよびextraction gateを通過するまでdisabledの
-ままにします。終日calendar recordだけでは、正確な開演時刻も物理eventとの関連性も確定しません。
+一度に昇格するsourceは1つだけにします。ただしVpass宝塚・東/西は同じsite templateとadapterを共有するため、2026-12-24の判断で
+東・西を同一単位として同時に昇格しました（片方だけの有効化はしません）。終日calendar recordだけでは、正確な開演時刻も物理eventとの関連性も確定しません。
 
 Kabukiをmanual Production shadow checkする場合、designated catalog creatorは`/catalog/imports`の**取得の状況**タブを開き、**歌舞伎 公演情報**の行の**いま取得**を1回選択できます。
 これは`event.kabuki-bito.schedule`だけを開始し、candidateをapproveまたはapplyしません。Workflowの完了を待ち、次のrunの前に
 candidate queueと最新held-page reportの両方を確認してください。このbuttonはsourceごとの別個のscheduling gateの代わりにはなりません。
-手動取得のある12 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
-`ticket.takarazuka.revue-general-sale`、`ticket.takarazuka-friends.schedule-pdf`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`、`event.kyurushite.schedule`、`event.chumtoto.schedule`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
-完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
+手動取得のある14 source（`event.kabuki-bito.schedule`、`ticket.shochiku.schedule`、`event.takarazuka.revue`、
+`ticket.takarazuka.revue-general-sale`、`ticket.takarazuka-friends.schedule-pdf`、`event.meme-tokyo.calendar`、`event.arcana-project.calendar`、`event.sayostay.schedule`、`event.cynhn.calendar`、`event.pupa.schedule`、`event.kyurushite.schedule`、`event.chumtoto.schedule`、`ticket.vpass.takarazuka-east`、`ticket.vpass.takarazuka-west`）は、**取得の状況**タブの各取得元の行に直近の実行結果（手動・定期を問わず最新run）を表示します。実行日時、状態（実行中／完了／失敗）、
+週次sourceの翌日の再試行runであれば状態の後ろに「（再試行）」、完了時はそのrunの候補件数と保留ページ件数、失敗時は`failure_phase`・`failure_reason`・`failure_classification`を読める文言で示します。完了かつ候補0件は
 「変更なし」として失敗と区別されます。開始後または実行中は約5秒ごとに最新runを読み直し、終了を検知するとcandidate queueと保留ページ表示も
 自動更新します。直近のrunが失敗した取得元の数は**取得の状況**タブ名に「失敗 N」として示します。歌舞伎とチケット販売情報の保留ページreportは、それぞれの取得元の行の中に表示します。約15分で自動確認を止めるため、その場合はpageをrefreshしてください。この表示は読み取り専用で、runの開始・retry・取消はしません。
 MEME TOKYO.とARCANA PROJECT（SKIYAKI calendar）の行は表示されますが、Source Registryで`enabled`かつ`policyState: "approved"`になるまで

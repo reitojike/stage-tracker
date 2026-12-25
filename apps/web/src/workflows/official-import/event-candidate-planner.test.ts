@@ -692,6 +692,78 @@ describe("cross-route merge of one multi-group performance (Issue #1166)", () =>
     expect(replanned.planFingerprint).toBe(first.planFingerprint);
   });
 
+  describe("re-import after an existing-Event merge (stage 4)", () => {
+    // The notice Event that has the occurrence is the merge target and holds
+    // the union of the merged groups. The schedule route's own Event was
+    // canceled, and its source key resolves to the target through an alias.
+    const mergedNoticeTarget = event({
+      id: "event-arcana",
+      sourceKey: "skiyaki:arcana-project.jp:legend",
+      title: routes.arcana.proposal.title,
+      venue: KSH,
+      sourceUrl: "https://arcana-project.jp/contents/legend",
+      memo: "arcana memo",
+      genreKey: "idol",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [{ startsAt: AT_1500, doorsAt: null, endsAt: null }],
+      groups: [
+        { key: "arcana-project", displayName: "ARCANA PROJECT" },
+        { key: "cynhn", displayName: "CYNHN" },
+        { key: "meme-tokyo", displayName: "ミームトーキョー" },
+        { key: "sayostay", displayName: "さよならステイチューン" },
+      ],
+    });
+
+    it("plans the schedule route as a cross-route update with its title and the group union", async () => {
+      const { planner, align } = setup(mergedNoticeTarget, []);
+      const result = await planner.planEvent(bitfanSource, routes.bitfan);
+      expect(align).not.toHaveBeenCalled();
+      expect(result.deterministicMatchStatus).toBe("matched");
+      expect(result.semanticMatchStatus).toBe("not_used");
+      expect(result.resolvedEventId).toBe("event-arcana");
+      expect(reviewStatus(result)).toBe("pending");
+      expect(result.proposal).toMatchObject({
+        sourceKey: "bitfan:sayostay:legend",
+        // The schedule route's title replaces the notice announcement title.
+        title: LEGEND_TITLE,
+        venue: KSH,
+        // Groups merged into the target are kept; nothing is removed.
+        groups: mergedNoticeTarget.groups,
+      });
+      expect(result.proposal).not.toHaveProperty("genre");
+      expect(result.plan).toMatchObject({
+        action: "update",
+        detailsChanged: true,
+        rangeChanged: false,
+        genrePlan: { changed: false },
+        groupsPlan: { changed: false },
+      });
+    });
+
+    it("plans another notice route as a cross-route update that keeps the target title", async () => {
+      const { planner } = setup(mergedNoticeTarget, []);
+      const result = await planner.planEvent(memeSource, {
+        ...routes.meme,
+        proposal: {
+          ...routes.meme.proposal,
+          groups: [
+            { key: "meme-tokyo", displayName: "ミームトーキョー" },
+            { key: "new-unit", displayName: "New Unit" },
+          ],
+        },
+      });
+      expect(result.deterministicMatchStatus).toBe("matched");
+      expect(result.resolvedEventId).toBe("event-arcana");
+      expect(result.proposal?.title).toBe(routes.arcana.proposal.title);
+      expect(result.proposal?.groups).toEqual([
+        ...mergedNoticeTarget.groups,
+        { key: "new-unit", displayName: "New Unit" },
+      ]);
+      expect(result.plan).toMatchObject({ groupsPlan: { changed: true } });
+    });
+  });
+
   it("all four routes end on one Event with every group (sequential union)", async () => {
     let target = bitfanEvent;
     for (const route of [routes.meme, routes.arcana, routes.cynhn]) {

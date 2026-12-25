@@ -1,9 +1,6 @@
 import type { EventDurableCandidate } from "@stage-tracker/official-import/durable-candidate";
 import { createBitfanSchedulesAdapter } from "./adapters/bitfan-schedules";
-import {
-  runOfficialImportShadowSource,
-  runTrialShadowSource,
-} from "./steps/run-shadow-source";
+import { runOfficialImportShadowSource } from "./steps/run-shadow-source";
 import { describe, expect, it, vi } from "vitest";
 import {
   ProviderUnavailableFailure,
@@ -22,6 +19,10 @@ import {
   type RunPreparation,
 } from "./shadow-execution";
 import { requireEnabledShadowSource } from "./source-registry";
+import {
+  deriveOfficialImportScheduledRetryRunId,
+  deriveOfficialImportScheduledRunId,
+} from "./run-identity";
 
 const SENTINEL = "RAW_SENTINEL_MUST_NOT_PERSIST";
 const RUN_ID = "00000000-0000-4000-8000-000000000001";
@@ -724,6 +725,49 @@ describe("official import shadow execution", () => {
     expect(harness.failRun).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["source_fetch", () => new SourceFetchFailure()],
+    ["provider_unavailable", () => new ProviderUnavailableFailure()],
+  ] as const)(
+    "records a %s failure as terminal on the final attempt instead of leaving the run running",
+    async (classification, failure) => {
+      const source = requireEnabledShadowSource("event.kabuki-bito.schedule");
+      const harness = repositoryHarness();
+      await expect(
+        executeOfficialImportShadowRun(
+          RUN_ID,
+          ATTEMPT_TOKEN,
+          source,
+          {
+            acquire() {
+              throw failure();
+            },
+          },
+          unusedPlanner,
+          harness.repository,
+          undefined,
+          true,
+        ),
+      ).resolves.toMatchObject({
+        status: "failed",
+        failureClassification: classification,
+        candidateCount: 0,
+      });
+      expect(harness.releaseRun).not.toHaveBeenCalled();
+      expect(harness.commitCandidates).not.toHaveBeenCalled();
+      expect(harness.failRun).toHaveBeenCalledWith(
+        RUN_ID,
+        source.id,
+        ATTEMPT_TOKEN,
+        classification,
+        expect.objectContaining({
+          phase: "acquisition",
+          reason: classification,
+        }),
+      );
+    },
+  );
+
   it("rejects an arbitrary proposal source URL before staging", async () => {
     const source = requireEnabledShadowSource("event.kabuki-bito.schedule");
     const harness = repositoryHarness();
@@ -1413,23 +1457,94 @@ describe("Bitfan manual shadow step", () => {
   });
 });
 
+describe("scheduled shadow step attempts (Issue #1136)", () => {
+  const source = requireEnabledShadowSource("event.kabuki-bito.schedule");
+  const failingAdapter = {
+    acquire() {
+      throw new SourceFetchFailure();
+    },
+  };
+
+  it("releases and retries a transient failure before the final attempt", async () => {
+    const harness = repositoryHarness();
+    step.repository.mockReturnValue(harness.repository);
+    step.adapter.mockReturnValue(failingAdapter);
+    step.metadata.mockReturnValue({
+      stepId: "scheduled",
+      attempt: 3,
+      maxAttempts: 4,
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(
+        runOfficialImportShadowSource(source.id, "2026-10-17"),
+      ).rejects.toThrow("Official import shadow attempt will retry");
+    } finally {
+      warn.mockRestore();
+    }
+    expect(harness.releaseRun).toHaveBeenCalledOnce();
+    expect(harness.failRun).not.toHaveBeenCalled();
+  });
+
+  it("records the transient failure on the final attempt so the run ends failed", async () => {
+    const harness = repositoryHarness();
+    step.repository.mockReturnValue(harness.repository);
+    step.adapter.mockReturnValue(failingAdapter);
+    step.metadata.mockReturnValue({
+      stepId: "scheduled",
+      attempt: 4,
+      maxAttempts: 4,
+    });
+    await expect(
+      runOfficialImportShadowSource(source.id, "2026-10-17"),
+    ).resolves.toMatchObject({
+      status: "failed",
+      failureClassification: "source_fetch",
+      runId: deriveOfficialImportScheduledRunId(source.id, "2026-10-17"),
+    });
+    expect(harness.releaseRun).not.toHaveBeenCalled();
+    expect(harness.failRun).toHaveBeenCalledOnce();
+  });
+
+  it("runs the next-day retry under its own identity, distinct from the slot run", async () => {
+    const harness = repositoryHarness();
+    step.repository.mockReturnValue(harness.repository);
+    step.adapter.mockReturnValue({ acquire: async () => [] });
+    step.metadata.mockReturnValue({
+      stepId: "retry",
+      attempt: 1,
+      maxAttempts: 4,
+    });
+    await expect(
+      runOfficialImportShadowSource(source.id, "2026-10-18", true),
+    ).resolves.toMatchObject({
+      status: "completed",
+      runId: deriveOfficialImportScheduledRetryRunId(source.id, "2026-10-18"),
+    });
+    expect(harness.prepareRun).toHaveBeenCalledWith(
+      deriveOfficialImportScheduledRetryRunId(source.id, "2026-10-18"),
+      source.id,
+      expect.any(String),
+    );
+    expect(
+      deriveOfficialImportScheduledRetryRunId(source.id, "2026-10-18"),
+    ).not.toBe(deriveOfficialImportScheduledRunId(source.id, "2026-10-18"));
+  });
+});
+
 it.each([
   ["ticket.vpass.takarazuka-east", "vpass-east"],
   ["ticket.vpass.takarazuka-west", "vpass-west"],
 ] as const)(
-  "rechecks the trial allowlist before preparing a shadow run of %s and commits through staging",
+  "commits the standard shadow run for enabled %s through staging",
   async (sourceId, stepId) => {
     const harness = repositoryHarness();
     step.metadata.mockReturnValue({ stepId, attempt: 1 });
     step.repository.mockReturnValue(harness.repository);
     step.adapter.mockReturnValue({ acquire: async () => [] });
-    // A registered source outside the trial allowlist is still refused.
     await expect(
-      runTrialShadowSource("event.kabuki-bito.schedule"),
-    ).rejects.toThrow();
-    await expect(runOfficialImportShadowSource(sourceId)).rejects.toThrow();
-    expect(harness.prepareRun).not.toHaveBeenCalled();
-    await expect(runTrialShadowSource(sourceId)).resolves.toMatchObject({
+      runOfficialImportShadowSource(sourceId),
+    ).resolves.toMatchObject({
       sourceId,
       status: "completed",
       candidateCount: 0,

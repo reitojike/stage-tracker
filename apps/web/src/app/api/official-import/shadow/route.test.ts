@@ -18,6 +18,32 @@ vi.mock("@/lib/data/creator-capability", () => ({
 vi.mock("@/workflows/official-import/shadow-workflow", () => ({
   officialImportShadowWorkflow: vi.fn(),
 }));
+// Ids the registry lookup reports as policy-held. No registered source is on
+// hold since Vpass cleared its gate, so a test marks one held explicitly.
+const heldSourceIds = vi.hoisted(() => new Set<string>());
+vi.mock(
+  "@/workflows/official-import/source-registry",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/workflows/official-import/source-registry")
+      >();
+    return {
+      ...actual,
+      getOfficialSource: (id: string) => {
+        const source = actual.getOfficialSource(id);
+        return source !== null && heldSourceIds.has(id)
+          ? {
+              ...source,
+              enabled: false,
+              scheduledEnabled: false,
+              policyState: "hold" as const,
+            }
+          : source;
+      },
+    };
+  },
+);
 
 const { POST } = await import("./route");
 
@@ -34,6 +60,7 @@ describe("POST /api/official-import/shadow", () => {
     mockStart.mockReset();
     mockCreateSupabaseServerClient.mockReset();
     mockIsDesignatedCatalogCreator.mockReset();
+    heldSourceIds.clear();
     mockStart.mockResolvedValue({ runId: "wrun_test" });
     mockCreateSupabaseServerClient.mockResolvedValue({
       auth: {
@@ -90,13 +117,33 @@ describe("POST /api/official-import/shadow", () => {
   });
 
   it("rejects a policy-held source", async () => {
+    heldSourceIds.add("ticket.vpass.takarazuka-east");
     const response = await POST(
       request({ sourceId: "ticket.vpass.takarazuka-east" }),
     );
 
     expect(response.status).toBe(404);
+    expect(mockCreateSupabaseServerClient).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();
   });
+
+  it.each(["ticket.vpass.takarazuka-east", "ticket.vpass.takarazuka-west"])(
+    "starts the enabled Vpass source %s only for a designated catalog creator",
+    async (sourceId) => {
+      mockIsDesignatedCatalogCreator.mockResolvedValueOnce(false);
+      expect((await POST(request({ sourceId }))).status).toBe(403);
+      expect(mockStart).not.toHaveBeenCalled();
+
+      const response = await POST(request({ sourceId }));
+      expect(response.status).toBe(202);
+      await expect(response.json()).resolves.toEqual({
+        workflowRunId: "wrun_test",
+        sourceId,
+        mode: "shadow",
+      });
+      expect(mockStart).toHaveBeenCalledWith(expect.any(Function), [sourceId]);
+    },
+  );
 
   it("requires a designated catalog creator", async () => {
     mockIsDesignatedCatalogCreator.mockResolvedValue(false);

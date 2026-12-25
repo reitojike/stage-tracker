@@ -70,6 +70,58 @@ describe("getEventWithOccurrences", () => {
     });
   });
 
+  // Issue #1166 (stage 4, U1): a merge source keeps `canceled_at`, so the
+  // detail read must exclude it or its URL would render a 「中止」 Event that
+  // never happened (Spec 005 EV-027). The handler emulates PostgREST's
+  // `is.null` filter so the test fails if the read stops requesting it.
+  it("reads a merged Event as not found but keeps an ordinary canceled Event", async () => {
+    const rowsById = new Map<string, Record<string, unknown>>([
+      [
+        eventId,
+        eventRow({
+          canceled_at: "2026-02-02T00:00:00Z",
+          merged_into_event_id: "33333333-3333-4333-8333-333333333333",
+        }),
+      ],
+      [
+        "44444444-4444-4444-8444-444444444444",
+        eventRow({
+          id: "44444444-4444-4444-8444-444444444444",
+          canceled_at: "2026-02-01T00:00:00Z",
+          merged_into_event_id: null,
+        }),
+      ],
+    ]);
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("merged_into_event_id")).toBe("is.null");
+        const id = url.searchParams.get("id")?.replace(/^eq\./, "") ?? "";
+        const row = rowsById.get(id);
+        return HttpResponse.json(
+          row !== undefined && row.merged_into_event_id === null ? [row] : [],
+          { status: 200 },
+        );
+      }),
+    );
+
+    await expect(
+      getEventWithOccurrences(createTestClient(), eventId),
+    ).resolves.toEqual({ ok: true, value: [] });
+
+    const canceled = await getEventWithOccurrences(
+      createTestClient(),
+      eventIdSchema.parse("44444444-4444-4444-8444-444444444444"),
+    );
+    expect(canceled.ok).toBe(true);
+    if (canceled.ok) {
+      expect(canceled.value).toHaveLength(1);
+      expect(canceled.value[0]?.event.canceledAt).toBe(
+        "2026-02-01T00:00:00.000Z",
+      );
+    }
+  });
+
   it("sorts occurrences chronologically after domain mapping", async () => {
     server.use(
       http.get(`${REST_URL}/events`, () =>

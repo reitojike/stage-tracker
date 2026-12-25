@@ -1,4 +1,3 @@
-import { requireTrialShadowSource } from "../trial-source";
 import type { OfficialSourceDefinition } from "../source-registry";
 import { getStepMetadata, RetryableError } from "workflow";
 import {
@@ -9,6 +8,7 @@ import { createOfficialImportStagingRepository } from "../privileged/staging-rep
 import {
   deriveOfficialImportAttemptToken,
   deriveOfficialImportRunId,
+  deriveOfficialImportScheduledRetryRunId,
   deriveOfficialImportScheduledRunId,
 } from "../run-identity";
 import {
@@ -17,30 +17,37 @@ import {
 } from "../shadow-execution";
 import { requireEnabledShadowSource } from "../source-registry";
 
+/** `scheduledRetry` marks the one next-day retry slot of a weekly source. */
 export async function runOfficialImportShadowSource(
   sourceId: string,
   tokyoScheduleDate?: string,
+  scheduledRetry?: true,
 ) {
   "use step";
 
-  return executeSource(requireEnabledShadowSource(sourceId), tokyoScheduleDate);
-}
-
-export async function runTrialShadowSource(sourceId: string) {
-  "use step";
-  return executeSource(requireTrialShadowSource(sourceId));
+  return executeSource(
+    requireEnabledShadowSource(sourceId),
+    tokyoScheduleDate,
+    scheduledRetry === true,
+  );
 }
 
 async function executeSource(
   source: OfficialSourceDefinition,
   tokyoScheduleDate?: string,
+  scheduledRetry = false,
 ) {
-  const { attempt, stepId } = getStepMetadata();
+  const { attempt, maxAttempts, stepId } = getStepMetadata();
   const runId =
     tokyoScheduleDate === undefined
       ? deriveOfficialImportRunId(stepId)
-      : deriveOfficialImportScheduledRunId(source.id, tokyoScheduleDate);
+      : scheduledRetry
+        ? deriveOfficialImportScheduledRetryRunId(source.id, tokyoScheduleDate)
+        : deriveOfficialImportScheduledRunId(source.id, tokyoScheduleDate);
   const attemptToken = deriveOfficialImportAttemptToken(stepId, attempt);
+  // After this attempt the Workflow fails the step instead of retrying it.
+  const finalAttempt =
+    Number.isSafeInteger(maxAttempts) && attempt >= maxAttempts;
 
   try {
     return await executeOfficialImportShadowRun(
@@ -50,6 +57,8 @@ async function executeSource(
       getSourceFamilyAdapter(source.extractor),
       createFoundationCandidatePlanner(),
       createOfficialImportStagingRepository(),
+      undefined,
+      finalAttempt,
     );
   } catch (error) {
     if (!(error instanceof OfficialImportAttemptRetryError)) throw error;

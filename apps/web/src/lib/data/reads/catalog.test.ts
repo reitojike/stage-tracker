@@ -715,3 +715,199 @@ describe("listEventClassificationsByIds", () => {
     expect(result.ok).toBe(false);
   });
 });
+
+// Issue #1166 (stage 4, U1): an Event merged into another Event keeps
+// `canceled_at` set, but must never reach users as a 「中止」 Event (Spec 005
+// EV-027). The handlers below emulate PostgREST's `is.null` filter on the
+// fixture rows, so these tests fail if a read stops requesting the filter.
+describe("merged Events are excluded from user-facing catalog reads", () => {
+  const ACTIVE_ID = "11111111-1111-4111-8111-111111111111";
+  const CANCELED_ID = "55555555-5555-4555-8555-555555555555";
+  const MERGED_ID = "66666666-6666-4666-8666-666666666666";
+  const GROUP_ID = "44444444-4444-4444-8444-444444444444";
+  const MERGED_ONLY_GROUP_ID = "77777777-7777-4777-8777-777777777777";
+  const GENRE_ID = "33333333-3333-4333-8333-333333333333";
+
+  function catalogRow(
+    id: string,
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> {
+    return {
+      id,
+      owner_id: "22222222-2222-4222-8222-222222222222",
+      title: `公演 ${id.slice(0, 4)}`,
+      venue: "KANDA SQUARE HALL",
+      source_url: null,
+      memo: null,
+      starts_on: "2026-03-05",
+      ends_on: "2026-03-05",
+      canceled_at: null,
+      merged_into_event_id: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+      event_occurrences: [],
+      genres: {
+        id: GENRE_ID,
+        key: "idol",
+        display_name: "アイドル",
+        sort_order: 2,
+      },
+      event_groups: [{ group_id: GROUP_ID }],
+      ...overrides,
+    };
+  }
+
+  const fixtureRows = [
+    catalogRow(ACTIVE_ID),
+    // Ordinary cancellation: still listed, still rendered as 「中止」.
+    catalogRow(CANCELED_ID, { canceled_at: "2026-02-01T00:00:00Z" }),
+    // Merge source: canceled by the merge and marked with its target.
+    catalogRow(MERGED_ID, {
+      canceled_at: "2026-02-02T00:00:00Z",
+      merged_into_event_id: ACTIVE_ID,
+      venue: "統合元だけの会場",
+      event_groups: [{ group_id: MERGED_ONLY_GROUP_ID }],
+    }),
+  ];
+
+  function applyMergedFilter<Row>(
+    url: URL,
+    param: string,
+    rows: readonly Row[],
+    mergedOf: (row: Row) => unknown,
+  ): readonly Row[] {
+    expect(url.searchParams.get(param)).toBe("is.null");
+    return rows.filter((row) => mergedOf(row) === null);
+  }
+
+  it("listEventCatalogInRange drops merged Events and keeps ordinary canceled Events canceled", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) =>
+        HttpResponse.json(
+          applyMergedFilter(
+            new URL(request.url),
+            "merged_into_event_id",
+            fixtureRows,
+            (row) => row.merged_into_event_id,
+          ),
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const result = await listEventCatalogInRange(createTestClient(), range);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((entry) => entry.event.id)).toEqual([
+        ACTIVE_ID,
+        CANCELED_ID,
+      ]);
+      expect(result.value[0]?.event.canceledAt).toBeNull();
+      expect(result.value[1]?.event.canceledAt).toBe(
+        "2026-02-01T00:00:00.000Z",
+      );
+    }
+  });
+
+  it("listUpcomingEventCatalog drops merged Events and keeps ordinary canceled Events canceled", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        const rows = applyMergedFilter(
+          new URL(request.url),
+          "merged_into_event_id",
+          fixtureRows,
+          (row) => row.merged_into_event_id,
+        );
+        return HttpResponse.json(rows, {
+          status: 200,
+          headers: {
+            "content-range": `0-${rows.length - 1}/${rows.length}`,
+          },
+        });
+      }),
+    );
+
+    const result = await listUpcomingEventCatalog(
+      createTestClient(),
+      tokyoCalendarDateSchema.parse("2026-03-01"),
+    );
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((entry) => entry.event.id)).toEqual([
+        ACTIVE_ID,
+        CANCELED_ID,
+      ]);
+      expect(result.value[1]?.event.canceledAt).toBe(
+        "2026-02-01T00:00:00.000Z",
+      );
+    }
+  });
+
+  it("listCatalogGroups does not offer a group that only a merged Event carries", async () => {
+    const groupRows = [
+      {
+        groups: { id: GROUP_ID, key: "idol-cynhn", display_name: "CYNHN" },
+        events: { genre_id: GENRE_ID, merged_into_event_id: null },
+      },
+      {
+        groups: {
+          id: MERGED_ONLY_GROUP_ID,
+          key: "idol-merged-only",
+          display_name: "統合元だけのグループ",
+        },
+        events: { genre_id: GENRE_ID, merged_into_event_id: ACTIVE_ID },
+      },
+    ];
+    server.use(
+      http.get(`${REST_URL}/event_groups`, ({ request }) => {
+        const rows = applyMergedFilter(
+          new URL(request.url),
+          "events.merged_into_event_id",
+          groupRows,
+          (row) => row.events.merged_into_event_id,
+        );
+        return HttpResponse.json(rows, {
+          status: 200,
+          headers: {
+            "content-range": `0-${rows.length - 1}/${rows.length}`,
+          },
+        });
+      }),
+    );
+
+    const result = await listCatalogGroups(createTestClient(), GENRE_ID);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.map((group) => group.id)).toEqual([GROUP_ID]);
+    }
+  });
+
+  it("listCatalogVenues does not offer a venue that only a merged Event carries", async () => {
+    server.use(
+      http.get(`${REST_URL}/events`, ({ request }) => {
+        const rows = applyMergedFilter(
+          new URL(request.url),
+          "merged_into_event_id",
+          fixtureRows,
+          (row) => row.merged_into_event_id,
+        ).map((row) => ({ venue: row.venue }));
+        return HttpResponse.json(rows, {
+          status: 200,
+          headers: {
+            "content-range": `0-${rows.length - 1}/${rows.length}`,
+          },
+        });
+      }),
+    );
+
+    const result = await listCatalogVenues(createTestClient(), GENRE_ID);
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).toEqual(["KANDA SQUARE HALL"]);
+    }
+  });
+});
