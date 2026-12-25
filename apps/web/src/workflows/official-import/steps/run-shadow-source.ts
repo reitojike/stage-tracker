@@ -1,4 +1,3 @@
-import { requireTrialShadowSource } from "../trial-source";
 import type { OfficialSourceDefinition } from "../source-registry";
 import { getStepMetadata, RetryableError } from "workflow";
 import {
@@ -31,11 +30,6 @@ export async function runOfficialImportShadowSource(
     tokyoScheduleDate,
     scheduledRetry === true,
   );
-}
-
-export async function runTrialShadowSource(sourceId: string) {
-  "use step";
-  return executeSource(requireTrialShadowSource(sourceId));
 }
 
 async function executeSource(

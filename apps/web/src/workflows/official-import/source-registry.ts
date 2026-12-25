@@ -17,10 +17,9 @@ export type SourcePolicyState = "approved" | "planned" | "hold";
 export type FetchCadenceHint = "daily" | "weekly";
 /**
  * How the 取得の状況 row starts a fetch: "shadow" starts an ordinary manual
- * shadow run (`/api/official-import/shadow`), "trial" starts a shadow trial
- * that never reaches review (`/api/official-import/shadow-trial`).
+ * shadow run (`/api/official-import/shadow`).
  */
-export type SourceManualRunKind = "shadow" | "trial";
+export type SourceManualRunKind = "shadow";
 /** Held-page report shown inside the source's row, when it has one. */
 export type SourceHeldReportKind =
   "kabuki_event" | "takarazuka_event" | "shochiku_ticket";

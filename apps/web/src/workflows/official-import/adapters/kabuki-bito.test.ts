@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { validateEventEntries } from "@stage-tracker/official-import/event";
 import {
   SourceFetchFailure,
   SourceParseFailure,
   type HeldSourcePage,
 } from "../acquisition";
 import { getOfficialSource } from "../source-registry";
+import { zonedDateTime } from "./japanese-date";
 import {
   createKabukiBitoAdapter,
   parseKabukiDetailedOccurrences,
@@ -13,8 +15,9 @@ import {
 import type { OfficialHtmlDocument, OfficialHtmlFetcher } from "./http";
 import * as performanceTimes from "./kabuki-performance-times";
 
-const source = getOfficialSource("event.kabuki-bito.schedule");
-if (source === null) throw new Error("test source missing");
+const loadedSource = getOfficialSource("event.kabuki-bito.schedule");
+if (loadedSource === null) throw new Error("test source missing");
+const source = loadedSource;
 
 describe("Kabuki-bito adapter facts", () => {
   it("derives the established source key from theater and official play id", async () => {
@@ -1014,6 +1017,402 @@ describe("Kabuki detail timetable isolation", () => {
         throw fatal;
       }),
     ).rejects.toBe(fatal);
+  });
+});
+
+describe("Kabuki /theaters/other/ observed formats", () => {
+  // Real-page-equivalent HTML structures observed on 2026-12-25.
+  function observedOtherDetail(params: {
+    readonly status: string;
+    readonly term: string;
+    readonly timetable: string;
+    readonly theater: string;
+    readonly extra?: string;
+  }): string {
+    return `<div class="box type-content">
+      <p class="type-term text blue">${params.status}</p>
+      <p class="text type-term">${params.term}</p>
+      <p class="text type-timetable">${params.timetable}</p>
+      <p class="text type-theater">${params.theater}</p>
+      <p class="text type-part"></p>
+    </div>
+    <p class="note text">公演日、上演時間、出演者、演目などが急遽予定変更となる場合がございます。あらかじめご了承ください</p>
+    <a class="btn type-calendar" href="/ticket-schedule">チケット発売カレンダー</a>
+    ${params.extra ?? ""}`;
+  }
+
+  async function acquireObserved(
+    playId: string,
+    title: string,
+    indexTerm: string,
+    detailHtml: string,
+  ) {
+    const detailUrl = `https://www.kabuki-bito.jp/theaters/other/play/${playId}`;
+    const indexHtml = `<li class="item"><a href="/theaters/other/play/${playId}"><h3 class="ttl">${title}</h3></a><p class="term">${indexTerm}</p></li>`;
+    const held = vi.fn<(page: HeldSourcePage) => void>();
+    const adapter = createKabukiBitoAdapter(async (_source, url) => ({
+      url,
+      body: url === source.canonicalUrl ? indexHtml : detailHtml,
+      observedAt: "2026-12-25T02:00:00.000Z",
+      contentHash: "a".repeat(64),
+      etag: null,
+      lastModified: null,
+    }));
+    const drafts = await adapter.acquire(source, held);
+    return { drafts, held, detailUrl };
+  }
+
+  it("acquires play/1011 (Misonoza) with daily approximate closing times", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1011",
+      "片岡仁左衛門 坂東玉三郎 ～お話とシネマのひととき～",
+      "2027年1月3日（日）～5日（火）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "\n\t\t\t\t\t2027年1月3日（日）～5日（火）\t\t\t\t",
+        timetable:
+          "\n\t\t\t\t\t\u3000午後2時～<br /><br />\r\n終演予定時間：<br />\r\n3日 午後4時40分頃／4日 午後4時35分頃／5日 午後4時40分頃<br />\r\n※終演予定時間は変更になる可能性があります\t\t\t\t",
+        theater: "劇場：御園座",
+      }),
+    );
+    expect(held).not.toHaveBeenCalled();
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.proposal.sourceKey).toBe("kabuki-bito:other:play:1011");
+    expect(draft.proposal.venue).toBe("御園座");
+    expect(draft.proposal.occurrences).toEqual([
+      {
+        startsAt: "2027-01-03T14:00:00+09:00",
+        endsAt: "2027-01-03T16:40:00+09:00",
+      },
+      {
+        startsAt: "2027-01-04T14:00:00+09:00",
+        endsAt: "2027-01-04T16:35:00+09:00",
+      },
+      {
+        startsAt: "2027-01-05T14:00:00+09:00",
+        endsAt: "2027-01-05T16:40:00+09:00",
+      },
+    ]);
+    expect(draft.proposal.memo).toBe(
+      "終演時刻は公式の概算予定。最新情報は元ページで確認",
+    );
+    expect(
+      validateEventEntries([{ raw: draft.proposal, where: "play/1011" }]).ok,
+    ).toBe(true);
+  });
+
+  it("acquires play/1006 (Sadler's Wells, London) with Europe/London winter UTC offset", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1006",
+      "ロンドン歌舞伎舞踊公演",
+      "2027年1月30日（土）～31日（日）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "\n\t\t\t\t\t2027年1月30日（土）～31日（日）\t\t\t\t",
+        timetable:
+          "\n\t\t\t\t\t30日（土）\u3000午後7時30分～<br />\r\n31日（日）\u3000午後2時～<br />\r\n※現地時間\t\t\t\t",
+        theater: "劇場：サドラーズ・ウェルズ劇場",
+      }),
+    );
+    expect(held).not.toHaveBeenCalled();
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.proposal.sourceKey).toBe("kabuki-bito:other:play:1006");
+    expect(draft.proposal.venue).toBe("サドラーズ・ウェルズ劇場");
+    expect(draft.proposal.occurrences).toEqual([
+      { startsAt: "2027-01-30T19:30:00+00:00", endsAt: null },
+      { startsAt: "2027-01-31T14:00:00+00:00", endsAt: null },
+    ]);
+    expect(draft.proposal.memo).toBeNull();
+    expect(
+      validateEventEntries([{ raw: draft.proposal, where: "play/1006" }]).ok,
+    ).toBe(true);
+  });
+
+  it("holds Sadler's Wells when the final-day evening start crosses endsOn in Asia/Tokyo", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1006",
+      "ロンドン歌舞伎舞踊公演",
+      "2027年1月30日（土）～31日（日）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "2027年1月30日（土）～31日（日）",
+        timetable:
+          "30日（土） 午後7時30分～<br />31日（日） 午後7時30分～<br />※現地時間",
+        theater: "劇場：サドラーズ・ウェルズ劇場",
+      }),
+    );
+    expect(drafts).toEqual([]);
+    expect(held).toHaveBeenCalledOnce();
+    expect(held).toHaveBeenCalledWith(
+      expect.objectContaining({
+        officialExternalId: "1006",
+        startsOn: "2027-01-30",
+        endsOn: "2027-01-31",
+        reasonCode: "source_parse",
+      }),
+    );
+  });
+
+  it("checks Asia/Tokyo date range boundaries on both ends for local-time occurrences", () => {
+    // London winter (UTC+0): 14:59 is 23:59 Tokyo (inside endsOn); 15:00 is next day 00:00 Tokyo (outside endsOn).
+    expect(
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午後7時30分～ 31日（日） 午後2時59分～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toEqual([
+      { startsAt: "2027-01-30T19:30:00+00:00", endsAt: null },
+      { startsAt: "2027-01-31T14:59:00+00:00", endsAt: null },
+    ]);
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午後7時30分～ 31日（日） 午後3時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toThrow(SourceParseFailure);
+    // London summer (BST UTC+1): 16:00 is next day 00:00 Tokyo (outside endsOn).
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-07-10",
+        "2027-07-11",
+        "10日（土） 午後7時30分～ 11日（日） 午後4時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toThrow(SourceParseFailure);
+    // Ahead of Tokyo (Pacific/Auckland, UTC+13 in Jan): 03:59 local is previous day 23:59 Tokyo (before startsOn); 04:00 is 00:00 Tokyo (inside startsOn).
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午前3時59分～ 31日（日） 午後2時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Pacific/Auckland" },
+      ),
+    ).toThrow(SourceParseFailure);
+    expect(
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午前4時～ 31日（日） 午後2時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Pacific/Auckland" },
+      ),
+    ).toEqual([
+      { startsAt: "2027-01-30T04:00:00+13:00", endsAt: null },
+      { startsAt: "2027-01-31T14:00:00+13:00", endsAt: null },
+    ]);
+  });
+
+  it("computes +01:00 BST offset for Sadler's Wells summer local-time performances", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1999",
+      "ロンドン夏公演",
+      "2027年7月10日（土）～11日（日）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "2027年7月10日（土）～11日（日）",
+        timetable:
+          "10日（土） 午後7時30分～<br />11日（日） 午後2時～<br />※現地時間",
+        theater: "劇場：サドラーズ・ウェルズ劇場",
+      }),
+    );
+    expect(held).not.toHaveBeenCalled();
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.proposal.occurrences).toEqual([
+      { startsAt: "2027-07-10T19:30:00+01:00", endsAt: null },
+      { startsAt: "2027-07-11T14:00:00+01:00", endsAt: null },
+    ]);
+  });
+
+  it("handles Europe/London DST boundaries deterministically and fails closed on gap/overlap", () => {
+    expect(zonedDateTime("2027-01-30", 0, 0, "Europe/London")).toBe(
+      "2027-01-30T00:00:00+00:00",
+    );
+    expect(zonedDateTime("2027-07-15", 19, 30, "Europe/London")).toBe(
+      "2027-07-15T19:30:00+01:00",
+    );
+    // UK clocks spring forward 01:00 -> 02:00 on 2027-03-28 (non-existent).
+    expect(() => zonedDateTime("2027-03-28", 1, 30, "Europe/London")).toThrow(
+      SourceParseFailure,
+    );
+    // UK clocks fall back 02:00 -> 01:00 on 2027-10-31 (ambiguous).
+    expect(() => zonedDateTime("2027-10-31", 1, 30, "Europe/London")).toThrow(
+      SourceParseFailure,
+    );
+    expect(() => zonedDateTime("2027-01-30", 19, 30, "Invalid/Zone")).toThrow(
+      SourceParseFailure,
+    );
+  });
+
+  it.each([
+    [
+      "unmapped overseas venue with local time notice",
+      "劇場：メトロポリタン歌劇場",
+      "30日（土） 午後7時30分～<br />31日（日） 午後2時～<br />※現地時間",
+    ],
+    [
+      "domestic venue with local time notice",
+      "劇場：歌舞伎座",
+      "30日（土） 午後7時30分～<br />31日（日） 午後2時～<br />※現地時間",
+    ],
+    [
+      "mapped overseas venue without local time notice",
+      "劇場：サドラーズ・ウェルズ劇場",
+      "30日（土） 午後7時30分～<br />31日（日） 午後2時～",
+    ],
+    [
+      "mapped overseas venue with extra local time note",
+      "劇場：サドラーズ・ウェルズ劇場",
+      "30日（土） 午後7時30分～<br />31日（日） 午後2時～<br />※現地時間（変更あり）",
+    ],
+    [
+      "mapped overseas venue with non-dated headline period",
+      "劇場：サドラーズ・ウェルズ劇場",
+      "午後7時30分～<br />※現地時間",
+    ],
+  ])("holds %s (fail-closed)", async (_label, theater, timetable) => {
+    const { drafts, held } = await acquireObserved(
+      "1006",
+      "海外公演",
+      "2027年1月30日（土）～31日（日）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "2027年1月30日（土）～31日（日）",
+        timetable,
+        theater,
+      }),
+    );
+    expect(drafts).toEqual([]);
+    expect(held).toHaveBeenCalledOnce();
+    expect(held).toHaveBeenCalledWith(
+      expect.objectContaining({
+        officialExternalId: "1006",
+        reasonCode: "source_parse",
+      }),
+    );
+  });
+
+  it("acquires play/1007 (Hakataza) with only the published part and an undecided-part memo", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1007",
+      "六月博多座大歌舞伎",
+      "2027年6月5日（土）～26日（土）",
+      observedOtherDetail({
+        status: "",
+        term: "\n\t\t\t\t\t2027年6月5日（土）～26日（土）\t\t\t\t",
+        timetable:
+          "\n\t\t\t\t\t昼の部\u3000午前11時～<br />\r\n夜の部\u3000決定次第お知らせいたします\t\t\t\t",
+        theater: "劇場：博多座",
+      }),
+    );
+    expect(held).not.toHaveBeenCalled();
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.proposal.sourceKey).toBe("kabuki-bito:other:play:1007");
+    expect(draft.proposal.venue).toBe("博多座");
+    expect(draft.proposal.occurrences).toHaveLength(22);
+    expect(draft.proposal.occurrences[0]).toEqual({
+      startsAt: "2027-06-05T11:00:00+09:00",
+      endsAt: null,
+    });
+    expect(draft.proposal.occurrences[21]).toEqual({
+      startsAt: "2027-06-26T11:00:00+09:00",
+      endsAt: null,
+    });
+    expect(
+      draft.proposal.occurrences.every((item) =>
+        item.startsAt.endsWith("T11:00:00+09:00"),
+      ),
+    ).toBe(true);
+    expect(draft.proposal.memo).toBe("夜の部は開演時間未定のため未掲載");
+    expect(
+      validateEventEntries([{ raw: draft.proposal, where: "play/1007" }]).ok,
+    ).toBe(true);
+  });
+
+  it("holds a partially undecided page if an act-by-act timetable section is present", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1007",
+      "六月博多座大歌舞伎",
+      "2027年6月5日（土）～6日（日）",
+      observedOtherDetail({
+        status: "",
+        term: "2027年6月5日（土）～6日（日）",
+        timetable: "昼の部 午前11時～<br />夜の部 決定次第お知らせいたします",
+        theater: "劇場：博多座",
+        extra: `<section id="timetable"><h3>上演時間</h3><dl class="list type-part"><dt><span>昼の部</span></dt><dd><ul class="list type-program"><li class="item"><time class="time">11：00－2：30</time></li></ul></dd></dl></section>`,
+      }),
+    );
+    expect(drafts).toEqual([]);
+    expect(held).toHaveBeenCalledOnce();
+  });
+
+  it("acquires play/1002 (Nissay Theatre) excluding the rest day", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1002",
+      "日生劇場 四月陽春歌舞伎",
+      "2027年4月7日（水）～25日（日）",
+      observedOtherDetail({
+        status: "2月21日（日）チケット発売予定",
+        term: "\n\t\t\t\t\t2027年4月7日（水）～25日（日）\t\t\t\t",
+        timetable:
+          "\n\t\t\t\t\t昼の部\u3000午前11時30分～<br />\r\n夜の部\u3000午後4時～<br />\r\n【休演】15日（木）<br />\r\n<br />\r\n※夜の部の開演時間は予定です\t\t\t\t",
+        theater: "劇場：日生劇場",
+      }),
+    );
+    expect(held).not.toHaveBeenCalled();
+    expect(drafts).toHaveLength(1);
+    const [draft] = drafts;
+    if (draft?.candidateKind !== "event")
+      throw new Error("event draft missing");
+    expect(draft.proposal.sourceKey).toBe("kabuki-bito:other:play:1002");
+    expect(draft.proposal.venue).toBe("日生劇場");
+    expect(draft.proposal.occurrences).toHaveLength(36);
+    const starts = draft.proposal.occurrences.map((item) => item.startsAt);
+    expect(starts).not.toContain("2027-04-15T11:30:00+09:00");
+    expect(starts).not.toContain("2027-04-15T16:00:00+09:00");
+    expect(starts[0]).toBe("2027-04-07T11:30:00+09:00");
+    expect(starts[1]).toBe("2027-04-07T16:00:00+09:00");
+    expect(starts[35]).toBe("2027-04-25T16:00:00+09:00");
+    expect(draft.proposal.memo).toBe(
+      "公式日程の休演・貸切日をOccurrence候補から除外",
+    );
+    expect(
+      validateEventEntries([{ raw: draft.proposal, where: "play/1002" }]).ok,
+    ).toBe(true);
   });
 });
 
