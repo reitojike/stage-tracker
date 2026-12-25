@@ -28,6 +28,15 @@ export function tokyoDateTime(
   return `${date}T${pad(hour)}:${pad(minute)}:00+09:00`;
 }
 
+const TOKYO_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+export function tokyoDateOf(instantIso: string): string {
+  const instantMs = Date.parse(instantIso);
+  if (Number.isNaN(instantMs)) throw new SourceParseFailure();
+  const tokyo = new Date(instantMs + TOKYO_OFFSET_MS);
+  return `${String(tokyo.getUTCFullYear()).padStart(4, "0")}-${pad(tokyo.getUTCMonth() + 1)}-${pad(tokyo.getUTCDate())}`;
+}
+
 const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
 
 function zonedDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {

@@ -15,8 +15,9 @@ import {
 import type { OfficialHtmlDocument, OfficialHtmlFetcher } from "./http";
 import * as performanceTimes from "./kabuki-performance-times";
 
-const source = getOfficialSource("event.kabuki-bito.schedule");
-if (source === null) throw new Error("test source missing");
+const loadedSource = getOfficialSource("event.kabuki-bito.schedule");
+if (loadedSource === null) throw new Error("test source missing");
+const source = loadedSource;
 
 describe("Kabuki-bito adapter facts", () => {
   it("derives the established source key from theater and official play id", async () => {
@@ -1131,6 +1132,103 @@ describe("Kabuki /theaters/other/ observed formats", () => {
     expect(
       validateEventEntries([{ raw: draft.proposal, where: "play/1006" }]).ok,
     ).toBe(true);
+  });
+
+  it("holds Sadler's Wells when the final-day evening start crosses endsOn in Asia/Tokyo", async () => {
+    const { drafts, held } = await acquireObserved(
+      "1006",
+      "ロンドン歌舞伎舞踊公演",
+      "2027年1月30日（土）～31日（日）",
+      observedOtherDetail({
+        status: "チケット好評販売中",
+        term: "2027年1月30日（土）～31日（日）",
+        timetable:
+          "30日（土） 午後7時30分～<br />31日（日） 午後7時30分～<br />※現地時間",
+        theater: "劇場：サドラーズ・ウェルズ劇場",
+      }),
+    );
+    expect(drafts).toEqual([]);
+    expect(held).toHaveBeenCalledOnce();
+    expect(held).toHaveBeenCalledWith(
+      expect.objectContaining({
+        officialExternalId: "1006",
+        startsOn: "2027-01-30",
+        endsOn: "2027-01-31",
+        reasonCode: "source_parse",
+      }),
+    );
+  });
+
+  it("checks Asia/Tokyo date range boundaries on both ends for local-time occurrences", () => {
+    // London winter (UTC+0): 14:59 is 23:59 Tokyo (inside endsOn); 15:00 is next day 00:00 Tokyo (outside endsOn).
+    expect(
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午後7時30分～ 31日（日） 午後2時59分～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toEqual([
+      { startsAt: "2027-01-30T19:30:00+00:00", endsAt: null },
+      { startsAt: "2027-01-31T14:59:00+00:00", endsAt: null },
+    ]);
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午後7時30分～ 31日（日） 午後3時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toThrow(SourceParseFailure);
+    // London summer (BST UTC+1): 16:00 is next day 00:00 Tokyo (outside endsOn).
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-07-10",
+        "2027-07-11",
+        "10日（土） 午後7時30分～ 11日（日） 午後4時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Europe/London" },
+      ),
+    ).toThrow(SourceParseFailure);
+    // Ahead of Tokyo (Pacific/Auckland, UTC+13 in Jan): 03:59 local is previous day 23:59 Tokyo (before startsOn); 04:00 is 00:00 Tokyo (inside startsOn).
+    expect(() =>
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午前3時59分～ 31日（日） 午後2時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Pacific/Auckland" },
+      ),
+    ).toThrow(SourceParseFailure);
+    expect(
+      parseKabukiDetailedOccurrences(
+        "2027-01-30",
+        "2027-01-31",
+        "30日（土） 午前4時～ 31日（日） 午後2時～ ※現地時間",
+        "",
+        undefined,
+        undefined,
+        undefined,
+        { localTimeZone: "Pacific/Auckland" },
+      ),
+    ).toEqual([
+      { startsAt: "2027-01-30T04:00:00+13:00", endsAt: null },
+      { startsAt: "2027-01-31T14:00:00+13:00", endsAt: null },
+    ]);
   });
 
   it("computes +01:00 BST offset for Sadler's Wells summer local-time performances", async () => {

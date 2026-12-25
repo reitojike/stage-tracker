@@ -28,6 +28,7 @@ import {
   calendarDate,
   enumerateDates,
   parseJapaneseClock,
+  tokyoDateOf,
   tokyoDateTime,
   zonedDateTime,
 } from "./japanese-date";
@@ -307,6 +308,16 @@ export function parseKabukiDetailedOccurrences(
         localTimeZone === undefined
           ? tokyoDateTime(date, clock.hour, clock.minute)
           : zonedDateTime(date, clock.hour, clock.minute, localTimeZone);
+      if (localTimeZone !== undefined) {
+        // Event startsOn/endsOn are validated on Asia/Tokyo calendar dates
+        // (Living Spec EV-006). Fail closed if a local-time occurrence shifts
+        // outside [startsOn, endsOn] in Asia/Tokyo so unapplicable drafts are
+        // held instead of staged.
+        const tokyoDate = tokyoDateOf(startsAt);
+        if (tokyoDate < startsOn || tokyoDate > endsOn) {
+          throw new SourceParseFailure();
+        }
+      }
       if (seen.has(startsAt)) throw new SourceParseFailure();
       seen.add(startsAt);
       return { startsAt, endsAt: null };
@@ -524,7 +535,9 @@ export function createKabukiBitoAdapter(
                           calendarHasOnlyHeadlineClocks = true;
                         },
                         {
-                          localTimeZone,
+                          ...(localTimeZone === undefined
+                            ? {}
+                            : { localTimeZone }),
                           onUndecidedParts: (parts) => {
                             undecidedParts = parts;
                           },
