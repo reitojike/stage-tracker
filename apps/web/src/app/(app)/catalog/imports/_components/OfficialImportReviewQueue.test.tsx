@@ -811,7 +811,7 @@ describe("OfficialImportReviewQueue", () => {
     );
 
     expect(candidateRows()[0]).toHaveTextContent(
-      /販売日程・締切.*2026-09-19 → .*2026-09-20/,
+      "販売日程・締切 application_close 2026-09-19 → application_close 2026-09-20T23:00:00+09:00",
     );
     const sheet = await openCandidate(/提案先公演/u);
     expect(
