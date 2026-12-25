@@ -37,7 +37,6 @@ vi.mock("@/lib/actions/officialImportApply.actions", () => ({
 }));
 vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
   checkOfficialImportRunResultAction: vi.fn(),
-  checkTrialRunResultAction: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),

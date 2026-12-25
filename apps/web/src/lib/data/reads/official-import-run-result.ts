@@ -10,7 +10,7 @@ import { classifyPostgrestError } from "@/lib/data/supabase-select";
 import { runSupabaseSelect } from "@/lib/data/supabase-select";
 import { deriveOfficialImportScheduledRetryRunId } from "@/workflows/official-import/run-identity";
 import type {
-  ResultSourceId,
+  ManualImportSourceId,
   OfficialImportRunResult,
   OfficialImportRunResultState,
 } from "./official-import-run-result-types";
@@ -74,7 +74,7 @@ const DAY_MS = 24 * 60 * 60 * 1_000;
  * the delivery was late, so both are checked; no column records the kind.
  */
 function retryMark(
-  sourceId: ResultSourceId,
+  sourceId: ManualImportSourceId,
   runId: string,
   startedAt: string,
 ): { readonly retry?: true } {
@@ -102,7 +102,7 @@ const LATEST_RUN_COLUMNS =
  */
 async function resolveRunResult(
   client: SupabaseClient<Database>,
-  sourceId: ResultSourceId,
+  sourceId: ManualImportSourceId,
   row: unknown,
 ): Promise<ReadResult<OfficialImportRunResult>> {
   const parsed = runRowSchema.safeParse(row);
@@ -172,7 +172,7 @@ async function resolveRunResult(
  */
 export async function loadLatestOfficialImportRunResult(
   client: SupabaseClient<Database>,
-  sourceId: ResultSourceId,
+  sourceId: ManualImportSourceId,
 ): Promise<ReadResult<OfficialImportRunResult | null>> {
   const runs = await runSupabaseSelect(
     client
@@ -201,8 +201,8 @@ export async function loadLatestOfficialImportRunResult(
  */
 export async function loadLatestOfficialImportRunResults(
   client: SupabaseClient<Database>,
-  sourceIds: readonly ResultSourceId[],
-): Promise<ReadonlyMap<ResultSourceId, OfficialImportRunResultState>> {
+  sourceIds: readonly ManualImportSourceId[],
+): Promise<ReadonlyMap<ManualImportSourceId, OfficialImportRunResultState>> {
   if (sourceIds.length === 0) return new Map();
   const runs = await runSupabaseSelect(
     client
@@ -219,7 +219,7 @@ export async function loadLatestOfficialImportRunResults(
     sourceIds.map(
       async (
         sourceId,
-      ): Promise<[ResultSourceId, OfficialImportRunResultState]> => {
+      ): Promise<[ManualImportSourceId, OfficialImportRunResultState]> => {
         const sourceRows = rows.filter((row) => row.source_id === sourceId);
         if (sourceRows.length === 0) {
           return [sourceId, { kind: "loaded", run: null }];

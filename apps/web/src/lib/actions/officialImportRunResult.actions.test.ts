@@ -21,7 +21,7 @@ vi.mock("@/lib/data/reads/official-import-run-result", () => ({
   },
 }));
 
-const { checkOfficialImportRunResultAction, checkTrialRunResultAction } =
+const { checkOfficialImportRunResultAction } =
   await import("./officialImportRunResult.actions.js");
 
 describe("checkOfficialImportRunResultAction", () => {
@@ -77,27 +77,13 @@ describe("checkOfficialImportRunResultAction", () => {
   it.each([
     "ticket.vpass.takarazuka-east",
     "ticket.vpass.takarazuka-west",
-  ] as const)(
-    "keeps results of %s creator-only through both the regular and the trial action",
-    async (sourceId) => {
-      // Vpass moved to the regular manual import (2026-12-24); the regular
-      // action is creator-only for it like every other manual source.
-      mockIsCreator.mockResolvedValueOnce(false);
-      expect(
-        (await checkOfficialImportRunResultAction({ sourceId }))?.serverError,
-      ).toMatchObject({ kind: "permission-denied" });
-      mockIsCreator.mockResolvedValueOnce(false);
-      expect(
-        (await checkTrialRunResultAction({ sourceId }))?.serverError,
-      ).toMatchObject({ kind: "permission-denied" });
-      expect(mockLoad).not.toHaveBeenCalled();
-      mockLoad.mockResolvedValue({ ok: true, value: null });
-      expect((await checkTrialRunResultAction({ sourceId }))?.data).toEqual({
-        run: null,
-      });
-      expect(mockLoad).toHaveBeenCalledExactlyOnceWith(supabaseStub, sourceId);
-    },
-  );
+  ] as const)("keeps results of %s creator-only", async (sourceId) => {
+    mockIsCreator.mockResolvedValueOnce(false);
+    expect(
+      (await checkOfficialImportRunResultAction({ sourceId }))?.serverError,
+    ).toMatchObject({ kind: "permission-denied" });
+    expect(mockLoad).not.toHaveBeenCalled();
+  });
   it("does not read runs for a non-creator", async () => {
     mockIsCreator.mockResolvedValue(false);
 

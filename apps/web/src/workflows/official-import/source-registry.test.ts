@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MANUAL_IMPORT_SOURCE_IDS,
-  TRIAL_RESULT_SOURCE_IDS,
-} from "@/lib/data/reads/official-import-run-result-types";
+import { MANUAL_IMPORT_SOURCE_IDS } from "@/lib/data/reads/official-import-run-result-types";
 import {
   OfficialSourceRegistryError,
   assertAllowedSourceUrl,
@@ -445,44 +442,17 @@ describe("official source screen rows", () => {
       id: "event.added-without-row.schedule",
       screen: { ...kabuki.screen, manualRun: null },
     };
-    const asTrial: OfficialSourceDefinition = {
-      ...kabuki,
-      id: "event.added-as-trial.schedule",
-      screen: { ...kabuki.screen, manualRun: "trial" },
-    };
     expect(
-      sourcesMissingManualRun([...listOfficialSources(), withoutRow, asTrial]),
-    ).toEqual([withoutRow.id, asTrial.id]);
-  });
-
-  it("offers a trial row only for held sources outside review", () => {
-    for (const source of listOfficialSources()) {
-      if (source.screen.manualRun !== "trial") continue;
-      expect(source).toMatchObject({
-        enabled: false,
-        scheduledEnabled: false,
-        policyState: "hold",
-      });
-    }
+      sourcesMissingManualRun([...listOfficialSources(), withoutRow]),
+    ).toEqual([withoutRow.id]);
   });
 
   it("keeps the run-result source ids aligned with the registry rows", () => {
-    const idsOf = (kind: "shadow" | "trial") =>
-      listOfficialSources()
-        .filter((source) => source.screen.manualRun === kind)
-        .map((source) => source.id)
-        .sort();
-    expect(idsOf("shadow")).toEqual([...MANUAL_IMPORT_SOURCE_IDS].sort());
-    // No registered source is on hold since Vpass moved to regular manual runs,
-    // while checkTrialRunResultAction still accepts the Vpass ids; any trial
-    // row added later must be in TRIAL_RESULT_SOURCE_IDS.
-    expect(idsOf("trial")).toEqual([]);
-    for (const id of idsOf("trial")) {
-      expect(TRIAL_RESULT_SOURCE_IDS).toContain(id);
-    }
-    for (const id of TRIAL_RESULT_SOURCE_IDS) {
-      expect(getOfficialSource(id)).not.toBeNull();
-    }
+    const shadowIds = listOfficialSources()
+      .filter((source) => source.screen.manualRun === "shadow")
+      .map((source) => source.id)
+      .sort();
+    expect(shadowIds).toEqual([...MANUAL_IMPORT_SOURCE_IDS].sort());
   });
 
   it("lists manual-run rows in their declared screen order", () => {

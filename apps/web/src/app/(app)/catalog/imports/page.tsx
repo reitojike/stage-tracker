@@ -18,10 +18,7 @@ import {
   checkOfficialImportApplyResultAction,
   startOfficialImportApplyAction,
 } from "@/lib/actions/officialImportApply.actions";
-import {
-  checkTrialRunResultAction,
-  checkOfficialImportRunResultAction,
-} from "@/lib/actions/officialImportRunResult.actions";
+import { checkOfficialImportRunResultAction } from "@/lib/actions/officialImportRunResult.actions";
 import {
   listManualRunSources,
   type OfficialSourceDefinition,
@@ -46,8 +43,7 @@ import { actionableCandidates } from "./_lib/review-display";
 import { loadLatestOfficialImportRunResults } from "@/lib/data/reads/official-import-run-result";
 import {
   isManualImportSourceId,
-  isTrialResultSourceId,
-  type ResultSourceId,
+  type ManualImportSourceId,
   type OfficialImportRunResultState,
 } from "@/lib/data/reads/official-import-run-result-types";
 
@@ -59,8 +55,10 @@ function countFailedRuns(
   ).length;
 }
 
-function resultSourceId(source: OfficialSourceDefinition): ResultSourceId {
-  if (isManualImportSourceId(source.id) || isTrialResultSourceId(source.id)) {
+function resultSourceId(
+  source: OfficialSourceDefinition,
+): ManualImportSourceId {
+  if (isManualImportSourceId(source.id)) {
     return source.id;
   }
   // The registry test keeps every manual-run row readable; a source added
@@ -81,26 +79,11 @@ function ManualRunRow({
   if (screen.manualRun === "shadow" && isManualImportSourceId(id)) {
     return (
       <ManualShadowRun
-        kind="shadow"
         sourceId={id}
         name={screen.name}
         note={screen.note}
         initialResult={initialResult}
         runResultAction={checkOfficialImportRunResultAction}
-      >
-        {heldReport}
-      </ManualShadowRun>
-    );
-  }
-  if (screen.manualRun === "trial" && isTrialResultSourceId(id)) {
-    return (
-      <ManualShadowRun
-        kind="trial"
-        sourceId={id}
-        name={screen.name}
-        note={screen.note}
-        initialResult={initialResult}
-        runResultAction={checkTrialRunResultAction}
       >
         {heldReport}
       </ManualShadowRun>
