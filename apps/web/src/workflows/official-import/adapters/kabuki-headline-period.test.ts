@@ -297,4 +297,190 @@ describe("verified Kabuki headline period", () => {
       ),
     ).toThrow(SourceParseFailure);
   });
+
+  // Observed on play/1011 (御園座, 2027-01-03～05) after normalizedText().
+  const dailyClosingTimetable =
+    "午後2時～ 終演予定時間： 3日 午後4時40分頃／4日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります";
+
+  it("stages verified daily approximate closing times for a single unlabeled performance", () => {
+    const occurrences = parseKabukiHeadlinePeriod(
+      "2027-01-03",
+      "2027-01-05",
+      dailyClosingTimetable,
+    );
+    expect(occurrences).toEqual([
+      {
+        startsAt: "2027-01-03T14:00:00+09:00",
+        endsAt: "2027-01-03T16:40:00+09:00",
+      },
+      {
+        startsAt: "2027-01-04T14:00:00+09:00",
+        endsAt: "2027-01-04T16:35:00+09:00",
+      },
+      {
+        startsAt: "2027-01-05T14:00:00+09:00",
+        endsAt: "2027-01-05T16:40:00+09:00",
+      },
+    ]);
+  });
+
+  it("validates weekday annotations on daily approximate closing times", () => {
+    const occurrences = parseKabukiHeadlinePeriod(
+      "2027-01-03",
+      "2027-01-05",
+      "午後2時～ 終演予定時間：3日（日） 午後4時40分頃／4日（月） 午後4時35分頃／5日（火） 午後4時頃 ※終演予定時間は変更になる可能性があります",
+    );
+    expect(occurrences.map((item) => item.endsAt)).toEqual([
+      "2027-01-03T16:40:00+09:00",
+      "2027-01-04T16:35:00+09:00",
+      "2027-01-05T16:00:00+09:00",
+    ]);
+  });
+
+  it.each([
+    [
+      "missing a date in the range",
+      "午後2時～ 終演予定時間：3日 午後4時40分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "duplicate date",
+      "午後2時～ 終演予定時間：3日 午後4時40分頃／3日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "date outside the range",
+      "午後2時～ 終演予定時間：3日 午後4時40分頃／4日 午後4時35分頃／6日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "wrong weekday annotation",
+      "午後2時～ 終演予定時間：3日（月） 午後4時40分頃／4日（月） 午後4時35分頃／5日（火） 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "closing time not after opening",
+      "午後2時～ 終演予定時間：3日 午後2時00分頃／4日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "invalid hour",
+      "午後2時～ 終演予定時間：3日 午後13時40分頃／4日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "single closing time without date",
+      "午後2時～ 終演予定時間：午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    ["trailing unknown text", `${dailyClosingTimetable} ※4日は中止`],
+    [
+      "combined with rest day",
+      "午後2時～ 【休演】4日（月） 終演予定時間：3日 午後4時40分頃／4日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "multi-part schedule with daily closing times",
+      "昼の部 午前11時～ 夜の部 午後4時～ 終演予定時間：3日 午後4時40分頃／4日 午後4時35分頃／5日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+    ],
+  ])("fails closed for invalid daily closing times: %s", (_, text) => {
+    expect(() =>
+      parseKabukiHeadlinePeriod("2027-01-03", "2027-01-05", text),
+    ).toThrow(SourceParseFailure);
+  });
+
+  it("rejects ambiguous day numbers across a month-spanning daily closing list", () => {
+    expect(() =>
+      parseKabukiHeadlinePeriod(
+        "2027-01-03",
+        "2027-02-03",
+        "午後2時～ 終演予定時間：3日 午後4時40分頃 ※終演予定時間は変更になる可能性があります",
+      ),
+    ).toThrow(SourceParseFailure);
+  });
+
+  // Observed on play/1007 (博多座, 2027-06-05～26) after normalizedText().
+  const partialUndecidedTimetable =
+    "昼の部 午前11時～ 夜の部 決定次第お知らせいたします";
+
+  it("stages only published parts and reports undecided parts", () => {
+    let reportedUndecided: readonly string[] = [];
+    let reportedParts: unknown = null;
+    const occurrences = parseKabukiHeadlinePeriod(
+      "2027-06-05",
+      "2027-06-26",
+      partialUndecidedTimetable,
+      (parts) => {
+        reportedParts = parts;
+      },
+      (parts) => {
+        reportedUndecided = parts;
+      },
+    );
+    expect(occurrences).toHaveLength(22);
+    expect(occurrences[0]).toEqual({
+      startsAt: "2027-06-05T11:00:00+09:00",
+      endsAt: null,
+    });
+    expect(occurrences[21]).toEqual({
+      startsAt: "2027-06-26T11:00:00+09:00",
+      endsAt: null,
+    });
+    expect(reportedUndecided).toEqual(["夜の部"]);
+    expect(reportedParts).toBeNull();
+  });
+
+  it("supports an undecided first part and rest days alongside a published part", () => {
+    let reportedUndecided: readonly string[] = [];
+    const occurrences = parseKabukiHeadlinePeriod(
+      "2027-06-05",
+      "2027-06-07",
+      "昼の部 決定次第お知らせいたします 夜の部 午後4時～ 【休演】6日（日）",
+      undefined,
+      (parts) => {
+        reportedUndecided = parts;
+      },
+    );
+    expect(occurrences.map((item) => item.startsAt)).toEqual([
+      "2027-06-05T16:00:00+09:00",
+      "2027-06-07T16:00:00+09:00",
+    ]);
+    expect(reportedUndecided).toEqual(["昼の部"]);
+  });
+
+  it.each([
+    [
+      "all parts undecided",
+      "昼の部 決定次第お知らせいたします 夜の部 決定次第お知らせいたします",
+    ],
+    [
+      "duplicate part name across decided and undecided",
+      "昼の部 午前11時～ 昼の部 決定次第お知らせいたします",
+    ],
+    [
+      "duplicate undecided part",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします 夜の部 決定次第お知らせいたします",
+    ],
+    ["unrecognized undecided wording", "昼の部 午前11時～ 夜の部 未定"],
+    [
+      "unlabeled clock mixed with undecided named part",
+      "午前11時～ 夜の部 決定次第お知らせいたします",
+    ],
+    [
+      "undecided part with closing time note",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします 終演予定時間：昼の部 午後3時頃 ※終演予定時間は変更になる可能性があります",
+    ],
+    [
+      "undecided part with unlabeled private day",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします 【貸切】6日（日）",
+    ],
+    [
+      "private day targeting undecided part",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします 【貸切】夜の部：6日（日）",
+    ],
+    [
+      "tentative notice targeting undecided part",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします ※夜の部の開演時間は予定です",
+    ],
+    [
+      "morning-only notice with undecided part",
+      "昼の部 午前11時～ 夜の部 決定次第お知らせいたします ※7日（月）は、午前の部のみ1回公演",
+    ],
+  ])("fails closed for unsupported undecided-part text: %s", (_, text) => {
+    expect(() =>
+      parseKabukiHeadlinePeriod("2027-06-05", "2027-06-07", text),
+    ).toThrow(SourceParseFailure);
+  });
 });

@@ -1,9 +1,6 @@
 import type { EventDurableCandidate } from "@stage-tracker/official-import/durable-candidate";
 import { createBitfanSchedulesAdapter } from "./adapters/bitfan-schedules";
-import {
-  runOfficialImportShadowSource,
-  runTrialShadowSource,
-} from "./steps/run-shadow-source";
+import { runOfficialImportShadowSource } from "./steps/run-shadow-source";
 import { describe, expect, it, vi } from "vitest";
 import {
   ProviderUnavailableFailure,
@@ -1539,20 +1536,12 @@ it.each([
   ["ticket.vpass.takarazuka-east", "vpass-east"],
   ["ticket.vpass.takarazuka-west", "vpass-west"],
 ] as const)(
-  "refuses the trial path for the enabled %s before preparing a run and commits its standard shadow run through staging",
+  "commits the standard shadow run for enabled %s through staging",
   async (sourceId, stepId) => {
     const harness = repositoryHarness();
     step.metadata.mockReturnValue({ stepId, attempt: 1 });
     step.repository.mockReturnValue(harness.repository);
     step.adapter.mockReturnValue({ acquire: async () => [] });
-    // A registered source outside the trial allowlist is still refused.
-    await expect(
-      runTrialShadowSource("event.kabuki-bito.schedule"),
-    ).rejects.toThrow();
-    // Vpass cleared its policy gate (2026-12-24), so the trial allowlist,
-    // which admits only held sources, now refuses it as well.
-    await expect(runTrialShadowSource(sourceId)).rejects.toThrow();
-    expect(harness.prepareRun).not.toHaveBeenCalled();
     await expect(
       runOfficialImportShadowSource(sourceId),
     ).resolves.toMatchObject({

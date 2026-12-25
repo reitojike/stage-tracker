@@ -4,7 +4,6 @@ import type {
   ManualImportSourceId,
   OfficialImportRunResult,
   OfficialImportRunResultState,
-  TrialResultSourceId,
 } from "@/lib/data/reads/official-import-run-result-types";
 import { getOfficialSource } from "@/workflows/official-import/source-registry";
 import {
@@ -40,7 +39,6 @@ function SourceRun({
   return (
     <ManualShadowRun
       {...props}
-      kind="shadow"
       sourceId={sourceId}
       name={source.screen.name}
       note={source.screen.note}
@@ -794,94 +792,6 @@ describe("Vpass manual shadow runs", () => {
           kind: "loaded",
           run: {
             ...manualBase,
-            sourceId,
-            status: "failed",
-            failureReason: "unsupported_format",
-            failureClassification: "source_parse",
-            failurePhase: "acquisition",
-          },
-        }}
-        runResultAction={vi.fn()}
-      />,
-    );
-    expect(screen.getByText(/解析失敗/u)).toBeInTheDocument();
-    expect(
-      screen.getByText(/失敗した段階：公式情報の取得/u),
-    ).toBeInTheDocument();
-  });
-});
-
-describe("shadow trial rows", () => {
-  const trialBase = {
-    runId: "trial",
-    startedAt: "2026-12-19T00:00:00Z",
-    finishedAt: "2026-12-19T00:01:00Z",
-  } as const;
-
-  it.each<[string, TrialResultSourceId]>([
-    ["Vpass 宝塚（東）影試験", "ticket.vpass.takarazuka-east"],
-    ["Vpass 宝塚（西）影試験", "ticket.vpass.takarazuka-west"],
-  ])(
-    "%s starts only the trial endpoint and polls the candidate count",
-    async (name, sourceId) => {
-      vi.useFakeTimers();
-      const fetcher = vi.fn().mockResolvedValue({ status: 202 });
-      vi.stubGlobal("fetch", fetcher);
-      const action = vi.fn().mockResolvedValue({
-        data: {
-          run: {
-            ...trialBase,
-            sourceId,
-            status: "completed",
-            candidateCount: 3,
-            heldPageCount: 0,
-          },
-        },
-      });
-      render(
-        <ManualShadowRun
-          kind="trial"
-          sourceId={sourceId}
-          name={name}
-          note="試験取得のみ。候補は反映されません。"
-          initialResult={{ kind: "loaded", run: null }}
-          runResultAction={action}
-        />,
-      );
-      expect(
-        screen.getByText("試験取得のみ。候補は反映されません。"),
-      ).toBeInTheDocument();
-      await act(async () => {
-        fireEvent.click(
-          screen.getByRole("button", { name: `${name}をいま取得` }),
-        );
-      });
-      expect(fetcher).toHaveBeenCalledWith(
-        "/api/official-import/shadow-trial",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ sourceId }),
-        }),
-      );
-      await advancePoll();
-      expect(action).toHaveBeenCalledWith({ sourceId });
-      expect(screen.getByText(/確認待ちの候補 3件/u)).toBeInTheDocument();
-    },
-  );
-
-  it.each<TrialResultSourceId>([
-    "ticket.vpass.takarazuka-east",
-    "ticket.vpass.takarazuka-west",
-  ])("%s shows failure classification and phase", (sourceId) => {
-    render(
-      <ManualShadowRun
-        kind="trial"
-        sourceId={sourceId}
-        name="影試験"
-        initialResult={{
-          kind: "loaded",
-          run: {
-            ...trialBase,
             sourceId,
             status: "failed",
             failureReason: "unsupported_format",

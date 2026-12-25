@@ -197,7 +197,6 @@ function SourceRow({
   if (source === null) throw new Error(`Unknown source: ${sourceId}`);
   return (
     <ManualShadowRun
-      kind="shadow"
       sourceId={sourceId}
       name={source.screen.name}
       note={source.screen.note}

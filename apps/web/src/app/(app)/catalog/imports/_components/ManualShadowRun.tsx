@@ -5,18 +5,16 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type {
   ManualImportSourceId,
-  ResultSourceId,
   OfficialImportRunFailureClassification,
   OfficialImportRunFailurePhase,
   OfficialImportRunFailureReason,
   OfficialImportRunResult,
   OfficialImportRunResultState,
 } from "@/lib/data/reads/official-import-run-result-types";
-import type { SourceManualRunKind } from "@/workflows/official-import/source-registry";
 
-export type OfficialImportRunResultAction<
-  T extends ResultSourceId = ManualImportSourceId,
-> = (input: { readonly sourceId: T }) => Promise<
+export type OfficialImportRunResultAction = (input: {
+  readonly sourceId: ManualImportSourceId;
+}) => Promise<
   | {
       readonly data?:
         { readonly run: OfficialImportRunResult | null } | undefined;
@@ -26,11 +24,9 @@ export type OfficialImportRunResultAction<
   | undefined
 >;
 
-export interface ManualShadowRunProps<
-  T extends ResultSourceId = ManualImportSourceId,
-> {
+export interface ManualShadowRunProps {
   readonly initialResult: OfficialImportRunResultState;
-  readonly runResultAction: OfficialImportRunResultAction<T>;
+  readonly runResultAction: OfficialImportRunResultAction;
   /** Content that belongs to this source, such as its held-page report. */
   readonly children?: ReactNode;
 }
@@ -166,10 +162,7 @@ function sameResult(
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-const START_ENDPOINTS: Record<SourceManualRunKind, string> = {
-  shadow: "/api/official-import/shadow",
-  trial: "/api/official-import/shadow-trial",
-};
+const START_ENDPOINT = "/api/official-import/shadow";
 
 /** Heading id of a source's row, derived from its registry id. */
 export function manualRunHeadingId(sourceId: string): string {
@@ -180,24 +173,20 @@ export function manualRunHeadingId(sourceId: string): string {
  * One source's row on the 取得の状況 tab: its latest run and the button that
  * starts a manual fetch. Every row is rendered from the source registry.
  */
-export function ManualShadowRun<T extends ResultSourceId>({
-  kind,
+export function ManualShadowRun({
   sourceId,
   name,
   note,
   initialResult,
   runResultAction,
   children,
-}: ManualShadowRunProps<T> & {
-  /** "trial" starts a shadow trial whose candidates are never applied. */
-  readonly kind: SourceManualRunKind;
-  readonly sourceId: T;
+}: ManualShadowRunProps & {
+  readonly sourceId: ManualImportSourceId;
   /** Source name shown in the row, e.g. "宝塚 公演情報". */
   readonly name: string;
   /** A source-specific operating note, when one is needed. */
   readonly note?: string | undefined;
 }) {
-  const endpoint = START_ENDPOINTS[kind];
   const headingId = manualRunHeadingId(sourceId);
   const router = useRouter();
   const inFlight = useRef(false);
@@ -322,7 +311,7 @@ export function ManualShadowRun<T extends ResultSourceId>({
     inFlight.current = true;
     setStartStatus("starting");
     try {
-      const response = await fetch(endpoint, {
+      const response = await fetch(START_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sourceId }),
