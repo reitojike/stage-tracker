@@ -28,6 +28,100 @@ export function tokyoDateTime(
   return `${date}T${pad(hour)}:${pad(minute)}:00+09:00`;
 }
 
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function zonedDateTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zonedFormatters.get(timeZone);
+  if (formatter === undefined) {
+    try {
+      formatter = new Intl.DateTimeFormat("en-GB", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      });
+    } catch {
+      throw new SourceParseFailure();
+    }
+    zonedFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function localWallAsUtcMs(
+  formatter: Intl.DateTimeFormat,
+  utcMs: number,
+): number {
+  const parts = formatter.formatToParts(new Date(utcMs));
+  const value = (type: Intl.DateTimeFormatPartTypes): number => {
+    const raw = parts.find((entry) => entry.type === type)?.value;
+    const parsed = Number(raw);
+    if (raw === undefined || !Number.isInteger(parsed))
+      throw new SourceParseFailure();
+    return parsed;
+  };
+  return Date.UTC(
+    value("year"),
+    value("month") - 1,
+    value("day"),
+    value("hour"),
+    value("minute"),
+    value("second"),
+  );
+}
+
+/**
+ * Formats a local wall-clock date and time in the given IANA timezone with its
+ * exact UTC offset for that date. Fails closed on non-existent (DST gap) or
+ * ambiguous (DST overlap) local times.
+ */
+export function zonedDateTime(
+  date: string,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): string {
+  const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/u);
+  if (match === null || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new SourceParseFailure();
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (calendarDate(year, month, day) !== date) throw new SourceParseFailure();
+  const formatter = zonedDateTimeFormatter(timeZone);
+  const wallMs = Date.UTC(year, month - 1, day, hour, minute, 0);
+  const offsetAt = (utcMs: number): number =>
+    localWallAsUtcMs(formatter, utcMs) - utcMs;
+  const approxInstant = wallMs - offsetAt(wallMs);
+  const candidateOffsets = new Set<number>([
+    offsetAt(approxInstant),
+    offsetAt(approxInstant - 2 * 60 * 60 * 1000),
+    offsetAt(approxInstant + 2 * 60 * 60 * 1000),
+  ]);
+  const matchingInstants = new Map<number, number>();
+  for (const offsetMs of candidateOffsets) {
+    const instant = wallMs - offsetMs;
+    if (localWallAsUtcMs(formatter, instant) === wallMs) {
+      matchingInstants.set(instant, offsetMs);
+    }
+  }
+  if (matchingInstants.size !== 1) throw new SourceParseFailure();
+  const offsetMs = [...matchingInstants.values()][0];
+  if (offsetMs === undefined || offsetMs % 60_000 !== 0)
+    throw new SourceParseFailure();
+  const offsetMinutes = offsetMs / 60_000;
+  const sign = offsetMinutes < 0 ? "-" : "+";
+  const absMinutes = Math.abs(offsetMinutes);
+  const offsetHour = pad(Math.floor(absMinutes / 60));
+  const offsetMinute = pad(absMinutes % 60);
+  return `${date}T${pad(hour)}:${pad(minute)}:00${sign}${offsetHour}:${offsetMinute}`;
+}
+
 export function enumerateDates(startsOn: string, endsOn: string): string[] {
   const result: string[] = [];
   const cursor = new Date(`${startsOn}T00:00:00Z`);
