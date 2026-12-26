@@ -12,6 +12,7 @@ import {
   type TokyoCalendarDate,
 } from "@stage-tracker/domain";
 import { getCatalogApiQueryRunner } from "@/lib/catalog-api/db";
+import { classifyCatalogApiError } from "@/lib/catalog-api/error-classification";
 import {
   getCatalogEventDetail,
   listCatalogImportHealth,
@@ -102,6 +103,26 @@ function parseOptionalMilestoneType(
 }
 
 const MAX_RANGE_DAYS = 366;
+export type CatalogApiOperationName =
+  | "events"
+  | "event-detail"
+  | "occurrence-detail"
+  | "ticket-deadlines"
+  | "import-health";
+
+function logCatalogApiOperationFailure(
+  operation: CatalogApiOperationName,
+  startedAt: number,
+  error: unknown,
+): void {
+  const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
+  console.error("Catalog API v1 operation failed", {
+    operation,
+    durationMs,
+    ...classifyCatalogApiError(error),
+  });
+}
+
 function observeRange(
   operation: "events" | "ticket-deadlines",
   from: TokyoCalendarDate | null,
@@ -186,6 +207,7 @@ export async function readCatalogEventsInRange(
     return failure(503, "not_configured");
   }
 
+  const startedAt = performance.now();
   try {
     const events = await listCatalogEventsInRange(runner, {
       ...search,
@@ -202,8 +224,8 @@ export async function readCatalogEventsInRange(
           : {}),
       },
     };
-  } catch {
-    console.error("Catalog API v1 failed to list events in range");
+  } catch (error) {
+    logCatalogApiOperationFailure("events", startedAt, error);
     return failure(500, "query_failed");
   }
 }
@@ -226,14 +248,15 @@ export async function readCatalogEventDetail(
     return failure(503, "not_configured");
   }
 
+  const startedAt = performance.now();
   try {
     const event = await getCatalogEventDetail(runner, parsedEventId.data);
     if (event === null) {
       return failure(404, "not_found");
     }
     return { ok: true, body: { event } };
-  } catch {
-    console.error("Catalog API v1 failed to read event detail");
+  } catch (error) {
+    logCatalogApiOperationFailure("event-detail", startedAt, error);
     return failure(500, "query_failed");
   }
 }
@@ -256,6 +279,7 @@ export async function readCatalogOccurrenceDetail(
     return failure(503, "not_configured");
   }
 
+  const startedAt = performance.now();
   try {
     const occurrence = await getCatalogOccurrenceDetail(
       runner,
@@ -265,8 +289,8 @@ export async function readCatalogOccurrenceDetail(
       return failure(404, "not_found");
     }
     return { ok: true, body: { occurrence } };
-  } catch {
-    console.error("Catalog API v1 failed to read occurrence detail");
+  } catch (error) {
+    logCatalogApiOperationFailure("occurrence-detail", startedAt, error);
     return failure(500, "query_failed");
   }
 }
@@ -329,6 +353,7 @@ export async function readCatalogTicketDeadlines(
     milestoneType: milestoneType.value,
   };
 
+  const startedAt = performance.now();
   try {
     const deadlines = await listCatalogTicketDeadlines(runner, filters);
     return {
@@ -341,8 +366,8 @@ export async function readCatalogTicketDeadlines(
           : {}),
       },
     };
-  } catch {
-    console.error("Catalog API v1 failed to list ticket deadlines");
+  } catch (error) {
+    logCatalogApiOperationFailure("ticket-deadlines", startedAt, error);
     return failure(500, "query_failed");
   }
 }
@@ -354,13 +379,14 @@ export async function readCatalogImportHealth(): Promise<
 > {
   const runner = getCatalogApiQueryRunner();
   if (runner === null) return failure(503, "not_configured");
+  const startedAt = performance.now();
   try {
     return {
       ok: true,
       body: { sources: await listCatalogImportHealth(runner) },
     };
-  } catch {
-    console.error("Catalog API v1 failed to read import health");
+  } catch (error) {
+    logCatalogApiOperationFailure("import-health", startedAt, error);
     return failure(500, "query_failed");
   }
 }
