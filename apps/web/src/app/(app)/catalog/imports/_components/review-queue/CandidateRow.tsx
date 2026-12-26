@@ -97,8 +97,21 @@ function reviewDiff(candidate: OfficialImportReviewCandidate) {
             .join(" "),
         )
         .sort();
-    const before = times(currentEvent?.occurrences ?? []);
-    const after = times(proposal.occurrences);
+    const current = currentEvent?.occurrences ?? [];
+    const applied = new Map(
+      current.map((item) => [Date.parse(item.startsAt), item]),
+    );
+    for (const item of proposal.occurrences) {
+      const instant = Date.parse(item.startsAt);
+      const existing = applied.get(instant);
+      applied.set(instant, {
+        startsAt: item.startsAt,
+        doorsAt: item.doorsAt ?? existing?.doorsAt ?? null,
+        endsAt: item.endsAt ?? existing?.endsAt ?? null,
+      });
+    }
+    const before = times(current);
+    const after = times([...applied.values()]);
     compare(
       "開演日時",
       before.filter((time) => !after.includes(time)).join("、"),

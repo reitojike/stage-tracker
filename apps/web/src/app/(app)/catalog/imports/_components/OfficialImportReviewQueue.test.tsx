@@ -197,6 +197,78 @@ describe("OfficialImportReviewQueue", () => {
     expect(candidateRows()[0]).toHaveTextContent("source_changed");
   });
 
+  it.each([
+    {
+      name: "adds a new occurrence without removing an omitted one",
+      startsAt: "2026-10-02T10:00:00+09:00",
+      doorsAt: null,
+      endsAt: null,
+      expected: "開演日時 なし → 2026/10/02 10:00",
+    },
+    {
+      name: "keeps both times when the proposal omits them",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: null,
+      endsAt: null,
+      expected: "",
+    },
+    {
+      name: "updates doors while keeping the end time",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: "2026-10-01T09:15:00+09:00",
+      endsAt: null,
+      expected:
+        "開演日時 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:00 → 2026/10/01 10:00 開場 2026/10/01 9:15 終演 2026/10/01 12:00",
+    },
+    {
+      name: "updates the end time while keeping doors",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: null,
+      endsAt: "2026-10-01T12:30:00+09:00",
+      expected:
+        "開演日時 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:00 → 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:30",
+    },
+  ])("$name", ({ startsAt, doorsAt, endsAt, expected }) => {
+    const { proposal } = candidate;
+    if (proposal.kind !== "event") throw new Error("Expected event fixture");
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [
+            {
+              ...candidate,
+              currentEvent: {
+                ...proposal,
+                id: "22222222-2222-4222-8222-222222222222",
+                occurrences: [
+                  {
+                    startsAt: "2026-10-01T10:00:00+09:00",
+                    doorsAt: "2026-10-01T09:30:00+09:00",
+                    endsAt: "2026-10-01T12:00:00+09:00",
+                  },
+                ],
+              },
+              proposal: {
+                ...proposal,
+                venue: "新劇場",
+                occurrences: [{ startsAt, doorsAt, endsAt }],
+              },
+              plan: { action: "update", hasChanges: true, changes: ["更新"] },
+            },
+          ],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+    expect(
+      screen.getByText(
+        ["会場 テスト劇場 → 新劇場", expected].filter(Boolean).join(" ／ "),
+      ),
+    ).toBeVisible();
+  });
+
   it("restores active queued candidates on first render and reads only on request", async () => {
     const read = vi.fn().mockResolvedValue({ data: { outcome: "applied" } });
     render(
