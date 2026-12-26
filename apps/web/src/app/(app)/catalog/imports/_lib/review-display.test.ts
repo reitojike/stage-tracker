@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OfficialImportReviewCandidate } from "@/lib/data/reads/official-import-review-types";
 import {
+  canBulkApprove,
   candidateKindDisplay,
   candidateRowMeta,
   candidateRowName,
@@ -22,6 +23,7 @@ const eventCandidate: OfficialImportReviewCandidate = {
   reviewStatus: "pending",
   applyStatus: "not_started",
   applyFailureClassification: null,
+  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   applyLeaseExpiresAt: null,
   proposal: {
     kind: "event",
@@ -175,4 +177,43 @@ describe("candidate sheet summary", () => {
       "宝塚・雪組",
     );
   });
+});
+
+it("keeps annotations, end times, recovery and unresolved identities out of bulk approval", () => {
+  if (eventCandidate.proposal.kind !== "event")
+    throw new Error("event fixture");
+  const safe = { ...eventCandidate, sourceId: "event.test" };
+  expect(canBulkApprove(safe)).toBe(true);
+  expect(canBulkApprove(eventCandidate)).toBe(false);
+  expect(canBulkApprove({ ...safe, recoveryReviewRequired: true })).toBe(false);
+  expect(
+    canBulkApprove({
+      ...safe,
+      match: { ...safe.match, deterministicStatus: "unresolved" },
+    }),
+  ).toBe(false);
+  expect(canBulkApprove({ ...safe, evidence: { rowLabel: "★10:00" } })).toBe(
+    false,
+  );
+  expect(
+    canBulkApprove({
+      ...safe,
+      proposal: { ...eventCandidate.proposal, memo: "公式日程に注記あり" },
+    }),
+  ).toBe(false);
+  expect(
+    canBulkApprove({
+      ...safe,
+      proposal: {
+        ...eventCandidate.proposal,
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2027-02-06T06:30:00Z",
+            endsAt: "2027-02-06T08:30:00Z",
+          },
+        ],
+      },
+    }),
+  ).toBe(false);
 });

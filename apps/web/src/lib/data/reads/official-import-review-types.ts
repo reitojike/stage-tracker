@@ -100,6 +100,7 @@ export interface CurrentTicketOpportunityReviewTarget {
 }
 
 export interface OfficialImportReviewCandidate {
+  readonly runId: string;
   readonly id: string;
   readonly kind: "event" | "ticket_opportunity";
   readonly sourceId: string;

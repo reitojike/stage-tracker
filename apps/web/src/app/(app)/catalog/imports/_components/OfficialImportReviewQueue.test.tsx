@@ -31,6 +31,7 @@ const candidate: OfficialImportReviewCandidate = {
   reviewStatus: "pending",
   applyStatus: "not_started",
   applyFailureClassification: null,
+  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   applyLeaseExpiresAt: null,
   proposal: {
     kind: "event",
@@ -110,6 +111,187 @@ describe("OfficialImportReviewQueue", () => {
     mockRefresh.mockReset();
   });
 
+  it("confirms only individually selected rows of one run and isolates failures", async () => {
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    mockReviewAction
+      .mockResolvedValueOnce({ serverError: { message: "承認不可" } })
+      .mockResolvedValue({ data: true });
+    mockApplyAction.mockResolvedValue({ data: { workflowRunId: "run" } });
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [
+            candidate,
+            { ...candidate, id: "second" },
+            { ...candidate, id: "third" },
+            { ...candidate, id: "other", runId: "other" },
+          ],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+    const boxes = screen.getAllByRole("checkbox");
+    const submit = screen.getByRole("button", { name: /選択して承認/ });
+    expect(submit).toBeDisabled();
+    for (const box of boxes) expect(box).not.toBeChecked();
+    if (!boxes[0] || !boxes[1]) throw new Error("expected two selectable rows");
+    fireEvent.click(boxes[0]);
+    fireEvent.click(boxes[1]);
+    expect(boxes[3]).toBeDisabled();
+    fireEvent.click(submit);
+    expect(mockReviewAction).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockReviewAction.mock.calls).toEqual([
+      [{ candidateId: candidate.id, decision: "approved" }],
+      [{ candidateId: "second", decision: "approved" }],
+    ]);
+    expect(mockApplyAction.mock.calls).toEqual([[{ candidateId: "second" }]]);
+    expect(screen.getByText(/承認失敗 承認不可/)).toBeVisible();
+    confirm.mockRestore();
+  });
+
+  it("filters by source, run and status and clears hidden selections", () => {
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [
+            candidate,
+            { ...candidate, id: "other", sourceId: "other", runId: "r2" },
+            {
+              ...candidate,
+              id: "failed",
+              reviewStatus: "approved",
+              applyStatus: "failed",
+              applyFailureClassification: "source_changed",
+            },
+          ],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+    expect(candidateRows()[0]).toHaveTextContent("会場 なし → テスト劇場");
+    const first = screen.getAllByRole("checkbox")[0];
+    if (!first) throw new Error("expected selectable row");
+    fireEvent.click(first);
+    fireEvent.change(screen.getByLabelText("取り込み実行（run）"), {
+      target: { value: "r2" },
+    });
+    expect(candidateRows()).toHaveLength(1);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText("取り込み元"), {
+      target: { value: candidate.sourceId },
+    });
+    expect(candidateRows()).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("状態"), {
+      target: { value: "反映失敗" },
+    });
+    expect(candidateRows()).toHaveLength(1);
+    expect(candidateRows()[0]).toHaveTextContent("source_changed");
+  });
+
+  it.each([
+    {
+      name: "adds a new occurrence without removing an omitted one",
+      startsAt: "2026-10-02T10:00:00+09:00",
+      doorsAt: null,
+      endsAt: null,
+      expected: "開演日時 なし → 2026/10/02 10:00",
+    },
+    {
+      name: "keeps both times when the proposal omits them",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: null,
+      endsAt: null,
+      expected: "",
+    },
+    {
+      name: "updates doors while keeping the end time",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: "2026-10-01T09:15:00+09:00",
+      endsAt: null,
+      expected:
+        "開演日時 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:00 → 2026/10/01 10:00 開場 2026/10/01 9:15 終演 2026/10/01 12:00",
+    },
+    {
+      name: "updates the end time while keeping doors",
+      startsAt: "2026-10-01T01:00:00Z",
+      doorsAt: null,
+      endsAt: "2026-10-01T12:30:00+09:00",
+      expected:
+        "開演日時 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:00 → 2026/10/01 10:00 開場 2026/10/01 9:30 終演 2026/10/01 12:30",
+    },
+  ])("$name", ({ startsAt, doorsAt, endsAt, expected }) => {
+    const { proposal } = candidate;
+    if (proposal.kind !== "event") throw new Error("Expected event fixture");
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [
+            {
+              ...candidate,
+              currentEvent: {
+                ...proposal,
+                id: "22222222-2222-4222-8222-222222222222",
+                occurrences: [
+                  {
+                    startsAt: "2026-10-01T10:00:00+09:00",
+                    doorsAt: "2026-10-01T09:30:00+09:00",
+                    endsAt: "2026-10-01T12:00:00+09:00",
+                  },
+                ],
+              },
+              proposal: {
+                ...proposal,
+                venue: "新劇場",
+                occurrences: [{ startsAt, doorsAt, endsAt }],
+              },
+              plan: { action: "update", hasChanges: true, changes: ["更新"] },
+            },
+          ],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+      />,
+    );
+    expect(
+      screen.getByText(
+        ["会場 テスト劇場 → 新劇場", expected].filter(Boolean).join(" ／ "),
+      ),
+    ).toBeVisible();
+  });
+
+  it("restores active queued candidates on first render and reads only on request", async () => {
+    const read = vi.fn().mockResolvedValue({ data: { outcome: "applied" } });
+    render(
+      <OfficialImportReviewQueue
+        state={{
+          variant: "populated",
+          data: [
+            { ...candidate, reviewStatus: "approved", applyStatus: "queued" },
+          ],
+        }}
+        reviewAction={mockReviewAction}
+        applyAction={mockApplyAction}
+        applyStatusAction={read}
+      />,
+    );
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "反映結果を確認" }));
+    expect(
+      await screen.findByText(/カタログへの反映を確認しました/),
+    ).toBeVisible();
+    expect(read.mock.calls).toEqual([[{ candidateId: candidate.id }]]);
+    expect(mockApplyAction).not.toHaveBeenCalled();
+  });
   it("omits only exact-identity pending candidates with no planned changes", () => {
     const unchanged = {
       ...candidate,
@@ -700,6 +882,9 @@ describe("OfficialImportReviewQueue", () => {
       />,
     );
 
+    expect(candidateRows()[0]).toHaveTextContent(
+      "販売日程・締切 application_close 2026-09-19 → application_close 2026-09-20T23:00:00+09:00",
+    );
     const sheet = await openCandidate(/提案先公演/u);
     expect(
       within(sheet).getByText(/2026-10-01T10:00:00\+09:00/),

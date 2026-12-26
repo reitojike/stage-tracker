@@ -50,8 +50,10 @@ vi.mock("@/workflows/official-import/apply-workflow", () => ({
   }),
 }));
 
-const { checkOfficialImportApplyResultAction } =
-  await import("./officialImportApply.actions.js");
+const {
+  checkOfficialImportApplyResultAction,
+  readOfficialImportApplyStatusAction,
+} = await import("./officialImportApply.actions.js");
 
 interface RunStubOptions {
   readonly workflowName?: () => Promise<string>;
@@ -117,6 +119,43 @@ describe("checkOfficialImportApplyResultAction", () => {
     });
   });
 
+  it.each([
+    ["queued", "pending"],
+    ["failed", "not_applied"],
+    ["applied", "applied"],
+    ["not_started", "unconfirmed"],
+  ])(
+    "reads durable %s without touching a workflow",
+    async (apply_status, outcome) => {
+      mockMaybeSingle.mockResolvedValue({
+        data: { apply_status },
+        error: null,
+      });
+      expect(
+        (
+          await readOfficialImportApplyStatusAction({
+            candidateId: CANDIDATE_ID,
+          })
+        ).data,
+      ).toEqual({ outcome });
+      expect(mockMaybeSingle).toHaveBeenCalledWith(
+        "official_import_candidates",
+        "apply_status",
+        "id",
+        CANDIDATE_ID,
+      );
+      expect(mockGetRun).not.toHaveBeenCalled();
+      expect(mockStart).not.toHaveBeenCalled();
+    },
+  );
+  it("denies a durable result lookup before reading for a non-creator", async () => {
+    mockIsCreator.mockResolvedValue(false);
+    expect(
+      (await readOfficialImportApplyStatusAction({ candidateId: CANDIDATE_ID }))
+        .serverError?.kind,
+    ).toBe("permission-denied");
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
   it("requires authentication before any candidate or run lookup", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
 

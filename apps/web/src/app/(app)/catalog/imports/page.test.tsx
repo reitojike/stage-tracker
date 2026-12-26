@@ -34,6 +34,7 @@ vi.mock("@/lib/data/creator-capability", () => ({
 vi.mock("@/lib/actions/officialImportApply.actions", () => ({
   startOfficialImportApplyAction: vi.fn(),
   checkOfficialImportApplyResultAction: vi.fn(),
+  readOfficialImportApplyStatusAction: vi.fn(),
 }));
 vi.mock("@/lib/actions/officialImportRunResult.actions", () => ({
   checkOfficialImportRunResultAction: vi.fn(),
@@ -118,6 +119,7 @@ const reviewCandidate = {
   reviewStatus: "pending",
   applyStatus: "not_started",
   applyFailureClassification: null,
+  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   applyLeaseExpiresAt: null,
   proposal: {
     kind: "event",

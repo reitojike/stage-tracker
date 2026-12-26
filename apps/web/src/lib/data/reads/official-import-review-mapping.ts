@@ -152,6 +152,7 @@ const ticketPlanSchema = z
 const candidateRowSchema = z
   .object({
     id: z.uuid(),
+    run_id: z.uuid(),
     candidate_kind: z.enum(["event", "ticket_opportunity"]),
     source_id: z.string().min(1),
     canonical_url: z.url(),
@@ -427,6 +428,7 @@ export function mapCandidateRow(
 
   return ok({
     id: row.id,
+    runId: row.run_id,
     kind: row.candidate_kind,
     sourceId: row.source_id,
     canonicalUrl: row.canonical_url,

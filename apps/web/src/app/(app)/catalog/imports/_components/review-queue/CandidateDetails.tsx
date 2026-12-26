@@ -41,13 +41,14 @@ function formatObservedAt(value: string): string {
   }).format(new Date(value));
 }
 
-function formatOccurrenceTime(value: string | null): string {
-  if (value === null) return "未設定";
-  return new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+const occurrenceTime = new Intl.DateTimeFormat("ja-JP", {
+  timeZone: "Asia/Tokyo",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+export function formatOccurrenceTime(value: string | null): string {
+  return value === null ? "未設定" : occurrenceTime.format(new Date(value));
 }
 
 function OccurrenceValues({
@@ -125,7 +126,7 @@ function EventProposal({ proposal }: { proposal: EventReviewProposal }) {
   );
 }
 
-function milestoneWhen(
+export function milestoneWhen(
   milestone: TicketOpportunityReviewProposal["milestones"][number],
 ): string {
   if (milestone.precision === "date") return milestone.date;

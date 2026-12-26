@@ -288,7 +288,7 @@ export function createTakarazukaGeneralSaleAdapter(
               lastModified: index.lastModified,
               evidenceLocator: {
                 sectionLabel: venue.venue,
-                rowLabel: "一般前売",
+                rowLabel: `一般前売 / ${venue.startsOn.slice(0, 4)}年公演 ${production.title}`,
               },
               eventReference,
               proposal: {
@@ -329,7 +329,7 @@ export function createTakarazukaGeneralSaleAdapter(
               lastModified: ticket.lastModified,
               evidenceLocator: {
                 sectionLabel: `${venue.venue} / ${sale.sectionLabel}`,
-                rowLabel: sale.displayName,
+                rowLabel: `${sale.displayName} / ${venue.startsOn.slice(0, 4)}年公演 ${production.title}`,
               },
               eventReference,
               proposal: {

@@ -168,9 +168,9 @@ export async function acquireKabukiGeneralSales(
             etag: detail.etag,
             lastModified: detail.lastModified,
             evidenceLocator: {
-              sectionLabel: "チケット発売情報",
+              sectionLabel: `${venue} / チケット発売情報`,
               fragmentId: "ticket",
-              rowLabel: "一般販売",
+              rowLabel: `一般販売 / ${fact.startsOn.slice(0, 4)}年公演 ${fact.title}`,
             },
             eventReference: identity.eventReference,
             proposal: {

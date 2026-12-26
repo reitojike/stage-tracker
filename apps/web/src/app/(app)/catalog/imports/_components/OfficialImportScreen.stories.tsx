@@ -30,6 +30,7 @@ const base = {
   reviewStatus: "pending",
   applyStatus: "not_started",
   applyFailureClassification: null,
+  runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   applyLeaseExpiresAt: null,
   currentEvent: null,
   currentTicketOpportunity: null,

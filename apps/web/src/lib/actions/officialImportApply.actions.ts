@@ -166,3 +166,36 @@ export const checkOfficialImportApplyResultAction = authActionClient
       };
     },
   );
+
+// A workflow ID is not persisted. After reload only report the durable outcome.
+export const readOfficialImportApplyStatusAction = authActionClient
+  .inputSchema(applyInputSchema)
+  .action(
+    async ({
+      parsedInput,
+      ctx,
+    }): Promise<{ outcome: OfficialImportApplyResultOutcome }> => {
+      if (!(await isDesignatedCatalogCreator(ctx.supabase, ctx.userId))) {
+        throw new ActionError(
+          "permission-denied",
+          "公式情報を確認する権限がありません。",
+        );
+      }
+      const { data, error } = await ctx.supabase
+        .from("official_import_candidates")
+        .select("apply_status")
+        .eq("id", parsedInput.candidateId)
+        .maybeSingle();
+      if (error !== null || !data) return { outcome: "unconfirmed" };
+      switch (data.apply_status) {
+        case "applied":
+          return { outcome: "applied" };
+        case "queued":
+          return { outcome: "pending" };
+        case "failed":
+          return { outcome: "not_applied" };
+        default:
+          return { outcome: "unconfirmed" };
+      }
+    },
+  );

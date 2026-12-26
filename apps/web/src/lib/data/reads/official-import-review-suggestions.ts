@@ -51,16 +51,27 @@ export async function loadTicketEventSuggestions(
 > {
   const relevant = candidates.flatMap((candidate) => {
     if (
-      candidate.kind !== "ticket_opportunity" ||
-      candidate.reviewStatus !== "blocked_for_identity_review" ||
-      candidate.sourceId !== "ticket.shochiku.schedule"
+      candidate.proposal.kind !== "ticket_opportunity" ||
+      candidate.reviewStatus !== "blocked_for_identity_review"
     )
       return [];
-    const year = /^\d{4}(?=:)/u.exec(candidate.officialExternalId ?? "")?.[0];
-    const [venue, title] = candidate.evidence.sectionLabel?.split(" / ") ?? [];
-    return year === undefined || venue === undefined || title === undefined
-      ? []
-      : [{ candidate, year, venue, title }];
+    const [venue, ...parts] =
+      candidate.evidence.sectionLabel?.split(" / ") ?? [];
+    // Sale pages may describe a performance in the next calendar year.
+    // Prefer its published year over the year of the sale or acquisition.
+    const performance = candidate.evidence.rowLabel?.match(
+      /(?:^| \/ )(\d{4})年公演 (.+)$/u,
+    );
+    const year =
+      performance?.[1] ??
+      [candidate.officialExternalId, candidate.proposal.eventSourceKey]
+        .map(
+          (value) => /(?:^|:)((?:19|20)\d{2})(?=:|$)/u.exec(value ?? "")?.[1],
+        )
+        .find((value) => value !== undefined);
+    if (!year || !venue) return [];
+    const title = performance?.[2] ?? parts.join(" / ");
+    return [{ candidate, year, venue, title }];
   });
   const byYear = new Map<
     string,
@@ -79,8 +90,8 @@ export async function loadTicketEventSuggestions(
       .gte("starts_on", `${year}-01-01`)
       .lte("starts_on", `${year}-12-31`)
       .is("canceled_at", null)
-      .not("source_key", "is", null)
       .order("starts_on")
+      .order("id")
       .limit(1001);
     if (error !== null || data === null || data.length > 1000) {
       console.error("[official import review] Event suggestions unavailable", {
