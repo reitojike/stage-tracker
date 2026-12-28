@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import {
   applyCatalogEventMerges,
   assertRecordPathAvailable,
@@ -818,6 +818,46 @@ describe('writeMergeResultRecord & buildMergeResultRecord', () => {
       assert.throws(() => writeMergeResultRecord(recordPath, record));
       assert.throws(() => reserveRecordPath(recordPath), /already exists/);
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('rejects a regular-file parent even when lstat reports ENOENT (Windows behaviour)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-parent-enoent-'));
+    const realLstatSync = fs.lstatSync;
+    // Windows reports ENOENT instead of ENOTDIR when a parent component is a
+    // regular file; simulate that so the check is exercised on every platform.
+    const lstatMock = mock.method(fs, 'lstatSync', (target, ...rest) => {
+      try {
+        return realLstatSync(target, ...rest);
+      } catch (error) {
+        if (error && error.code === 'ENOTDIR') {
+          throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${target}'`), {
+            code: 'ENOENT',
+          });
+        }
+        throw error;
+      }
+    });
+    try {
+      const parentFile = path.join(dir, 'not-a-directory');
+      fs.writeFileSync(parentFile, 'regular file', 'utf8');
+
+      assert.throws(
+        () => assertRecordPathAvailable(path.join(parentFile, 'result.json')),
+        /not a directory/,
+      );
+      assert.throws(
+        () => assertRecordPathAvailable(path.join(parentFile, 'sub', 'result.json')),
+        /not a directory/,
+      );
+      assert.ok(lstatMock.mock.callCount() >= 2);
+
+      // Genuinely missing paths under a real directory stay available.
+      const missingPath = path.join(dir, 'missing', 'deeper', 'result.json');
+      assert.equal(assertRecordPathAvailable(missingPath), path.resolve(missingPath));
+    } finally {
+      lstatMock.mock.restore();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
