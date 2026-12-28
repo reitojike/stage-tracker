@@ -917,6 +917,14 @@ export function reserveRecordPath(recordPath) {
   return reservation;
 }
 
+function closeReservedRecordFd(state) {
+  if (state.fd !== null) {
+    const fd = state.fd;
+    state.fd = null;
+    fs.closeSync(fd);
+  }
+}
+
 let replaceSequence = 0;
 
 /**
@@ -938,6 +946,8 @@ function replaceReservedRecordContent(state, content) {
     fs.fsyncSync(tmpFd);
     fs.closeSync(tmpFd);
     tmpFd = null;
+    // Windows cannot replace the destination while its reservation is open.
+    closeReservedRecordFd(state);
     fs.renameSync(tmpPath, state.path);
   } catch (error) {
     if (tmpFd !== null) {
@@ -977,16 +987,7 @@ export function persistReservedRecordProgress(reservation, record) {
     );
   }
   replaceReservedRecordContent(state, serializeRecord(record));
-  if (!state.persisted) {
-    state.persisted = true;
-    // The reserved inode has been replaced; its descriptor is no longer used.
-    try {
-      fs.closeSync(state.fd);
-    } catch {
-      // Ignore close errors: the record has already been persisted.
-    }
-    state.fd = null;
-  }
+  state.persisted = true;
   return state.path;
 }
 
@@ -1006,7 +1007,7 @@ export function releaseReservedRecordPath(reservation) {
     return;
   }
   try {
-    fs.closeSync(state.fd);
+    closeReservedRecordFd(state);
   } catch {
     // Ignore close errors during cleanup.
   }
@@ -1020,7 +1021,7 @@ export function releaseReservedRecordPath(reservation) {
 /**
  * Writes the merge result record as formatted JSON. Accepts either a
  * reservation handle returned by `reserveRecordPath` (writing through the
- * exclusively opened file descriptor) or a file path string (opened with `wx`
+ * exclusive descriptor while open, otherwise replacing atomically) or a file path string (opened with `wx`
  * so an existing file is never overwritten).
  */
 export function writeMergeResultRecord(recordPathOrReservation, record) {
@@ -1037,15 +1038,15 @@ export function writeMergeResultRecord(recordPathOrReservation, record) {
     }
     state.used = true;
     const content = serializeRecord(record);
-    if (state.persisted) {
-      // In-progress records were already saved; replace them atomically.
+    if (state.fd === null) {
+      // Even a failed first rename leaves the reservation descriptor closed.
       replaceReservedRecordContent(state, content);
       return state.path;
     }
     try {
       fs.writeFileSync(state.fd, content, { encoding: 'utf8' });
     } finally {
-      fs.closeSync(state.fd);
+      closeReservedRecordFd(state);
     }
     return state.path;
   }
