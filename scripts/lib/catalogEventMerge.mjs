@@ -852,6 +852,34 @@ function alreadyExistsError(resolved) {
   );
 }
 
+function notADirectoryError(resolved, cause) {
+  return new Error(
+    `Cannot create result record at ${resolved}: a parent path component is not a directory.`,
+    { cause },
+  );
+}
+
+/**
+ * Returns true when the nearest existing ancestor of `resolved` is not a
+ * directory (symlinks are followed). Missing ancestors are skipped; any other
+ * stat failure keeps the previous "available" behaviour and returns false.
+ */
+function hasNonDirectoryAncestor(resolved) {
+  let current = resolved;
+  for (let parent = path.dirname(current); parent !== current; parent = path.dirname(current)) {
+    current = parent;
+    try {
+      return !fs.statSync(current).isDirectory();
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      return Boolean(error && error.code === 'ENOTDIR');
+    }
+  }
+  return false;
+}
+
 /**
  * Fails fast if the chosen result record path already exists or cannot reside
  * under an existing ancestor (for example, a parent path component is a regular
@@ -862,14 +890,14 @@ export function assertRecordPathAvailable(recordPath) {
   try {
     fs.lstatSync(resolved);
   } catch (error) {
-    if (error && error.code === 'ENOENT') {
+    // Windows reports ENOENT (not ENOTDIR) when a parent component is a
+    // regular file, so on ENOENT confirm the nearest existing ancestor is a
+    // directory before treating the path as available.
+    if (error && error.code === 'ENOENT' && !hasNonDirectoryAncestor(resolved)) {
       return resolved;
     }
-    if (error && error.code === 'ENOTDIR') {
-      throw new Error(
-        `Cannot create result record at ${resolved}: a parent path component is not a directory.`,
-        { cause: error },
-      );
+    if (error && (error.code === 'ENOTDIR' || error.code === 'ENOENT')) {
+      throw notADirectoryError(resolved, error);
     }
     throw new Error(
       `Cannot access result record path ${resolved}: ${error instanceof Error ? error.message : String(error)}`,
