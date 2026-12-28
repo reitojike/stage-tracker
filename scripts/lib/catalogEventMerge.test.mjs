@@ -1184,6 +1184,61 @@ await executeCatalogEventMergeWithRecord(admin, loaded.definition, {
     }
   });
 
+  test('closes the reservation before rename on Windows and saves successive records', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-windows-'));
+    try {
+      const recordPath = path.join(dir, 'record.json');
+      const open = t.mock.method(fs, 'openSync');
+      const reservation = reserveRecordPath(recordPath);
+      const reservedFd = open.mock.calls[0].result;
+      const close = t.mock.method(fs, 'closeSync');
+      const rename = fs.renameSync;
+      const replace = t.mock.method(fs, 'renameSync', (from, to) => {
+        assert.equal(to, recordPath);
+        assert.ok(close.mock.calls.some((call) => call.arguments[0] === reservedFd));
+        rename(from, to);
+      });
+
+      for (const count of [1, 2]) {
+        const progress = { inProgress: true, count };
+        persistReservedRecordProgress(reservation, progress);
+        assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), progress);
+      }
+      const final = { inProgress: false, count: 2 };
+      writeMergeResultRecord(reservation, final);
+      assert.equal(replace.mock.callCount(), 3);
+      assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), final);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('can finalize or release the reservation after a failed first rename', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-retry-'));
+    try {
+      const rename = t.mock.method(fs, 'renameSync');
+      for (const action of ['finalize', 'release']) {
+        const recordPath = path.join(dir, action);
+        const reservation = reserveRecordPath(recordPath);
+        rename.mock.mockImplementationOnce(() => {
+          throw new Error('rename failed');
+        });
+        const record = { rollback: [TARGET_1] };
+        assert.throws(() => persistReservedRecordProgress(reservation, record), /rename failed/);
+        if (action === 'finalize') {
+          writeMergeResultRecord(reservation, record);
+          assert.deepEqual(JSON.parse(fs.readFileSync(recordPath, 'utf8')), record);
+        } else {
+          releaseReservedRecordPath(reservation);
+          assert.equal(fs.existsSync(recordPath), false);
+        }
+      }
+      assert.deepEqual(fs.readdirSync(dir), ['finalize']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('releaseReservedRecordPath keeps a record that already holds in-progress results', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'catalog-merge-release-'));
     try {
