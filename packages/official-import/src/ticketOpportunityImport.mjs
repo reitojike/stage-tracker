@@ -26,6 +26,7 @@ import { validateSeedEntryShape } from './ticketOpportunitySeed.mjs';
  * `{ ok: true, entries }` or `{ ok: false, problems }` and never throws for
  * a seed data problem.
  */
+/** @returns {ReturnType<typeof import('./ticketOpportunityImport.d.ts').validateSeedEntries>} */
 export function validateSeedEntries(rawEntries) {
   const problems = [];
   const entries = [];
@@ -113,8 +114,10 @@ async function readBoundedMatchRows(admin, table, columns, filterColumn, ids, or
  * (#163 "全seed validationをwrite前に完了"), mirroring
  * import-catalog-events.mjs's own all-before-any-write discipline.
  */
+/** @returns {ReturnType<typeof import('./ticketOpportunityImport.d.ts').resolvePlans>} */
 export async function resolvePlans(admin, entries, { targetEventId = null } = {}) {
   const problems = [];
+  /** @type {(import('./ticketOpportunityImport.d.ts').ResolvedTicketOpportunityPlan & { existingTargetIds: string[], existingMilestones: unknown[] })[]} */
   const plans = [];
 
   if (targetEventId !== null && entries.length !== 1) {
@@ -318,6 +321,7 @@ export async function resolvePlans(admin, entries, { targetEventId = null } = {}
     // plan detail below (see formatPlanReport's "!" line) rather than a
     // hard error, since it may be an intentional correction (e.g. the
     // Opportunity was imported against the wrong Event initially).
+    /** @type {import('./ticketOpportunityImport.d.ts').ResolvedTicketOpportunityPlan['action']} */
     let action = 'create';
     let existingTargetIds = [];
     let existingMilestones = [];

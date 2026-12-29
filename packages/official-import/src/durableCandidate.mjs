@@ -130,10 +130,12 @@ function canonicalTicketOpportunityProposal(raw) {
   };
 }
 
+/** @returns {ReturnType<typeof import('./durableCandidate.d.ts').createTicketOpportunityProposal>} */
 export function createTicketOpportunityProposal(raw) {
   return canonicalTicketOpportunityProposal(raw);
 }
 
+/** @returns {ReturnType<typeof import('./durableCandidate.d.ts').parseCanonicalProposal>} */
 export function parseCanonicalProposal(candidateKind, proposalVersion, raw) {
   if (candidateKind === 'event' && proposalVersion === EVENT_PROPOSAL_VERSION) {
     return canonicalEventProposal(raw);
@@ -155,6 +157,7 @@ export function createEvidenceLocator(raw = {}) {
     new Set(['pdfPageNumber', 'sectionLabel', 'rowLabel', 'fragmentId']),
     'evidenceLocator',
   );
+  /** @type {import('./durableCandidate.d.ts').JsonObject} */
   const locator = {};
   if (value.pdfPageNumber !== undefined) {
     if (!Number.isInteger(value.pdfPageNumber) || value.pdfPageNumber < 1) {
@@ -333,6 +336,7 @@ function commonCandidate(input, candidateKind, proposalVersion, proposal, planSu
   };
 }
 
+/** @returns {ReturnType<typeof import('./durableCandidate.d.ts').createEventDurableCandidate>} */
 export function createEventDurableCandidate(input) {
   const value = object(input, 'eventCandidate');
   return commonCandidate(
@@ -344,6 +348,7 @@ export function createEventDurableCandidate(input) {
   );
 }
 
+/** @returns {ReturnType<typeof import('./durableCandidate.d.ts').createTicketOpportunityDurableCandidate>} */
 export function createTicketOpportunityDurableCandidate(input) {
   const value = object(input, 'ticketOpportunityCandidate');
   return commonCandidate(

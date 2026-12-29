@@ -97,17 +97,17 @@ const eslintConfig = defineConfig([
     plugins: { "jsx-a11y-x": jsxA11yX },
     rules: {
       "jsx-a11y-x/alt-text": [
-        "warn",
+        "error",
         {
           elements: ["img"],
           img: ["Image"],
         },
       ],
-      "jsx-a11y-x/aria-props": "warn",
-      "jsx-a11y-x/aria-proptypes": "warn",
-      "jsx-a11y-x/aria-unsupported-elements": "warn",
-      "jsx-a11y-x/role-has-required-aria-props": "warn",
-      "jsx-a11y-x/role-supports-aria-props": "warn",
+      "jsx-a11y-x/aria-props": "error",
+      "jsx-a11y-x/aria-proptypes": "error",
+      "jsx-a11y-x/aria-unsupported-elements": "error",
+      "jsx-a11y-x/role-has-required-aria-props": "error",
+      "jsx-a11y-x/role-supports-aria-props": "error",
     },
   },
   ...storybook.configs["flat/recommended"],
