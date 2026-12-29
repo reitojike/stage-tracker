@@ -60,6 +60,24 @@ describe("Shochiku ticket schedule", () => {
     ]);
   });
 
+  it("normalizes equivalent Shochiku sale date and JST clock notation", () => {
+    const original = parseShochikuSaleMilestone(
+      "２０２６年９月２９日 午前１０時",
+      "2026-10-01",
+    );
+    expect(original).toEqual({
+      type: "sale_start",
+      precision: "datetime",
+      at: "2026-09-29T10:00:00+09:00",
+    });
+    expect(
+      parseShochikuSaleMilestone("9月29日 10:00", "2026-10-01"),
+    ).toEqual(original);
+    expect(
+      parseShochikuSaleMilestone("9月29日 10:30", "2026-10-01"),
+    ).not.toEqual(original);
+  });
+
   it("preserves exact time precision without inventing a default time", () => {
     expect(
       parseShochikuSaleMilestone("9月29日 10時～17時まで", "2026-10-01"),
