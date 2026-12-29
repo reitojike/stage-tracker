@@ -120,7 +120,7 @@ describe("Event candidate planning", () => {
     expect(result.resolvedEventId).toBe(existing.id);
     expect(result.proposal?.groups).toEqual(groups);
     expect(result.proposal?.title).toBe(existing.title);
-    expect(result.plan.groupsPlan.changed).toBe(false);
+    expect(result.plan.groupsPlan?.changed).toBe(false);
     expect(result.plan.doorsAtFixes).toHaveLength(1);
 
     const ordinary = await setup(existing, []).planner.planEvent(
@@ -130,7 +130,7 @@ describe("Event candidate planning", () => {
     expect(ordinary.proposal?.groups ?? incoming.proposal.groups).toEqual([
       arcana,
     ]);
-    expect(ordinary.plan.groupsPlan.changed).toBe(true);
+    expect(ordinary.plan.groupsPlan?.changed).toBe(true);
   });
 
   it("plans a classification-only update for an already imported Takarazuka Event", async () => {
