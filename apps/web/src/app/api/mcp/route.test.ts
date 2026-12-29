@@ -351,7 +351,7 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
     }
   });
 
-  it("only warns beyond 366 inclusive days and preserves open deadline ranges", async () => {
+  it("rejects ranges beyond 366 inclusive days on both transports and preserves open deadline ranges", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const args of [{}, { from: "2000-01-01" }, { to: "2099-01-01" }]) {
       expect(
@@ -362,26 +362,74 @@ describe("/api/mcp Catalog Read API MCP wrapper", () => {
         to: args.to ?? null,
       });
     }
+    for (const query of ["", "from=2000-01-01", "to=2099-01-01"]) {
+      expect(
+        (
+          await restListDeadlines(
+            restRequest("/api/v1/catalog/ticket-deadlines?" + query),
+          )
+        ).status,
+      ).toBe(200);
+    }
+    expect(mocks.listDeadlines).toHaveBeenCalledTimes(6);
     expect(warn).not.toHaveBeenCalled();
-    for (const [tool, operation] of [
-      ["list_catalog_events", "events"],
-      ["list_catalog_ticket_deadlines", "ticket-deadlines"],
+    for (const [tool, restRoute, path, operation, list] of [
+      [
+        "list_catalog_events",
+        restListEvents,
+        "events",
+        "events",
+        mocks.listEvents,
+      ],
+      [
+        "list_catalog_ticket_deadlines",
+        restListDeadlines,
+        "ticket-deadlines",
+        "ticket-deadlines",
+        mocks.listDeadlines,
+      ],
     ] as const) {
       warn.mockClear();
+      list.mockClear();
       const from = "2024-01-01";
+      // 2024 is a leap year: 2024-01-01..2024-12-31 is exactly 366 days.
       expect((await callTool(tool, { from, to: "2024-12-31" })).isError).toBe(
         false,
       );
-      expect(warn).not.toHaveBeenCalled();
       expect(
-        (await callTool(tool, { from, to: "2025-01-01", keyword: "secret" }))
-          .isError,
-      ).toBe(false);
+        (
+          await restRoute(
+            restRequest(`/api/v1/catalog/${path}?from=${from}&to=2024-12-31`),
+          )
+        ).status,
+      ).toBe(200);
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(warn).not.toHaveBeenCalled();
+
+      list.mockClear();
+      const mcp = await callTool(tool, {
+        from,
+        to: "2025-01-01",
+        keyword: "secret",
+      });
+      expect(mcp.isError).toBe(true);
+      expect(JSON.parse(mcp.text)).toEqual({ error: "invalid_query" });
+      expect(mcp.structuredContent).toEqual({ error: "invalid_query" });
+      const rest = await restRoute(
+        restRequest(
+          `/api/v1/catalog/${path}?from=${from}&to=2025-01-01&keyword=secret`,
+        ),
+      );
+      expect(rest.status).toBe(400);
+      expect(await rest.json()).toEqual({ error: "invalid_query" });
+      expect(list).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(2);
       expect(warn).toHaveBeenCalledWith("Catalog API v1 range exceeded", {
         operation,
         days: 367,
         maxDays: 366,
       });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
     }
   });
 
