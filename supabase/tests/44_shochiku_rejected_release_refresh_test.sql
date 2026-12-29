@@ -3,7 +3,7 @@
 \ir helpers/auth.psql
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(14);
 select pg_temp.create_test_user() as creator_id \gset
 insert into public.catalog_creators (user_id) values (:'creator_id');
 
@@ -38,6 +38,9 @@ values ('ticket.shochiku.schedule') returning id as first_run \gset
 select is(public.commit_official_import_candidate_batch(
   :'first_run', 'ticket.shochiku.schedule', pg_temp.payload('synthetic-sale', 'a', 'plan-a',
     '[{"type":"sale_start","precision":"date","date":"2027-03-01"}]')), 1, 'known sale is staged');
+select ok((select status = 'completed' and finished_at is not null
+  from public.official_import_runs where id = :'first_run'),
+  'batch commit completes the known sale run before review');
 select id as rejected_id from public.official_import_candidates where run_id = :'first_run' \gset
 call pg_temp.auth_as_user(:'creator_id');
 select is((select review_status from public.review_official_import_candidate(:'rejected_id', 'rejected')),
@@ -82,6 +85,9 @@ values ('ticket.shochiku.schedule') returning id as unknown_run \gset
 select is(public.commit_official_import_candidate_batch(
   :'unknown_run', 'ticket.shochiku.schedule', pg_temp.payload('unknown-sale', 'a', 'plan-unknown', '[]')), 1,
   'unknown sale can be staged');
+select ok((select status = 'completed' and finished_at is not null
+  from public.official_import_runs where id = :'unknown_run'),
+  'batch commit completes the unknown sale run before review');
 select id as unknown_id from public.official_import_candidates where run_id = :'unknown_run' \gset
 call pg_temp.auth_as_user(:'creator_id');
 select is((select review_status from public.review_official_import_candidate(:'unknown_id', 'rejected')),
