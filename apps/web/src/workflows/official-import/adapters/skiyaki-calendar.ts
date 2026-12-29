@@ -329,9 +329,10 @@ function metaContent(html: string, property: string): string | null {
  * og:description flattens the detail page into one line, e.g.
  * `会場：Spotify O-WEST 時間：OPEN 16:30 / START 17:00 料金：…`, so the venue
  * ends where the next `label：` (or OPEN/START, ■, a postal address) begins.
+ * The published ＜チケットスケジュール＞ heading also starts a new section.
  */
 const VENUE_PATTERN =
-  /(?:会場|場所|VENUE)\s*[：:]\s*(.+?)(?=\s+■|\s+[^\s：:]{1,12}[：:]|\s+(?:OPEN|START)(?![a-z])|\s*[（(]〒|\s*[／|]|$)/iu;
+  /(?:会場|場所|VENUE)\s*[：:]\s*(.+?)(?=\s+■|\s+＜チケットスケジュール＞|\s+[^\s：:]{1,12}[：:]|\s+(?:OPEN|START)(?![a-z])|\s*[（(]〒|\s*[／|]|$)/iu;
 /** SKIYAKI truncates long og:description values with a trailing ellipsis. */
 const TRUNCATED_DESCRIPTION = /(?:\.\.\.|…)$/u;
 
