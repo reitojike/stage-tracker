@@ -174,6 +174,8 @@ function token(value: string): string {
   // Normalizing here keeps note matching, occurrence generation, and the
   // headline-clock check identical to "貸切" downstream.
   if (normalized === "貸切予定") return "貸切";
+  // Cast-specific private performances are not public occurrences either.
+  if (/^貸切(?:\([AB]\)|（[AB]）)$/u.test(normalized)) return "貸切";
   if (["〇", "○", "A", "B", "Aプロ", "Bプロ"].includes(normalized))
     return normalized === "○" ? "〇" : normalized;
   const clock = normalized.match(/^(\d{1,2}):(\d{2})(★)?$/u);
