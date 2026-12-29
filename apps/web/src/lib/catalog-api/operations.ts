@@ -123,20 +123,30 @@ function logCatalogApiOperationFailure(
   });
 }
 
-function observeRange(
+/**
+ * Returns `true` when both bounds are present and the inclusive Asia/Tokyo
+ * day count exceeds {@link MAX_RANGE_DAYS}; callers reject it as
+ * `400 invalid_query` before reading the catalog (#1139 enablement stage).
+ *
+ * A missing bound (ticket deadlines only: one-sided or fully open ranges)
+ * has no defined day count, so it is never limited here and keeps the
+ * existing behavior. The warning stays so rejected callers remain
+ * observable in production logs, since `invalid_query` is otherwise unlogged.
+ */
+function exceedsMaxRange(
   operation: "events" | "ticket-deadlines",
   from: TokyoCalendarDate | null,
   to: TokyoCalendarDate | null,
-) {
-  if (from === null || to === null) return;
+): boolean {
+  if (from === null || to === null) return false;
   const days = differenceTokyoCalendarDates(from, to) + 1;
-  if (days > MAX_RANGE_DAYS) {
-    console.warn("Catalog API v1 range exceeded", {
-      operation,
-      days,
-      maxDays: MAX_RANGE_DAYS,
-    });
-  }
+  if (days <= MAX_RANGE_DAYS) return false;
+  console.warn("Catalog API v1 range exceeded", {
+    operation,
+    days,
+    maxDays: MAX_RANGE_DAYS,
+  });
+  return true;
 }
 
 const term = z
@@ -180,7 +190,8 @@ export interface CatalogEventsInRangeBody extends ClassificationBody {
 
 /**
  * Events overlapping `[from, to]` (both required, inclusive Asia/Tokyo
- * calendar dates, `from <= to`).
+ * calendar dates, `from <= to`, at most 366 inclusive days; longer ranges
+ * are rejected as `400 invalid_query`).
  */
 export async function readCatalogEventsInRange(
   input: ListOptions & {
@@ -201,7 +212,9 @@ export async function readCatalogEventsInRange(
   const parsed = options.safeParse(input);
   if (!parsed.success) return failure(400, "invalid_query");
   const { includeClassifications, ...search } = parsed.data;
-  observeRange("events", fromParsed.data, toParsed.data);
+  if (exceedsMaxRange("events", fromParsed.data, toParsed.data)) {
+    return failure(400, "invalid_query");
+  }
   const runner = getCatalogApiQueryRunner();
   if (runner === null) {
     return failure(503, "not_configured");
@@ -308,7 +321,8 @@ export interface CatalogTicketDeadlinesBody extends ClassificationBody {
 /**
  * Ticket deadlines preserving exact temporal precision. All filters are
  * optional: `from` / `to` (inclusive Asia/Tokyo effective dates, `from <= to`
- * when both are present), `includeCanceled` (`"true"` | `"false"`, default
+ * and at most 366 inclusive days when both are present; one-sided or omitted
+ * ranges are not limited), `includeCanceled` (`"true"` | `"false"`, default
  * `true`), and `milestoneType`.
  */
 export async function readCatalogTicketDeadlines(
@@ -339,7 +353,9 @@ export async function readCatalogTicketDeadlines(
   const parsed = options.safeParse(input);
   if (!parsed.success) return failure(400, "invalid_query");
   const { includeClassifications, ...search } = parsed.data;
-  observeRange("ticket-deadlines", from.value, to.value);
+  if (exceedsMaxRange("ticket-deadlines", from.value, to.value)) {
+    return failure(400, "invalid_query");
+  }
   const runner = getCatalogApiQueryRunner();
   if (runner === null) {
     return failure(503, "not_configured");

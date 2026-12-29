@@ -204,11 +204,13 @@ unset CATALOG_TOKEN
 
    4. 正しいトークンで `GET /api/v1/catalog/ticket-deadlines` を呼び出し（初回セットアップ「3. 疎通・拒否確認」の 3) と同じ方法）、`200` ではなく `500`（`{"error":"query_failed"}`）で読み取りが拒否されることを確認します。
 
-## 一覧検索と取得期間の観測（#1139 第1段階）
+## 一覧検索と取得期間の上限（#1139）
 
 上記の公演・締切の一覧 GET と対応する MCP ツールは [共通の検索条件](../../specs/011-catalog-classification-filter/spec.md) を受け付けます。例えば `GET /api/v1/catalog/ticket-deadlines?from=2026-01-01&to=2026-01-31&includeClassifications=true` で候補を取得し、次回から `genreKey`、`groupKey`、`keyword`、`updatedSince` で絞れます。MCP の `includeClassifications` は真偽値です。
 
-本番の警告ログで `Catalog API v1 range exceeded` を検索し、観測期間、操作別（`operation`）の件数と要求日数（`days`）、閾値（`maxDays`、両端込み 366 日）、呼び出し側への影響を記録します。検索語や認証情報は記録しません。締切で片端または両端を省略した取得は日数が定まらず観測対象外です。警告がなくても無指定の利用有無は判断できません。現段階では拒否・切り詰めを行わず、影響確認後に別段階で判断します。
+公演一覧と締切一覧で `from` と `to` の両方を指定し、東京暦で両端を含む日数が 366 日を超える場合は、DB を読まずに `400`（`{"error":"invalid_query"}`）で拒否します。MCP ツールも同じエラーボディを `isError: true` で返します。366 日ちょうどは通常どおり返します。締切で片端だけ、または両端を省略した取得は日数が定まらないため上限の対象外で、従来どおり返します。公演は従来どおり両端必須です。
+
+拒否した要求は警告ログ `Catalog API v1 range exceeded` に操作（`operation`）、要求日数（`days`）、閾値（`maxDays`）だけを出します。検索語や認証情報は出しません。呼び出し側が上限超過で失敗していないかは、このログを検索して確認します。警告がなくても締切の無指定・片端指定の利用有無は判断できません。
 
 ## Muse による週次取り込みの確認
 

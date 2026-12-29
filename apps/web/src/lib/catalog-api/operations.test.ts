@@ -1,5 +1,13 @@
 import { DatabaseError } from "pg";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import type { CatalogApiQueryRunner } from "@/lib/catalog-api/db";
 
 const mocks = vi.hoisted(() => ({
@@ -330,5 +338,126 @@ describe("Catalog API v1 operation failure logging", () => {
     });
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(connectionString);
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(secretPassword);
+  });
+});
+
+describe("Catalog API v1 range limit (366 inclusive Asia/Tokyo days)", () => {
+  const RANGE_LIMIT_LOG = "Catalog API v1 range exceeded";
+  const deadlineDefaults = {
+    includeCanceled: null,
+    milestoneType: null,
+  } as const;
+
+  let query: Mock<CatalogApiQueryRunner["query"]>;
+
+  beforeEach(() => {
+    mocks.getRunner.mockReset();
+    query = vi
+      .fn<CatalogApiQueryRunner["query"]>()
+      .mockResolvedValue({ rows: [] });
+    mocks.getRunner.mockReturnValue({ query });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("accepts exactly 366 inclusive days for both bounded operations", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const exactRanges = [
+      // Leap year: 2024-01-01..2024-12-31 is 366 days.
+      { from: "2024-01-01", to: "2024-12-31" },
+      // Non-leap span crossing a year: 2025-01-01..2026-01-01 is 366 days.
+      { from: "2025-01-01", to: "2026-01-01" },
+    ];
+    for (const range of exactRanges) {
+      const events = await readCatalogEventsInRange(range);
+      expect(events.ok).toBe(true);
+      const deadlines = await readCatalogTicketDeadlines({
+        ...range,
+        ...deadlineDefaults,
+      });
+      expect(deadlines.ok).toBe(true);
+    }
+    expect(query).toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("rejects 367 or more inclusive days as 400 invalid_query before reading the catalog", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const tooLong = [
+      { from: "2024-01-01", to: "2025-01-01", days: 367 },
+      { from: "2025-01-01", to: "2026-01-02", days: 367 },
+      { from: "2000-01-01", to: "2099-12-31", days: 36525 },
+    ];
+    for (const { days, ...range } of tooLong) {
+      for (const [operation, run] of [
+        ["events", () => readCatalogEventsInRange(range)],
+        [
+          "ticket-deadlines",
+          () => readCatalogTicketDeadlines({ ...range, ...deadlineDefaults }),
+        ],
+      ] as const) {
+        warn.mockClear();
+        expect(await run()).toEqual({
+          ok: false,
+          status: 400,
+          error: "invalid_query",
+        });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(RANGE_LIMIT_LOG, {
+          operation,
+          days,
+          maxDays: 366,
+        });
+      }
+    }
+    expect(mocks.getRunner).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("does not limit ticket deadlines with an omitted or one-sided range", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const openRanges = [
+      { from: null, to: null },
+      { from: "2000-01-01", to: null },
+      { from: null, to: "2099-12-31" },
+    ];
+    for (const range of openRanges) {
+      query.mockClear();
+      const result = await readCatalogTicketDeadlines({
+        ...range,
+        ...deadlineDefaults,
+      });
+      expect(result).toEqual({
+        ok: true,
+        body: {
+          filters: {
+            from: range.from,
+            to: range.to,
+            includeCanceled: true,
+            milestoneType: null,
+          },
+          deadlines: [],
+        },
+      });
+      expect(query).toHaveBeenCalledTimes(1);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("still requires both bounds for events", async () => {
+    for (const range of [
+      { from: null, to: null },
+      { from: "2024-01-01", to: null },
+      { from: null, to: "2024-12-31" },
+    ]) {
+      expect(await readCatalogEventsInRange(range)).toEqual({
+        ok: false,
+        status: 400,
+        error: "invalid_query",
+      });
+    }
+    expect(mocks.getRunner).not.toHaveBeenCalled();
   });
 });

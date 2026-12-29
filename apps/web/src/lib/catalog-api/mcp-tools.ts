@@ -99,7 +99,7 @@ export function registerCatalogMcpTools(server: McpServer): void {
     {
       title: "List catalog events in a date range",
       description:
-        "Shared-catalog Events overlapping [from, to] (inclusive Asia/Tokyo calendar dates, from <= to), each with its Occurrences. Same response body as GET /api/v1/catalog/events.",
+        "Shared-catalog Events overlapping [from, to] (inclusive Asia/Tokyo calendar dates, from <= to, at most 366 inclusive days; longer ranges return invalid_query), each with its Occurrences. Same response body as GET /api/v1/catalog/events.",
       inputSchema: z.object({
         ...listOptions,
         from: z
@@ -153,7 +153,7 @@ export function registerCatalogMcpTools(server: McpServer): void {
     CATALOG_MCP_TOOL_NAMES.listTicketDeadlines,
     {
       title: "List catalog ticket deadlines",
-      description: `Shared-catalog ticket deadlines preserving exact temporal precision (date / datetime / window; date-only deadlines never get a synthesized time), with isEffectivelyCanceled and officialUrl. Same response body as GET /api/v1/catalog/ticket-deadlines. milestoneType: ${MILESTONE_TYPES_TEXT}.`,
+      description: `Shared-catalog ticket deadlines preserving exact temporal precision (date / datetime / window; date-only deadlines never get a synthesized time), with isEffectivelyCanceled and officialUrl. Same response body as GET /api/v1/catalog/ticket-deadlines. When both from and to are given, the range must be at most 366 inclusive days (longer ranges return invalid_query); one-sided or omitted ranges are not limited. milestoneType: ${MILESTONE_TYPES_TEXT}.`,
       inputSchema: z.object({
         ...listOptions,
         from: z
