@@ -400,6 +400,29 @@ describe("Event match repository", () => {
       return createEventMatchRepository(client);
     }
 
+    it("reads merge aliases by target without confusing source-key lookup", async () => {
+      const keys = ["skiyaki:first:1", "bitfan:second:2"];
+      const client = createClient<Database>(
+        "https://example.test",
+        "public-test-key",
+        {
+          global: {
+            fetch: async (input) => {
+              const url = new URL(String(input));
+              expect(url.pathname).toBe("/rest/v1/event_source_key_aliases");
+              expect(url.searchParams.get("event_id")).toBe("eq.event-target");
+              return Response.json(keys.map((source_key) => ({ source_key })));
+            },
+          },
+        },
+      );
+      expect(
+        await createEventMatchRepository(client).findMergeAliasKeys(
+          "event-target",
+        ),
+      ).toEqual(keys);
+    });
+
     it("resolves a merged route's source key to the merge target", async () => {
       const requests: string[] = [];
       const event = await repositoryWith({

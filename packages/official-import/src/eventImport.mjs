@@ -371,7 +371,7 @@ export async function resolveEventPlans(admin, entries, options = {}) {
 
   for (const requestedEntry of entries) {
     let entry = requestedEntry;
-    const expectedProposedGroups = (entry.classification.groups ?? []).map((group) => ({
+    let expectedProposedGroups = (entry.classification.groups ?? []).map((group) => ({
       key: group.key,
       displayName: canonicalGroupByKey.get(group.key)?.display_name ?? null,
     }));
@@ -413,8 +413,27 @@ export async function resolveEventPlans(admin, entries, options = {}) {
     // Issue #1166: a reviewed target from another official route keeps its
     // own source URL and memo. Only the target's representative source is
     // retained; the merged route's identity stays resolvable via its alias.
-    if (existing.source_key !== entry.sourceKey)
+    let mergedRepresentative = false;
+    if (existing.source_key !== entry.sourceKey) {
       entry = { ...entry, sourceUrl: existing.source_url, memo: existing.memo };
+    } else {
+      const aliases = await readCurrentEventRows(
+        admin,
+        'event_source_key_aliases',
+        'source_key',
+        existing.id,
+        'source_key',
+      );
+      if (!aliases.ok)
+        return { ok: false, problems: [aliases.problem], retryable: aliases.retryable ?? false };
+      mergedRepresentative = aliases.rows.length > 0;
+      if (
+        mergedRepresentative &&
+        entry.sourceKey.startsWith('skiyaki:') &&
+        aliases.rows.some((alias) => !alias.source_key.startsWith('skiyaki:'))
+      )
+        entry = { ...entry, title: existing.title };
+    }
     if (existing.owner_id !== owner.id)
       return {
         ok: false,
@@ -501,6 +520,26 @@ export async function resolveEventPlans(admin, entries, options = {}) {
         retryable: groupResult.retryable ?? false,
       };
     const currentGroups = groupResult.groups;
+    if (mergedRepresentative && entry.classification.groups !== undefined) {
+      // Recheck independently at apply planning, including an old approved
+      // proposal that was staged before the representative rule was added.
+      const proposed = entry.classification.groups;
+      const proposedByKey = new Map(proposed.map((group) => [group.key, group]));
+      const currentKeys = new Set(currentGroups.map((group) => group.key));
+      const groups = [
+        ...currentGroups.map((group) => proposedByKey.get(group.key) ?? group),
+        ...proposed.filter((group) => !currentKeys.has(group.key)),
+      ];
+      const currentByKey = new Map(currentGroups.map((group) => [group.key, group]));
+      entry = { ...entry, classification: { ...entry.classification, groups } };
+      expectedProposedGroups = groups.map((group) => ({
+        key: group.key,
+        displayName:
+          canonicalGroupByKey.get(group.key)?.display_name ??
+          currentByKey.get(group.key)?.displayName ??
+          null,
+      }));
+    }
     plans.push({
       entry,
       expectedCurrent: {

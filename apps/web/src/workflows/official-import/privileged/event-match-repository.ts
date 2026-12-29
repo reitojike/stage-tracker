@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/data/database.types";
 import type {
   CatalogEventMatch,
-  EventMatchRepository,
+  EventCandidateMatchRepository,
 } from "../event-candidate-planner";
 import {
   EVENT_MATCH_LIMIT,
@@ -126,7 +126,7 @@ async function hydrate(
 
 export function createEventMatchRepository(
   client: SupabaseClient<Database> = createPrivilegedIngestionClient(),
-): EventMatchRepository {
+): EventCandidateMatchRepository {
   async function findActiveById(eventId: string) {
     const { data, error } = await client
       .from("events")
@@ -162,6 +162,28 @@ export function createEventMatchRepository(
       return alias === null ? null : findActiveById(alias.event_id);
     },
     findById: findActiveById,
+    async findMergeAliasKeys(eventId) {
+      const keys: string[] = [];
+      for (
+        let start = 0;
+        start <= MAX_MATCH_FACT_ROWS;
+        start += MATCH_FACT_PAGE_SIZE
+      ) {
+        const { data, error } = await client
+          .from("event_source_key_aliases")
+          .select("source_key")
+          .eq("event_id", eventId)
+          .order("source_key")
+          .range(start, start + MATCH_FACT_PAGE_SIZE - 1);
+        if (error !== null || data === null)
+          throw new Error("Failed to read Event merge aliases");
+        if (keys.length + data.length > MAX_MATCH_FACT_ROWS)
+          throw new Error("Event merge aliases exceed the bounded limit");
+        keys.push(...data.map((row) => row.source_key));
+        if (data.length < MATCH_FACT_PAGE_SIZE) return keys;
+      }
+      throw new Error("Event merge aliases exceed the bounded limit");
+    },
     async findPotentialMatches(startsOn, endsOn, prefilter) {
       if (prefilter !== undefined) {
         // Only the compact identity facts are scanned before the ticket-only
