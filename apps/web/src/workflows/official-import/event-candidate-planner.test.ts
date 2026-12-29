@@ -62,12 +62,14 @@ function setup(
   exact: CatalogEventMatch | null,
   potential: readonly CatalogEventMatch[],
   alignment: EventAlignmentResult = { status: "unavailable" },
+  aliasKeys: readonly string[] = [],
 ) {
   const align = vi.fn(async () => alignment);
   const planner = createEventCandidatePlanner(
     {
       findExactBySourceKey: vi.fn(async () => exact),
       findById: vi.fn(async () => exact),
+      findMergeAliasKeys: vi.fn(async () => aliasKeys),
       findPotentialMatches: vi.fn(async () => potential),
     },
     { align },
@@ -76,6 +78,61 @@ function setup(
 }
 
 describe("Event candidate planning", () => {
+  it("preserves four merged groups and clean title on representative refresh", async () => {
+    const arcana = { key: "arcana-project", displayName: "ARCANA PROJECT" };
+    const groups = [
+      arcana,
+      { key: "cynhn", displayName: "CYNHN" },
+      { key: "meme-tokyo", displayName: "ミームトーキョー" },
+      { key: "sayostay", displayName: "さよならステイチューン" },
+    ];
+    const existing = event({
+      sourceKey: "skiyaki:arcana.example:legend",
+      title: "良イ音シヲ！LEGEND SONGS 2026",
+      venue: "KANDA SQUARE HALL",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [
+        { startsAt: "2026-12-29T15:00:00+09:00", doorsAt: null, endsAt: null },
+      ],
+      groups,
+    });
+    const incoming = draft({
+      sourceKey: "skiyaki:arcana.example:legend",
+      title: "12/29(火)『良イ音シヲ！LEGEND SONGS 2026』出演決定！",
+      venue: "KANDA SQUARE HALL",
+      startsOn: "2026-12-29",
+      endsOn: "2026-12-29",
+      occurrences: [
+        {
+          startsAt: "2026-12-29T15:00:00+09:00",
+          doorsAt: "2026-12-29T14:00:00+09:00",
+        },
+      ],
+      groups: [arcana],
+    });
+    const { planner } = setup(existing, [], { status: "unavailable" }, [
+      "skiyaki:cynhn.example:legend",
+      "skiyaki:meme.example:legend",
+      "bitfan:sayostay:legend",
+    ]);
+    const result = await planner.planEvent(source, incoming);
+    expect(result.resolvedEventId).toBe(existing.id);
+    expect(result.proposal?.groups).toEqual(groups);
+    expect(result.proposal?.title).toBe(existing.title);
+    expect(result.plan.groupsPlan?.changed).toBe(false);
+    expect(result.plan.doorsAtFixes).toHaveLength(1);
+
+    const ordinary = await setup(existing, []).planner.planEvent(
+      source,
+      incoming,
+    );
+    expect(ordinary.proposal?.groups ?? incoming.proposal.groups).toEqual([
+      arcana,
+    ]);
+    expect(ordinary.plan.groupsPlan?.changed).toBe(true);
+  });
+
   it("plans a classification-only update for an already imported Takarazuka Event", async () => {
     const existing = event({
       sourceKey: "takarazuka:2027:abunaideka:takarazuka",
