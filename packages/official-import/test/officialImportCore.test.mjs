@@ -31,6 +31,7 @@ function fakeAdmin({
   creator = true,
   groups = [],
   eventGroups = [],
+  aliases = [],
 } = {}) {
   const rpcCalls = [];
   const rows = { event, ownerId, creator };
@@ -83,6 +84,20 @@ function fakeAdmin({
               order: () => ({
                 range: async (start, end) => ({
                   data: (rows.event?.occurrences ?? []).slice(start, end + 1),
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === 'event_source_key_aliases') {
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                range: async (start, end) => ({
+                  data: aliases.slice(start, end + 1),
                   error: null,
                 }),
               }),
@@ -333,6 +348,61 @@ void test('Event core keeps the target source URL and memo for a cross-route mer
   assert.equal(call.args.p_source_key, 'skiyaki:memetokyo.jp:legend');
   assert.equal(call.args.p_source_url, 'https://sayonarastaytune.example/schedules/legend');
   assert.equal(call.args.p_memo, 'bitfan memo');
+});
+
+void test('Event core cannot remove merged groups on a representative refresh, including old proposals', async () => {
+  const groups = [
+    { key: 'arcana', display_name: 'ARCANA PROJECT' },
+    { key: 'cynhn', display_name: 'CYNHN' },
+    { key: 'meme', display_name: 'ミームトーキョー' },
+    { key: 'sayostay', display_name: 'さよならステイチューン' },
+  ];
+  const event = {
+    id: 'legend-target',
+    source_key: 'skiyaki:arcana.example:legend',
+    owner_id: owner.id,
+    title: 'LEGEND SONGS',
+    venue: 'Hall',
+    source_url: 'https://example.test/old',
+    memo: null,
+    starts_on: '2026-12-29',
+    ends_on: '2026-12-29',
+    genre_id: null,
+    canceled_at: null,
+    occurrences: [],
+  };
+  const validated = validateEventEntries([
+    {
+      raw: validEvent({
+        sourceKey: event.source_key,
+        title: 'LEGEND SONGS 出演決定！',
+        startsOn: '2026-12-29',
+        endsOn: '2026-12-29',
+        occurrences: [{ startsAt: '2026-12-29T15:00:00+09:00', doorsAt: null, endsAt: null }],
+        groups: [{ key: 'arcana', displayName: 'ARCANA PROJECT' }],
+      }),
+      where: 'old candidate',
+    },
+  ]);
+  assert.equal(validated.ok, true);
+  for (const aliases of [[], [{ source_key: 'bitfan:sayostay:legend' }]]) {
+    const admin = fakeAdmin({
+      event,
+      groups,
+      aliases,
+      eventGroups: groups.map((group) => ({ groups: group })),
+    });
+    const result = await resolveEventPlans(admin, validated.entries, { owner });
+    assert.equal(result.ok, true);
+    const [plan] = result.plans;
+    assert.equal(plan.groupsPlan.removed.length, aliases.length === 0 ? 3 : 0);
+    assert.equal(plan.entry.title, aliases.length === 0 ? 'LEGEND SONGS 出演決定！' : event.title);
+    assert.equal(plan.newOccurrences.length, 1);
+    await applyEventPlans(admin, result.plans, { ownerId: owner.id, reviewed: true });
+    const call = admin.rpcCalls.find((entry) => entry.name === 'apply_reviewed_import_event_plan');
+    assert.equal(call.args.p_groups.length, aliases.length === 0 ? 1 : 4);
+    assert.equal(call.args.p_expected_proposed_groups.length, aliases.length === 0 ? 1 : 4);
+  }
 });
 
 void test('Event core keeps the proposal source URL for a same-route update', async () => {

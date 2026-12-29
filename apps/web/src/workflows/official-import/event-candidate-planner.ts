@@ -52,6 +52,10 @@ export interface EventMatchRepository {
   ): Promise<readonly CatalogEventMatch[]>;
 }
 
+export interface EventCandidateMatchRepository extends EventMatchRepository {
+  findMergeAliasKeys(eventId: string): Promise<readonly string[]>;
+}
+
 export type EventAlignmentResult =
   | {
       readonly status: "matched";
@@ -444,7 +448,7 @@ function preserveTakarazukaDetails(
 }
 
 export function createEventCandidatePlanner(
-  repository: EventMatchRepository,
+  repository: EventCandidateMatchRepository,
   aligner: EventSemanticAligner,
 ): Pick<OfficialImportCandidatePlanner, "planEvent"> {
   return {
@@ -456,7 +460,7 @@ export function createEventCandidatePlanner(
         draft.proposal.sourceKey,
       );
       if (exact !== null) {
-        const plannedDraft =
+        let plannedDraft =
           source.id === "event.takarazuka.revue" && !isCrossRoute(draft, exact)
             ? {
                 ...draft,
@@ -468,6 +472,27 @@ export function createEventCandidatePlanner(
               }
             : // An alias resolves a reviewed merge source key to its target.
               mergedDraftFor(draft, exact);
+        if (!isCrossRoute(draft, exact)) {
+          const aliasKeys = await repository.findMergeAliasKeys(exact.id);
+          if (aliasKeys.length > 0) {
+            const proposal = plannedDraft.proposal;
+            // A representative refresh is not allowed to remove contributions
+            // from its merged aliases. Keep normal same-source time corrections.
+            plannedDraft = {
+              ...plannedDraft,
+              proposal: {
+                ...proposal,
+                ...(proposal.groups === undefined
+                  ? {}
+                  : { groups: unionGroups(exact.groups, proposal.groups) }),
+                ...(routeClassOf(proposal.sourceKey) === "notice" &&
+                aliasKeys.some((key) => routeClassOf(key) === "schedule")
+                  ? { title: exact.title }
+                  : {}),
+              },
+            };
+          }
+        }
         const planned = result(
           source,
           plannedDraft,
