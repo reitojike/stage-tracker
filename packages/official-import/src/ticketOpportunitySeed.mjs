@@ -98,7 +98,11 @@ function validateMilestone(raw, at, problems) {
       problems.push(`${at}.date must be a real Asia/Tokyo calendar date`);
       return null;
     }
-    return { milestone_type: type, temporal_precision: precision, date_value: date };
+    return {
+      milestone_type: type,
+      temporal_precision: /** @type {const} */ ('date'),
+      date_value: date,
+    };
   }
 
   if (precision === 'datetime') {
@@ -125,7 +129,11 @@ function validateMilestone(raw, at, problems) {
       problems.push(`${at}.at must be a real calendar date/time`);
       return null;
     }
-    return { milestone_type: type, temporal_precision: precision, at: atValue };
+    return {
+      milestone_type: type,
+      temporal_precision: /** @type {const} */ ('datetime'),
+      at: atValue,
+    };
   }
 
   // precision === 'window'
@@ -165,7 +173,7 @@ function validateMilestone(raw, at, problems) {
   }
   return {
     milestone_type: type,
-    temporal_precision: precision,
+    temporal_precision: /** @type {const} */ ('window'),
     starts_at: startsAt,
     ends_at: endsAt,
   };
@@ -193,7 +201,8 @@ export function validateSeedEntryShape(raw, where) {
   const memo = text(raw?.memo, 'memo', false, problems);
 
   const targetScope = text(raw?.targetScope, 'targetScope', true, problems);
-  if (targetScope !== null && !TARGET_SCOPES.has(targetScope)) {
+  const validTargetScope = targetScope === 'event_wide' || targetScope === 'selected_occurrences';
+  if (targetScope !== null && !validTargetScope) {
     problems.push(`targetScope must be one of: ${[...TARGET_SCOPES].join(', ')}`);
   }
 
@@ -285,21 +294,20 @@ export function validateSeedEntryShape(raw, where) {
     }
   }
 
-  if (problems.length > 0) {
+  if (problems.length > 0 || !validTargetScope) {
     return { ok: false, problems: problems.map((problem) => `${where}: ${problem}`) };
   }
 
-  return {
-    ok: true,
-    entry: {
-      eventSourceKey,
-      sourceKey,
-      displayName,
-      sourceUrl,
-      memo,
-      targetScope,
-      targetOccurrences: distinctLocators,
-      milestones,
-    },
+  /** @type {import('./ticketOpportunityImport.d.ts').ValidatedTicketOpportunityEntry} */
+  const entry = {
+    eventSourceKey,
+    sourceKey,
+    displayName,
+    sourceUrl,
+    memo,
+    targetScope,
+    targetOccurrences: distinctLocators,
+    milestones,
   };
+  return { ok: true, entry };
 }

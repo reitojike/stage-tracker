@@ -173,6 +173,7 @@ export function validateEventEntry(raw, where = 'seed') {
   };
 }
 
+/** @returns {ReturnType<typeof import('./eventImport.d.ts').validateEventEntries>} */
 export function validateEventEntries(rawEntries) {
   const problems = [];
   const entries = [];
@@ -212,7 +213,7 @@ function planGenre(entry, currentGenreId, genresByKey, genresById) {
   const genreKey = entry.classification.genre;
   if (genreKey !== null && !genresByKey.has(genreKey))
     return {
-      ok: false,
+      ok: /** @type {const} */ (false),
       problem: `${entry.sourceKey}: unknown genre key "${genreKey}" (known genres: ${[...genresByKey.keys()].join(', ')})`,
     };
   const proposed = genreKey === null ? null : genresByKey.get(genreKey);
@@ -314,11 +315,10 @@ async function fetchCurrentGroups(admin, eventId) {
   };
 }
 
-export async function resolveEventPlans(
-  admin,
-  entries,
-  { owner, ownerEmail, remote = false, targetEventIdsBySourceKey = new Map() } = {},
-) {
+/** @param {Partial<Parameters<typeof import('./eventImport.d.ts').resolveEventPlans>[2]>} [options] */
+/** @returns {ReturnType<typeof import('./eventImport.d.ts').resolveEventPlans>} */
+export async function resolveEventPlans(admin, entries, options = {}) {
+  const { owner, ownerEmail, remote = false, targetEventIdsBySourceKey = new Map() } = options;
   if (owner === undefined || typeof owner?.id !== 'string')
     return { ok: false, problems: ['An owner with a valid id is required to plan Event imports.'] };
   const { data: creatorRow, error: creatorError } = await admin
@@ -366,6 +366,7 @@ export async function resolveEventPlans(
       retryable: true,
     };
   const canonicalGroupByKey = new Map(canonicalGroups.map((group) => [group.key, group]));
+  /** @type {(import('./eventImport.d.ts').ResolvedEventPlan & { expectedProposedGroups: Array<{key: string, displayName: string | null}> })[]} */
   const plans = [];
 
   for (const requestedEntry of entries) {
@@ -552,7 +553,11 @@ function logFixes(lines, label, fixes, formatValue) {
     lines.push(`          ! ${overwrites} of those replace a value already in the catalog`);
 }
 
-export function formatEventPlanReport(plans, { apply, remote, ownerEmail, ownerId } = {}) {
+/**
+ * @param {{ apply?: boolean, remote?: boolean, ownerEmail?: string, ownerId?: string }} [options]
+ */
+export function formatEventPlanReport(plans, options = {}) {
+  const { apply, remote, ownerEmail, ownerId } = options;
   const lines = [
     '',
     `[${apply ? 'APPLY' : 'DRY RUN'}] ${remote ? 'remote' : 'local'} target, owner ${ownerEmail ?? ''} (${ownerId ?? ''})`,
@@ -639,11 +644,10 @@ export function formatEventPlanReport(plans, { apply, remote, ownerEmail, ownerI
   return lines.join('\n');
 }
 
-export async function applyEventPlans(
-  admin,
-  plans,
-  { ownerId, onApplied = () => {}, reviewed = false, kabukiCandidate } = {},
-) {
+/** @param {Partial<Parameters<typeof import('./eventImport.d.ts').applyEventPlans>[2]>} [options] */
+/** @returns {ReturnType<typeof import('./eventImport.d.ts').applyEventPlans>} */
+export async function applyEventPlans(admin, plans, options = {}) {
+  const { ownerId, onApplied = () => {}, reviewed = false, kabukiCandidate } = options;
   const applied = [];
   if (
     kabukiCandidate !== undefined &&
