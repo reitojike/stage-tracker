@@ -51,6 +51,26 @@ git diff --check origin/main...HEAD
 `verify:code`は、このrunbookのbounded gateにおけるcode verification entry pointです。
 `git diff --check`は最後に実行し、baseとの差分にwhitespace errorがないことも確認します。
 
+## GitHub Actions の文書のみの PR
+
+Issue #1143 により、文書だけの PR では GitHub の required check を起動したまま、
+重い検証 step を省略します。`scripts/lib/docsOnlyChange.mjs` の判定を使い、文書と
+みなせない path（`.mdx`、`supabase/`、`.github/`、app/package の source 配下等）や
+コード変更が混在する場合、差分を確定できない場合は full verification に倒します。
+
+- `Verify / Code` は文書だけでも `pnpm run format:check` を実行します。
+- `Verify / Build` / `Verify / Database` / `Verify / E2E` は、文書だけと判定できた
+  場合に限り重い step を省略します。job の表示名、required check は維持します。
+  `Verify / Migration Ordering Fence` の検査はその場合も維持します。
+- 文書以外を含む PR と `main` push では、Storybook build/test、DB/RLS、E2E の
+  production build と journey を実行します。E2E 前の `db:reset` も維持します。
+- この省略は GitHub Actions の PR に限ります。上記の local/agent の pre-PR
+  mechanical floor は変わりません。
+
+文書のみの PR の CI 結果として重い step が skip された場合、実行済みの検査と
+省略された検査を区別して記録します。job が成功したことを、重い検査が実行・合格した
+証拠として扱いません。
+
 ## Environment-blocked fallback
 
 TEMP、registry、workspace linker、network、権限などの環境要因で通常のcode gateを
