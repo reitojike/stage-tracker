@@ -19,5 +19,10 @@
     },
     "./ticket-seed": "./src/ticketOpportunitySeed.mjs",
     "./event-classification": "./src/eventClassificationSeed.mjs"
+  },
+  "scripts": {
+    "lint": "eslint src test",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:unit": "node --test \"test/**/*.test.mjs\""
   }
 }
