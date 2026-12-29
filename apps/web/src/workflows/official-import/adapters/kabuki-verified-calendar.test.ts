@@ -1223,3 +1223,77 @@ describe("verified Kabuki daily calendar across a month boundary", () => {
     ).toThrow(SourceParseFailure);
   });
 });
+
+describe("verified Kabuki calendar with cast-specific private parts", () => {
+  const headline =
+    "昼の部 午前11時～ 夜の部 午後4時～ 〖休演〗7日（木）、14日（木）、21日（木） 〖貸切〗日程詳細をご確認ください";
+  const labels = ["昼の部", "夜の部"];
+  function januaryRows(privateToken = "貸切(A)"): CrossingRows {
+    return new Map(
+      Array.from({ length: 25 }, (_, index) => {
+        const day = index + 3;
+        const date = `2027-01-${String(day).padStart(2, "0")}`;
+        const cells = [7, 14, 21].includes(day)
+          ? ["-", "-"]
+          : [
+              day === 13 ? "貸切" : "〇",
+              day === 19 ? privateToken : day % 2 === 1 ? "A" : "B",
+            ];
+        return [date, cells] as const;
+      }),
+    );
+  }
+  function parseJanuary(mobile: CrossingRows, desktop = mobile) {
+    return parseKabukiDetailedOccurrences(
+      "2027-01-03",
+      "2027-01-27",
+      headline,
+      crossingHtml([
+        desktopMonth("2027-01", desktop, labels),
+        mobileMonth("2027-01", mobile, labels),
+      ]),
+    );
+  }
+  it.each(["貸切(A)", "貸切(B)", "貸切（A）", "貸切（B）"])(
+    "omits %s and preserves all 42 public performances",
+    (privateToken) => {
+      const rows = januaryRows(privateToken);
+      const expected = [...rows].flatMap(([date, cells]) =>
+        cells.flatMap((cell, index) =>
+          ["〇", "A", "B"].includes(cell)
+            ? [
+                {
+                  startsAt: `${date}T${index === 0 ? "11:00" : "16:00"}:00+09:00`,
+                  endsAt: null,
+                },
+              ]
+            : [],
+        ),
+      );
+      expect(expected).toHaveLength(42);
+      expect(parseJanuary(rows)).toEqual(expected);
+      expect(expected.map((item) => item.startsAt)).not.toContain(
+        "2027-01-13T11:00:00+09:00",
+      );
+      expect(expected.map((item) => item.startsAt)).not.toContain(
+        "2027-01-19T16:00:00+09:00",
+      );
+    },
+  );
+  it.each(["貸切(C)", "貸切(Aプロ)", "貸切(A)予定", "貸切（A)", "貸切(A)★"])(
+    "rejects unsupported private remark %s",
+    (privateToken) => {
+      expect(() => parseJanuary(januaryRows(privateToken))).toThrow(
+        SourceParseFailure,
+      );
+    },
+  );
+  it("holds when only one view excludes the evening performance", () => {
+    expect(() => parseJanuary(januaryRows(), januaryRows("A"))).toThrow(
+      SourceParseFailure,
+    );
+    expect(() => parseJanuary(januaryRows("A"), januaryRows())).toThrow(
+      SourceParseFailure,
+    );
+  });
+});
