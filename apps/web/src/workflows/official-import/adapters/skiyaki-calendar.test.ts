@@ -1678,6 +1678,37 @@ describe("SKIYAKI detail page body", () => {
     },
   );
 
+  it("keeps only the venue before a full-width ticket schedule heading", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("136", "tag-live", "Live"))),
+      `<html><body><p>会場：Test Studio</p><p>＜チケットスケジュール＞</p><p>1次抽選販売受付</p><p>抽選：12/1 21:00〜12/6 23:59</p><p>■ 特典会実施時間</p><p>19:00〜19:30 (集合時間:18:55)</p><p>19:30〜20:00 (集合時間:19:25)</p></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({ venue: "Test Studio", occurrences: [] }),
+    ]);
+  });
+
+  it("does not trim an unrelated angle-bracketed part of the venue name", async () => {
+    const proposals = await acquireWithDetail(
+      "event.cynhn.calendar",
+      december(dayRow("2026-12-07", entry("136", "tag-live", "Live"))),
+      `<html><body><p>会場：Test Studio ＜Annex＞</p><p>時間：開演19:00</p></body></html>`,
+    );
+    expect(proposals).toEqual([
+      expect.objectContaining({
+        venue: "Test Studio ＜Annex＞",
+        occurrences: [
+          {
+            doorsAt: null,
+            startsAt: "2026-12-07T19:00:00+09:00",
+            endsAt: null,
+          },
+        ],
+      }),
+    ]);
+  });
+
   it.each([
     {
       name: "a colon-labelled field in the next paragraph",
