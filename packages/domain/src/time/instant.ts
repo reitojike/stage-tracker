@@ -92,18 +92,14 @@ function parseInstantToEpochMs(raw: string): number | null {
   return localMs - offsetMinutes * 60_000;
 }
 
-const rawInstantSchema = z.string().transform((value, ctx) => {
-  const epochMs = parseInstantToEpochMs(value);
-  if (epochMs === null) {
-    ctx.addIssue({
-      code: 'custom',
-      message:
-        'Expected an ISO-8601 date-time with an explicit offset (e.g. "2026-01-02T03:04:05Z").',
-    });
-    return z.NEVER;
-  }
-  return new Date(epochMs).toISOString();
-});
+const rawInstantSchema = z
+  .string()
+  .transform(parseInstantToEpochMs)
+  .refine((epochMs): epochMs is number => epochMs !== null, {
+    error: 'Expected an ISO-8601 date-time with an explicit offset (e.g. "2026-01-02T03:04:05Z").',
+    abort: true,
+  })
+  .transform((epochMs) => new Date(epochMs).toISOString());
 
 export const instantSchema = rawInstantSchema.brand<'Instant'>();
 export type Instant = z.infer<typeof instantSchema>;

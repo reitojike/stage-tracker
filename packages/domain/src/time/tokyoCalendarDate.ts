@@ -53,15 +53,9 @@ function isValidTokyoCalendarDateString(value: string): boolean {
   return roundTripMs !== null;
 }
 
-const rawTokyoCalendarDateSchema = z.string().transform((value, ctx) => {
-  if (!isValidTokyoCalendarDateString(value)) {
-    ctx.addIssue({
-      code: 'custom',
-      message: 'Expected a real Asia/Tokyo calendar date in "YYYY-MM-DD" form.',
-    });
-    return z.NEVER;
-  }
-  return value;
+const rawTokyoCalendarDateSchema = z.string().refine(isValidTokyoCalendarDateString, {
+  error: 'Expected a real Asia/Tokyo calendar date in "YYYY-MM-DD" form.',
+  abort: true,
 });
 
 export const tokyoCalendarDateSchema = rawTokyoCalendarDateSchema.brand<'TokyoCalendarDate'>();
